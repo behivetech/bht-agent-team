@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: The team's code rules that lint cannot fully judge, for any JavaScript or TypeScript in any BEhive Tech repo: control flow shape, function and file limits, naming, documentation, and how to handle a lint failure. Preloaded into frontend, backend and reviewer; load it when writing or reviewing code outside those agents.
+description: "The team's code rules that lint cannot fully judge, for any JavaScript or TypeScript in any BEhive Tech repo: control flow shape, function and file limits, naming, documentation, and how to handle a lint failure. Preloaded into frontend, backend and reviewer; load it when writing or reviewing code outside those agents."
 user-invocable: false
 ---
 

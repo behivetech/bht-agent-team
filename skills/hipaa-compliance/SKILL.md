@@ -1,6 +1,6 @@
 ---
 name: hipaa-compliance
-description: HIPAA rules for BEhive Tech repos that handle health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's "Data involved" field names health data; otherwise skip it entirely. Preloaded into reviewer, backend and frontend.
+description: "HIPAA rules for BEhive Tech repos that handle health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's \"Data involved\" field names health data; otherwise skip it entirely. Preloaded into reviewer, backend and frontend."
 user-invocable: false
 ---
 

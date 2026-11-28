@@ -1,6 +1,6 @@
 ---
 name: npm-publishing
-description: Publishing packages to npmjs, explained in plain words - scopes and packages, the account and two-factor, trusted publishing (one package at a time, a 2-day window for the first publish), provenance (public repo, matching package.json repository), changesets, the batch rule (at most 9 packages per batch, 10m20s apart) and recovering from a half-finished publish or a locked account. Load it whenever CLAUDE.md says `Publishes to npm: yes`, and before any publish, release or trusted-publisher setup.
+description: "Publishing packages to npmjs, explained in plain words - scopes and packages, the account and two-factor, trusted publishing (one package at a time, a 2-day window for the first publish), provenance (public repo, matching package.json repository), changesets, the batch rule (at most 9 packages per batch, 10m20s apart) and recovering from a half-finished publish or a locked account. Load it whenever CLAUDE.md says `Publishes to npm: yes`, and before any publish, release or trusted-publisher setup."
 ---
 
 # Publishing to npm

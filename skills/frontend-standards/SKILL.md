@@ -1,6 +1,6 @@
 ---
 name: frontend-standards
-description: Frontend rules for every BEhive Tech UI repo: BEM class names only through getClassName, the BHT prefix on shared components, semantic HTML, strict accessibility, react-intl for all text, no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere.
+description: "Frontend rules for every BEhive Tech UI repo: BEM class names only through getClassName, the BHT prefix on shared components, semantic HTML, strict accessibility, react-intl for all text, no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere."
 user-invocable: false
 ---
 

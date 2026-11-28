@@ -1,6 +1,6 @@
 ---
 name: pii-compliance
-description: The personal-data rules every BEhive Tech repo follows, written as checks against a diff: inventory, minimum necessary, where personal data must never go, access, storage, lifecycle, third parties, test data. Applies to every repo and every PR, whatever the repo's compliance profile says. Preloaded into reviewer, backend and frontend; load it for any work that touches user data. HIPAA repos add hipaa-compliance on top.
+description: "The personal-data rules every BEhive Tech repo follows, written as checks against a diff: inventory, minimum necessary, where personal data must never go, access, storage, lifecycle, third parties, test data. Applies to every repo and every PR, whatever the repo's compliance profile says. Preloaded into reviewer, backend and frontend; load it for any work that touches user data. HIPAA repos add hipaa-compliance on top."
 user-invocable: false
 ---
 

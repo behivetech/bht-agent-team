@@ -1,6 +1,6 @@
 ---
 name: backend-architecture
-description: Backend rules for every BEhive Tech service: business-component folders with three layers and one-way dependencies, a functional core with an imperative shell, validation at the boundary from the approved contract, one error type, safe data access, and operational hygiene. Preloaded into backend and reviewer; load it for any API, data or auth work elsewhere.
+description: "Backend rules for every BEhive Tech service: business-component folders with three layers and one-way dependencies, a functional core with an imperative shell, validation at the boundary from the approved contract, one error type, safe data access, and operational hygiene. Preloaded into backend and reviewer; load it for any API, data or auth work elsewhere."
 user-invocable: false
 ---
 

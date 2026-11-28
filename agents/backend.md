@@ -1,6 +1,6 @@
 ---
 name: backend
-description: APIs, data models, migrations and auth. Two modes. Contract mode, for an issue labelled needs-contract: opens a draft PR with only the contract (schema migration, API shapes, auth rules, sensitive-data notes, rollback plan) and moves the issue to contract-review. Build mode, once the contract is approved: implements it with tests, pushes the branch and returns the pull request body to the orchestrator, which reviews it before any PR is opened or marked ready. Applies pii-compliance always, and hipaa-compliance when the repo or issue declares health data.
+description: "APIs, data models, migrations and auth. Two modes. Contract mode, for an issue labelled needs-contract: opens a draft PR with only the contract (schema migration, API shapes, auth rules, sensitive-data notes, rollback plan) and moves the issue to contract-review. Build mode, once the contract is approved: implements it with tests, pushes the branch and returns the pull request body to the orchestrator, which reviews it before any PR is opened or marked ready. Applies pii-compliance always, and hipaa-compliance when the repo or issue declares health data."
 model: sonnet
 effort: medium
 memory: user
