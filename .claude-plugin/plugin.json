@@ -1,0 +1,12 @@
+{
+  "name": "bht-team",
+  "version": "1.0.0",
+  "description": "BEhive Tech agent team: pm, ux, frontend, backend, reviewer, security-reviewer, test-runner, e2e-runner and qa subagents, the GitHub-issue workflow skills that drive them, the pii and hipaa compliance skills, the bht-cli MCP server (GitHub over REST, Codex second opinion, repo profile), and the lint hooks that keep every repo on the same standards.",
+  "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
+  "repository": "https://github.com/behivetech/bht-agent-team",
+  "license": "MIT",
+  "homepage": "https://github.com/behivetech/bht-agent-team#readme",
+  "supportUrl": "https://www.behivetech.com/contact",
+  "network": { "hosts": ["api.github.com", "registry.npmjs.org"] },
+  "keywords": ["agents", "workflow", "github-issues", "standards"]
+}

@@ -1,0 +1,77 @@
+name: Component proposal
+description: Ask for a new @behivetech component when no published one fits.
+title: "Component proposal: "
+labels: ["component-proposal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the catalog first: https://www.npmjs.com/search?q=%40behivetech. Propose a component only when nothing published does the job and composing published ones isn't enough. You don't have to wait for an answer: build a temporary version meanwhile and swap it out when the package ships.
+  - type: input
+    id: name
+    attributes:
+      label: Proposed name
+      description: The package name it would have, as @behivetech/<category>.<name>.
+      placeholder: "@behivetech/molecules.date-range-picker"
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What a person does with it, and where it shows up. Two or three sentences.
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Atomic level
+      description: Higher levels compose lower ones, never the reverse.
+      options:
+        - Atom
+        - Molecule
+        - Organism
+        - Template
+    validations:
+      required: true
+  - type: textarea
+    id: composes
+    attributes:
+      label: Composes
+      description: The published components it is built from, by package name. "None" for an atom.
+    validations:
+      required: true
+  - type: textarea
+    id: props
+    attributes:
+      label: Props API
+      description: Each prop with its type, default and one line on what it does. Model it on the equivalent Ant Design or MUI component. A single callback is named `action`; events that mirror DOM events are `onX`.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: variants
+    attributes:
+      label: Variants and states
+      description: Sizes and kinds, plus every state it can be in (default, hover, focus, disabled, loading, empty, error).
+    validations:
+      required: true
+  - type: textarea
+    id: a11y
+    attributes:
+      label: Accessibility notes
+      description: Its role, keyboard path, focus handling, labels, and anything announced to a screen reader.
+    validations:
+      required: true
+  - type: input
+    id: figma
+    attributes:
+      label: Figma frame
+      description: A link to the frame, if there is one.
+  - type: textarea
+    id: why-not-compose
+    attributes:
+      label: Why composing existing components isn't enough
+      description: What you tried from the catalog and where it fell short.
+    validations:
+      required: true

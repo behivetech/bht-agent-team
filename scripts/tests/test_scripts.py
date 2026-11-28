@@ -1,0 +1,1891 @@
+"""Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
+(also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
+import importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time, unittest
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cr = load("codex-review")
+rp = load("repo-profile")
+
+
+class DiffPaths(unittest.TestCase):
+    def test_plain_file(self):
+        chunk = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(cr.file_paths(chunk), ["src/a.ts"])
+        self.assertTrue(cr.sendable(chunk))
+
+    def test_path_with_spaces_is_filtered(self):
+        chunk = "diff --git a/fixtures/test data.json b/fixtures/test data.json\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(cr.file_paths(chunk), ["fixtures/test data.json"])
+        self.assertFalse(cr.sendable(chunk))
+
+    def test_rename_checks_both_sides(self):
+        chunk = "diff --git a/.env b/config.txt\nrename from .env\nrename to config.txt\n@@ -1 +1 @@\n-A=1\n+A=2\n"
+        self.assertEqual(cr.file_paths(chunk), [".env", "config.txt"])
+        self.assertFalse(cr.sendable(chunk))
+
+    def test_rename_wins_over_a_crafted_same_path_header(self):
+        chunk = 'diff --git a/.env b/v b/.env b/v\nrename from .env\nrename to v b/.env b/v\n@@ -1 +1 @@\n-A=1\n+A=2\n'
+        self.assertFalse(cr.sendable(chunk))
+
+    def test_git_quoted_path_is_decoded(self):
+        chunk = 'diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"\n@@ -1 +1 @@\n-x\n+y\n'
+        self.assertEqual(cr.file_paths(chunk), ["docs/café.md", "docs/café.md"])
+        self.assertTrue(cr.sendable(chunk))
+        env = 'diff --git "a/apps/caf\\303\\251/.env" "b/apps/caf\\303\\251/.env"\n@@ -1 +1 @@\n-x\n+y\n'
+        self.assertEqual(cr.file_paths(env), ["apps/café/.env", "apps/café/.env"])
+        self.assertFalse(cr.sendable(env))
+
+    def test_unparseable_header_is_left_out(self):
+        self.assertEqual(cr.file_paths("diff --git nonsense\n@@ -1 +1 @@\n+y\n"), [])
+        self.assertFalse(cr.sendable("diff --git nonsense\n@@ -1 +1 @@\n+y\n"))
+
+
+    def test_binary_and_design_files_are_left_out(self):
+        binary = "diff --git a/app/logo.ai b/app/logo.ai\nnew file mode 100644\nBinary files /dev/null and b/app/logo.ai differ\n"
+        self.assertFalse(cr.sendable(binary))
+        patch = "diff --git a/x.bin b/x.bin\nGIT binary patch\nliteral 4\nLcmZ?d00001\n"
+        self.assertFalse(cr.sendable(patch))
+        image = "diff --git a/public/hero.webp b/public/hero.webp\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertFalse(cr.sendable(image))
+        design = "diff --git a/apps/site/design-assets/card.html b/apps/site/design-assets/card.html\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertFalse(cr.sendable(design))
+        code = "diff --git a/apps/site/src/card.tsx b/apps/site/src/card.tsx\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertTrue(cr.sendable(code))
+
+    def test_run_survives_bytes_that_are_not_utf8(self):
+        r = cr.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ok \\xff\\xfe')"])
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(r.stdout.startswith("ok "))
+
+class TwoPasses(unittest.TestCase):
+    def test_every_finding_is_tagged_code_or_security(self):
+        item = cr.SCHEMA["properties"]["findings"]["items"]
+        self.assertIn("kind", item["required"])
+        self.assertEqual(item["properties"]["kind"]["enum"], ["code", "security"])
+        self.assertIn('Pass 1, kind "code"', cr.PROMPT)
+        self.assertIn('Pass 2, kind "security"', cr.PROMPT)
+
+    def test_passes_line_counts_each_kind_and_rejects_bad_shapes(self):
+        findings = {"findings": [{"kind": "code"}, {"kind": "security"}, {"kind": "security"}]}
+        self.assertEqual(cr.passes_line(findings), "PASSES: code 1 finding(s), security 2 finding(s)")
+        self.assertEqual(cr.passes_line({"findings": []}), "PASSES: code 0 finding(s), security 0 finding(s)")
+        for bad in ({"findings": None}, {"findings": [1]}, [], "x", None):
+            self.assertIsNone(cr.passes_line(bad), repr(bad))
+
+
+class ScanMode(unittest.TestCase):
+    """--scan with GitHub stubbed out: the App-path guards, no Codex, no budget."""
+    TOKEN = "ghp_" + "b" * 31
+
+    def run_scan(self, diff, profile=None, requests=0, risk="normal", search_ok=True, limits=None, scan=True,
+                 wording="@codex review"):
+        import io, contextlib
+        saved = (cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, cr.find_bin, sys.argv)
+        now = cr.datetime.now(cr.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.searches = []
+        comments = [{"body": wording, "created_at": now}] * requests + [
+            {"body": "@codex security review", "created_at": now},
+            {"body": "@codex review", "created_at": "2000-01-01T00:00:00Z"}]
+
+        def fake_get(path, accept=""):
+            if path.startswith("search/"):
+                if not search_ok:
+                    return "error", ""
+                self.searches.append(path)
+                return "ok", json.dumps({"total_count": 1, "incomplete_results": False,
+                                         "items": [{"number": 7, "repository_url": "https://api.github.com/repos/o/r"}]})
+            if path.startswith("repos/o/r/issues/7/comments"):
+                return "ok", json.dumps(comments)
+            return "ok", diff
+        cr.github_get = fake_get
+        cr.base_profile = lambda repo, pr: (profile if profile is not None else {}, "a" * 40)
+        cr.repo_slug = lambda given: "o/r"
+        cr.snapshot_from_sessions = lambda: (limits, cr.time.time() if limits else None)
+        cr.find_bin = lambda: None  # no CLI anywhere, as in the cloud
+        sys.argv = ["codex-review.py", "1"] + (["--scan"] if scan else []) + ["--risk", risk]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                cr.main()
+        finally:
+            cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, cr.find_bin, sys.argv = saved
+        return cm.exception.code, out.getvalue()
+
+    def test_clean_diff_passes_without_a_cli(self):
+        code, out = self.run_scan("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n")
+        self.assertEqual(code, 0)
+        self.assertIn("SCAN: ok (1 file(s)", out)
+
+    def test_secret_in_a_left_out_file_still_refuses(self):
+        diff = ("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+                f"diff --git a/apps/web/.env.preview b/apps/web/.env.preview\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n")
+        code, out = self.run_scan(diff)
+        self.assertEqual(code, 3)
+        self.assertIn("secret-like string", out)
+
+    def test_sensitive_path_refuses_even_without_a_secret(self):
+        diff = ("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+                "diff --git a/prisma/seedDemoSite.ts b/prisma/seedDemoSite.ts\n@@ -1 +1 @@\n-x\n+y\n")
+        code, out = self.run_scan(diff)
+        self.assertEqual(code, 3)
+        self.assertIn("cannot be told to skip", out)
+        self.assertIn("SENSITIVE PATHS: prisma/seedDemoSite.ts", out)
+
+    def test_unparseable_header_refuses(self):
+        diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\ndiff --git nonsense\n@@ -1 +1 @@\n+y\n"
+        code, out = self.run_scan(diff)
+        self.assertEqual(code, 3)
+        self.assertIn("could not be parsed", out)
+
+    def test_size_limit_counts_the_whole_pr_not_only_the_kept_files(self):
+        diff = ("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+                "diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n@@ -1 +1 @@\n-x\n+" + "y" * 500 + "\n")
+        os.environ["CODEX_MAX_DIFF_BYTES"] = "100"
+        try:
+            code, out = self.run_scan(diff)
+        finally:
+            del os.environ["CODEX_MAX_DIFF_BYTES"]
+        self.assertEqual(code, 3)
+        self.assertIn("too large", out)
+
+    def test_size_limit_applies(self):
+        diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+" + "y" * 500 + "\n"
+        os.environ["CODEX_MAX_DIFF_BYTES"] = "100"
+        try:
+            code, out = self.run_scan(diff)
+        finally:
+            del os.environ["CODEX_MAX_DIFF_BYTES"]
+        self.assertEqual(code, 3)
+        self.assertIn("too large", out)
+
+    def test_profile_gates_still_apply(self):
+        diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        code, out = self.run_scan(diff, {"compliance": {"codexAllowed": False}})
+        self.assertEqual((code, "may not see diffs" in out), (3, True))
+        code, out = self.run_scan(diff, {"compliance": {"data": ["health"]}})
+        self.assertEqual((code, "health data" in out), (3, True))
+
+    CLEAN = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+
+    def test_weekly_app_cap_refuses_and_offers_the_fallback(self):
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 2, "copilotFallback": True}},
+                                  requests=2, risk="high")
+        self.assertEqual(code, 3)
+        self.assertIn("weekly cap of 2", out)
+        self.assertIn("FALLBACK: copilot", out)
+
+    def test_past_half_the_cap_only_high_risk_asks(self):
+        profile = {"compliance": {"codexAppWeekly": 4}}
+        code, out = self.run_scan(self.CLEAN, profile, requests=2)
+        self.assertEqual(code, 0, "exactly half is not past half")
+        code, out = self.run_scan(self.CLEAN, profile, requests=3)
+        self.assertEqual(code, 3)
+        self.assertIn("past half", out)
+        self.assertNotIn("FALLBACK", out)
+        code, out = self.run_scan(self.CLEAN, profile, requests=3, risk="high")
+        self.assertEqual(code, 0)
+        self.assertIn("App requests this week 3 of 4", out)
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 1}})
+        self.assertEqual(code, 0, "a cap of 1 still allows the first request")
+
+    def test_any_wording_after_the_command_counts(self):
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 1}}, requests=1,
+                                  wording="@codex review this please", risk="high")
+        self.assertEqual(code, 3)
+        self.assertIn("weekly cap of 1", out)
+
+    def test_the_cap_counts_every_repo_of_the_account(self):
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": ["o", "o-org"]}}, risk="high")
+        self.assertEqual(code, 0)
+        self.assertIn("across o, o-org", out)
+        self.assertIn("user%3Ao%20user%3Ao-org", self.searches[0])
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": "o"}})
+        self.assertEqual(code, 3)
+        self.assertIn("codexAccounts is not a list", out)
+
+    def test_the_repo_owner_is_always_counted_and_a_stray_hit_fails_closed(self):
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": ["other"]}}, risk="high")
+        self.assertIn("across other, o", out)
+        saved = cr.github_get
+        def stray(path, accept=""):
+            if path.startswith("search/"):
+                return "ok", json.dumps({"total_count": 1, "incomplete_results": False,
+                                         "items": [{"number": 1, "repository_url": "https://api.github.com/repos/x/y"}]})
+            return saved(path, accept)
+        cr.github_get = stray
+        try:
+            self.assertIsNone(cr.app_requests_this_week("o/r", ["o"]))
+        finally:
+            cr.github_get = saved
+
+    def test_a_cap_that_is_not_a_count_fails_closed(self):
+        for bad in ("5", -1, True, 2.5):
+            code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": bad}})
+            self.assertEqual(code, 3, repr(bad))
+            self.assertIn("not a non-negative integer", out)
+
+    def test_a_budget_skip_still_reports_a_secret_on_the_app_path(self):
+        diff = f"diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n"
+        code, out = self.run_scan(diff, {"compliance": {"codexPausedUntil": "2999-01-01"}})
+        self.assertEqual(code, 3)
+        self.assertIn("secret-like string", out)
+
+    def test_the_fallback_keeps_every_guard_of_the_app_path(self):
+        profile = {"compliance": {"codexPausedUntil": "2999-01-01", "copilotFallback": True}}
+        secret = f"diff --git a/prisma/seed.ts b/prisma/seed.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n"
+        sensitive = "diff --git a/prisma/seed.ts b/prisma/seed.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        for scan in (True, False):
+            code, out = self.run_scan(secret, profile, scan=scan)
+            self.assertEqual(code, 3)
+            self.assertIn("secret-like string", out)
+            self.assertNotIn("FALLBACK", out)
+            code, out = self.run_scan(self.CLEAN + sensitive, profile, scan=scan)
+            self.assertIn("SENSITIVE PATHS", out)
+            self.assertNotIn("FALLBACK", out)
+            code, out = self.run_scan(self.CLEAN, profile, scan=scan)
+            self.assertEqual(code, 3)
+            self.assertIn("paused Codex until 2999-01-01", out)
+            self.assertIn("FALLBACK: copilot", out)
+
+    def test_an_uncountable_week_fails_closed(self):
+        code, out = self.run_scan(self.CLEAN, search_ok=False)
+        self.assertEqual(code, 3)
+        self.assertIn("could not count", out)
+
+    def test_owner_pause_applies_until_the_date(self):
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "2999-01-01"}})
+        self.assertEqual(code, 3)
+        self.assertIn("paused Codex until 2999-01-01", out)
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "2000-01-01"}})
+        self.assertEqual(code, 0)
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "next week"}})
+        self.assertEqual(code, 3)
+
+    def test_a_spent_local_snapshot_gates_the_app_too(self):
+        future = cr.time.time() + 3600
+        limits = {"secondary": {"used_percent": 95, "resets_at": future}}
+        code, out = self.run_scan(self.CLEAN, limits=limits, risk="high")
+        self.assertEqual(code, 3)
+        self.assertIn("nearly spent", out)
+
+    def test_lockfile_only_diff_is_nothing_to_review(self):
+        code, out = self.run_scan("diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n@@ -1 +1 @@\n-x\n+y\n")
+        self.assertEqual(code, 3)
+        self.assertIn("nothing reviewable", out)
+
+
+class SecretScan(unittest.TestCase):
+    TOKEN = "ghp_" + "a" * 31
+
+    def test_added_removed_and_context_lines_are_scanned(self):
+        chunk = (f"diff --git a/s.ts b/s.ts\n--- a/s.ts\n+++ b/s.ts\n@@ -1,3 +1,3 @@\n const keep = 1\n"
+                 f"-const old = '{self.TOKEN}'\n+const new = 'x'\n")
+        self.assertEqual(cr.secret_hits([chunk]), ["s.ts:2 (removed line)"])
+        context = f"diff --git a/s.ts b/s.ts\n@@ -1,2 +1,2 @@\n const t = '{self.TOKEN}'\n-a\n+b\n"
+        self.assertEqual(cr.secret_hits([context]), ["s.ts:1"])
+        added = f"diff --git a/s.ts b/s.ts\n@@ -1 +1,2 @@\n a\n+++const t = '{self.TOKEN}'\n"
+        self.assertEqual(cr.secret_hits([added]), ["s.ts:2"])
+
+    def test_headers_are_scanned_but_not_counted(self):
+        chunk = f"diff --git a/{self.TOKEN} b/{self.TOKEN}\n@@ -1 +1 @@\n-a\n+b\n"
+        self.assertEqual(cr.secret_hits([chunk]), [f"{self.TOKEN}:header"])
+        context = f"diff --git a/s.ts b/s.ts\n@@ -17,2 +17,2 @@ API = '{self.TOKEN}'\n a\n-b\n+c\n"
+        self.assertEqual(cr.secret_hits([context]), ["s.ts:header"])
+        later = f"diff --git a/s.ts b/s.ts\n@@ -17,2 +17,2 @@ fn\n a\n-b\n+const t = '{self.TOKEN}'\n"
+        self.assertEqual(cr.secret_hits([later]), ["s.ts:18"])
+
+    def test_patterns(self):
+        for s in ("sk_test_abcdefghijklmnopqrstu", "whsec_abcdefghijklmnopq", "ghs_" + "a" * 31,
+                  "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+                  'password = "hunter22x"', "postgres://u:p4ssw0rd@host/db"):
+            self.assertTrue(cr.SECRET.search(s), s)
+        for s in ("const password = process.env.DB_PASSWORD", "sk_test_short", "https://example.com/path"):
+            self.assertFalse(cr.SECRET.search(s), s)
+
+    def test_left_out_paths(self):
+        for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
+                  "test/fixtures/a.json", "pnpm-lock.yaml", ".claude/bht-team/mcp/bundle/index.js"):
+            self.assertTrue(cr.LEFT_OUT.search(p), p)
+        for p in ("src/seedling.tsx", "README.md", ".github/workflows/ci.yml", "src/environment.ts"):
+            self.assertFalse(cr.LEFT_OUT.search(p), p)
+
+
+class Tier(unittest.TestCase):
+    def limits(self, five_resets, week_resets, reached=None):
+        now = time.time()
+        return {"primary": {"used_percent": 50, "resets_at": now + five_resets},
+                "secondary": {"used_percent": 50, "resets_at": now + week_resets},
+                "rate_limit_reached_type": reached}
+
+    def test_reached_window_expires_on_its_own_reset(self):
+        self.assertEqual(cr.pick_tier(self.limits(-10, 90000, "primary"), time.time()), "full")
+        self.assertEqual(cr.pick_tier(self.limits(-10, 90000, "secondary"), time.time()), "skip")
+        self.assertEqual(cr.pick_tier(self.limits(1000, 90000, "primary"), time.time()), "skip")
+        self.assertEqual(cr.pick_tier(self.limits(1000, 90000), time.time()), "full")
+
+    def test_thresholds(self):
+        now = time.time()
+        lim = {"primary": {"used_percent": 75, "resets_at": now + 100}, "secondary": {"used_percent": 10, "resets_at": now + 100}}
+        self.assertEqual(cr.pick_tier(lim, now), "lean")
+        lim["primary"]["used_percent"] = 95
+        self.assertEqual(cr.pick_tier(lim, now), "skip")
+
+
+class CodexProcess(unittest.TestCase):
+    def test_sigterm_kills_the_codex_process_group_and_reports_a_skip(self):
+        # The fake Codex records its pid (the process group's leader under start_new_session) and
+        # keeps a child alive; the test waits for the pid file, so the handler is installed by then.
+        with tempfile.TemporaryDirectory() as tmp:
+            binary, pid_file = os.path.join(tmp, "codex"), os.path.join(tmp, "codex.pid")
+            with open(binary, "w") as f:
+                f.write(f"#!/bin/sh\necho $$ > {pid_file}\nsleep 30 &\nwait\n")
+            os.chmod(binary, 0o755)
+            driver = (f"import sys; sys.path.insert(0, {str(SCRIPTS / 'tests')!r}); from test_scripts import cr\n"
+                      f"cr.run_codex({binary!r}, 'full', {tmp!r}, 'p', {os.path.join(tmp, 's')!r}, {os.path.join(tmp, 'o')!r}, 'b')\n")
+            proc = subprocess.Popen([sys.executable, "-I", "-c", driver], stdout=subprocess.PIPE, text=True)
+            deadline = time.time() + 10
+            while not os.path.exists(pid_file) and time.time() < deadline:
+                time.sleep(0.05)
+            with open(pid_file) as f:
+                group = int(f.read().strip())
+            time.sleep(0.2)
+            proc.send_signal(signal.SIGTERM)
+            out, _ = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 3)
+            self.assertIn("CODEX: skipped: the wrapper's timeout ended the run", out)
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                try:
+                    os.killpg(group, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            with self.assertRaises(ProcessLookupError):
+                os.killpg(group, 0)
+
+
+class Profile(unittest.TestCase):
+    def test_non_node_repo_gets_no_commands(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(rp.package_manager(d, None))
+            self.assertEqual(rp.detect_commands(d, None, None), {})
+
+    def test_empty_manifest_is_still_node(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(rp.package_manager(d, {}), "npm")
+            self.assertEqual(rp.detect_commands(d, {}, "npm"), {"install": "npm install"})
+
+    def test_malformed_profile_aborts_and_keeps_the_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            os.makedirs(os.path.join(d, ".claude"))
+            path = os.path.join(d, ".claude", "bht-profile.json")
+            with open(path, "w") as f:
+                f.write("{ not json")
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("not valid JSON", r.stderr)
+            with open(path) as f:
+                self.assertEqual(f.read(), "{ not json")
+
+    def test_malformed_package_json_elsewhere_does_not_abort(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            with open(os.path.join(d, "package.json"), "w") as f:
+                json.dump({"name": "x", "scripts": {"test": "vitest"}}, f)
+            os.makedirs(os.path.join(d, "fixtures", "broken"))
+            with open(os.path.join(d, "fixtures", "broken", "package.json"), "w") as f:
+                f.write("{ nope")
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "check", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)["detected"]["commands"]["test"], "npm run test")
+
+
+REPO_ROOT = SCRIPTS.parent
+GUIDES = REPO_ROOT / "skills" / "setup-guides" / "guides"
+CLOSING = "*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*"
+SECTIONS = ["## What it is", "## Why you need it", "## Steps", "## Check it worked", "## Common errors"]
+
+
+class SetupGuides(unittest.TestCase):
+    def test_every_guide_has_the_sections_in_order_and_the_closing_line(self):
+        guides = sorted(GUIDES.glob("*.md"))
+        self.assertTrue(guides)
+        for g in guides:
+            lines = g.read_text().splitlines()
+            headings = [l for l in lines if l.startswith("## ")]
+            self.assertEqual(headings, SECTIONS, g.name)
+            self.assertEqual(lines[-1], CLOSING, g.name)
+
+    def test_the_classic_token_fallback_warns_about_its_reach(self):
+        g = (GUIDES / "github.md").read_text()
+        step = next(l for l in g.splitlines() if l.startswith("13. "))
+        self.assertIn("classic token", step)
+        self.assertIn("every repository your account can reach", step)
+
+    def test_the_index_lists_every_guide_and_every_listed_guide_exists(self):
+        index = (REPO_ROOT / "skills" / "setup-guides" / "SKILL.md").read_text()
+        listed = set(re.findall(r"\(guides/([a-z0-9-]+\.md)\)", index))
+        self.assertEqual(listed, {g.name for g in GUIDES.glob("*.md")})
+
+    def test_the_issue_35_guides_exist(self):
+        for name in ["github", "environment-variables", "cloud-environment", "local-claude", "claude-in-chrome", "clerk", "neon", "qa-agent", "figma"]:
+            self.assertTrue((GUIDES / f"{name}.md").is_file(), name)
+
+
+def fake_gh(bindir, script):
+    path = os.path.join(bindir, "gh")
+    with open(path, "w") as f:
+        f.write("#!/usr/bin/env bash\n" + script)
+    os.chmod(path, 0o755)
+
+
+class SetupProjectStops(unittest.TestCase):
+    def run_setup(self, gh_script):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, gh_script)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_not_signed_in_names_the_github_guide_and_the_help_line(self):
+        r = self.run_setup('[ "$1 $2" = "auth token" ] && exit 1\nexit 0\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Guide: setup-guides: github.md (part A)", r.stderr)
+        self.assertIn(CLOSING.strip("*"), r.stderr)
+
+    def test_unreachable_repo_names_the_github_guide(self):
+        r = self.run_setup('[ "$1" = "api" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }\nexit 0\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not reachable", r.stderr)
+        self.assertIn("github.md (Common errors: HTTP 404)", r.stderr)
+
+    def test_a_network_failure_shows_gh_s_message_not_the_404_guide(self):
+        r = self.run_setup('[ "$1" = "api" ] && { echo "net/http: TLS handshake timeout" >&2; exit 1; }\nexit 0\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("TLS handshake timeout", r.stderr)
+        self.assertIn("could not read someone/app from GitHub", r.stderr)
+        self.assertNotIn("not reachable", r.stderr)
+        self.assertNotIn("HTTP 404", r.stderr)
+        self.assertEqual(r.stderr.count("Stuck?"), 1, r.stderr)
+
+    def test_any_other_failing_step_still_ends_with_the_help_line(self):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            os.makedirs(os.path.join(repo, ".github"))
+            open(os.path.join(repo, ".github", "ISSUE_TEMPLATE"), "w").close()  # a file where the folder goes
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("setup-project stopped: the step on line", r.stderr)
+        self.assertEqual(r.stderr.count("Stuck?"), 1, r.stderr)
+
+    def test_label_failure_stops_once_with_the_guide(self):
+        r = self.run_setup('[ "$1" = "label" ] && exit 1\nexit 0\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stderr.count("Stuck?"), 1, r.stderr)
+        self.assertIn("could not create the label", r.stderr)
+
+
+class SetupProjectProjects(unittest.TestCase):
+    def run_setup(self, owner_type, claude_md=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, f'case "$*" in *owner.type*) echo {owner_type} ;; esac\nexit 0\n')
+            if claude_md is not None:
+                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_it_says_how_planning_shows_types_for_each_owner_type(self):
+        self.assertIn("GitHub issue types", self.run_setup("Organization").stdout)
+        self.assertIn("title prefixes", self.run_setup("User").stdout)
+        self.assertIn("Owner: unknown", self.run_setup("").stdout)
+
+    def test_it_flags_a_missing_or_placeholder_projects_section_only(self):
+        self.assertIn("lists no GitHub Project", self.run_setup("User").stdout)  # fresh template
+        self.assertIn("lists no GitHub Project", self.run_setup("User", "# App\n").stdout)
+        done = self.run_setup("User", "# App\n\n## Projects\n\n| App | someone/3 | everything | none |\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("lists no GitHub Project", done.stdout)
+
+
+class PlanningProjects(unittest.TestCase):
+    """Issue #37: every planning flow needs ## Projects, places issues through the bht-cli tools,
+    and handles personal repos with title prefixes."""
+    SKILLS = REPO_ROOT / "skills"
+
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def test_planning_never_uses_graphql_only_commands(self):
+        for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
+            t = self.text(rel)
+            self.assertNotIn("gh project item-add", t, rel)
+            self.assertNotIn("gh issue list", t, rel)
+
+    def test_planning_flows_place_issues_with_the_bht_cli_tool_and_stop_without_projects(self):
+        for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
+            t = self.text(rel)
+            self.assertIn("project_add_item", t, rel)
+            self.assertRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)  # the stop is tied to a missing ## Projects
+
+    def test_owner_type_and_prefixes_are_covered(self):
+        rules = self.text("skills/planning-breakdown/SKILL.md")
+        self.assertIn(".owner.type", rules)
+        for prefix in ["Epic: ", "Feature: ", "Story: ", "Task: "]:
+            self.assertIn(prefix, rules)
+        for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
+            self.assertIn(".owner.type", self.text(rel), rel)
+
+    def test_the_claude_md_template_has_a_projects_section_with_owner_number(self):
+        t = self.text("templates/CLAUDE.md.template")
+        self.assertIn("## Projects", t)
+        self.assertIn("<owner>/<number>", t)
+
+
+class SetupProjectQa(unittest.TestCase):
+    """Issue #39: setup-project flags a repo that hasn't chosen whether it wants the QA agent."""
+    def run_setup(self, claude_md=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
+            if claude_md is not None:
+                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_it_flags_an_unchosen_qa_section_only(self):
+        self.assertIn("QA agent: not chosen yet", self.run_setup().stdout)  # fresh template
+        self.assertIn("QA agent: not chosen yet", self.run_setup("# App\n").stdout)
+        for chosen in ["- QA agent: off\n", "- QA agent: on\n- App under test: web\n"]:
+            r = self.run_setup("# App\n\n## Release and QA\n\n" + chosen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("QA agent: not chosen yet", r.stdout)
+
+
+class QaOptIn(unittest.TestCase):
+    """Issue #39: QA is opt-in and configured from CLAUDE.md `## Release and QA`, never hardcoded."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def test_the_template_section_names_every_setting(self):
+        t = self.text("templates/CLAUDE.md.template")
+        section = t[t.index("## Release and QA"):t.index("## Agent team")]
+        for line in ["QA agent:", "App under test:", "Release head branch:", "Release target branch:", "QA notes:",
+                     "Staging site URL variable:", "QA account email variable:", "QA account password variable:"]:
+            self.assertIn("- " + line, section, line)
+
+    def test_setup_project_explains_before_asking_and_records_off(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        qa = t[t.index("## Then the QA agent"):t.index("## Then complete the profile")]
+        explain, ask = qa.index("real browser"), qa.index("Then ask yes or no")
+        self.assertLess(explain, ask)
+        for phrase in ["acceptance criteria", "screenshot", "`qa-passed` or `qa-failed`", "never merges"]:
+            self.assertIn(phrase, qa[:ask], phrase)
+        self.assertIn("`- QA agent: off`", qa)
+        self.assertIn("qa-agent.md", qa)
+        self.assertIn("templates/qa.md.template", qa)
+
+    def test_the_qa_guide_covers_every_part(self):
+        g = self.text("skills/setup-guides/guides/qa-agent.md")
+        for phrase in ["branch", "QA_BASE_URL", "dedicated QA account", "docs/qa.md", "qa-review", "Network access", "## Release and QA"]:
+            self.assertIn(phrase, g, phrase)
+
+    def test_local_qa_values_are_exported_and_a_shared_auth_instance_is_handled(self):
+        g = self.text("skills/setup-guides/guides/qa-agent.md")
+        self.assertNotIn(".env.test.local", g)
+        self.assertIn("export QA_BASE_URL", g)
+        self.assertIn("same instance as production", g)
+        readme = self.text("cloud/README.md")
+        self.assertNotIn("production instance", readme)
+        self.assertIn("the instance staging uses", readme)
+
+    def test_qa_release_explains_and_stops_when_off_or_missing(self):
+        t = self.text("skills/qa-release/SKILL.md")
+        step0 = t[t.index("## 0. Is QA on?"):t.index("## 1. Read the state")]
+        for phrase in ["anything but `on`", "QA is off for this repo", "setup-project --refresh", "Then stop", "never merges"]:
+            self.assertIn(phrase.lower(), step0.lower(), phrase)
+
+    def test_nothing_repo_specific_is_hardcoded_in_the_qa_flow(self):
+        for rel in ["agents/qa.md", "skills/qa-release/SKILL.md"]:
+            t = self.text(rel)
+            for hardcoded in ["is `staging`", "branch is `staging`", "branch is not `staging`", "base branch is `main`",
+                              "`main`", "apps/<app>/docs/qa.md", "apps/<app>/node_modules", "Clerk"]:
+                self.assertNotIn(hardcoded, t, (rel, hardcoded))
+        agent = self.text("agents/qa.md")
+        for recorded in ["the head branch", "the target branch", "the path the section names", "anything but `on`"]:
+            self.assertIn(recorded, agent, recorded)
+
+    def test_the_starter_notes_keep_the_numbered_sections_the_agent_reads(self):
+        t = self.text("templates/qa.md.template")
+        for heading in ["## 1. Feature map", "## 2. Staging, accounts and limits", "## 3. Test data",
+                        "## 4. Smoke checklist", "## 5. Known limitations", "## 6. Report format"]:
+            self.assertIn(heading, t, heading)
+
+
+class FigmaOptIn(unittest.TestCase):
+    """Issue #40: the Figma design step is opt-in, explained first, and work-issue never sends needs-design to ux when it's off."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def run_setup(self, claude_md=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
+            if claude_md is not None:
+                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_the_template_has_the_design_switch_and_file(self):
+        t = self.text("templates/CLAUDE.md.template")
+        section = t[t.index("## Design"):t.index("## Release and QA")]
+        self.assertIn("- Figma: <on or off>", section)
+        self.assertIn("- Design file:", section)
+
+    def test_setup_project_explains_figma_benefits_and_trade_off_before_asking(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## Then the design step"):t.index("## Then the QA agent")]
+        ask = step.index("Then ask: should this repo design in Figma from now on?")
+        for phrase in ["What Figma is", "Why it pays off", "The trade-off", "free account"]:
+            self.assertLess(step.index(phrase), ask, phrase)
+        self.assertIn("`- Figma: off`", step)
+        self.assertIn("`- Figma: on`", step)
+        self.assertIn("figma.md", step)
+
+    def test_work_issue_routes_needs_design_to_ux_only_when_figma_is_on(self):
+        t = self.text("skills/work-issue/SKILL.md")
+        rows = [l for l in t.splitlines() if l.startswith("| `needs-design`")]
+        self.assertEqual(len(rows), 2, rows)
+        off = next(r for r in rows if "not on" in r)
+        self.assertNotIn("bht-team:ux", off)
+        self.assertIn("never launch `bht-team:ux`", t)
+        self.assertIn("drop the label or attach a design", t)
+
+    def test_ux_reports_a_missing_connector_with_the_guide(self):
+        t = self.text("agents/ux.md")
+        self.assertIn("Figma connector isn't connected", t)
+        self.assertIn("setup-guides `figma.md` part B", t)
+        self.assertNotIn("gh issue view", t)
+
+    def test_the_figma_guide_covers_account_connector_and_file(self):
+        g = self.text("skills/setup-guides/guides/figma.md")
+        for phrase in ["figma.com/signup", "**Connectors**", "https://mcp.figma.com/mcp", "New design file", "UI kit", "## Design"]:
+            self.assertIn(phrase, g, phrase)
+
+    def test_setup_script_flags_an_unchosen_design_section_only(self):
+        self.assertIn("Design: not chosen yet", self.run_setup().stdout)
+        for chosen in ["- Figma: off\n", "- Figma: on\n- Design file: https://www.figma.com/design/abc\n"]:
+            r = self.run_setup("# App\n\n## Design\n\n" + chosen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Design: not chosen yet", r.stdout)
+        r = self.run_setup("# App\n\n## Design\n\n- Figma: on\n- Design file: <https://www.figma.com/design/...>\n")
+        self.assertIn("Design: not chosen yet", r.stdout)
+
+    def test_figma_off_still_lets_the_contract_row_run(self):
+        t = self.text("skills/work-issue/SKILL.md")
+        off = next(l for l in t.splitlines() if l.startswith("| `needs-design`") and "not on" in l)
+        self.assertNotIn("**gate**", off)
+        self.assertIn("`needs-contract` row below", off)
+        self.assertIn("when the repo has Figma on", self.text("skills/issue-spec/SKILL.md"))
+
+
+class ComponentsFirst(unittest.TestCase):
+    """Issue #41: published @behivetech components first, atomic design always."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def test_frontend_standards_has_the_catalog_and_atomic_sections(self):
+        t = self.text("skills/frontend-standards/SKILL.md")
+        catalog = t[t.index("## Published components first"):t.index("## Atomic design")]
+        self.assertIn("registry.npmjs.org/-/v1/search", catalog)
+        atomic = t[t.index("## Atomic design"):t.index("## Tests")]
+        for level in ["Atom", "Molecule", "Organism", "Template", "Page"]:
+            self.assertIn(f"| {level} |", atomic, level)
+        for example in ["atoms.button", "molecules.empty-state", "organisms.site-header", "templates.page"]:
+            self.assertIn(example, atomic, example)
+        self.assertIn("Downward only", atomic)
+        self.assertIn("components/atoms", atomic)
+
+    def test_frontend_checks_the_catalog_and_names_reuse_and_levels(self):
+        t = self.text("agents/frontend.md")
+        self.assertIn("check the `@behivetech` catalog", t)
+        self.assertIn("published components you reused", t)
+        self.assertIn("atomic level before you write it", t)
+        self.assertNotIn("gh issue view", t)
+
+    def test_the_reviewer_flags_duplicates_upward_imports_and_wrong_levels(self):
+        t = self.text("agents/reviewer.md")
+        line = next(l for l in t.splitlines() if "Published components first" in l)
+        for phrase in ["duplicates a published `@behivetech` component", "import upward", "wrong level"]:
+            self.assertIn(phrase, line, phrase)
+
+    def test_setup_project_offers_the_base_packages_and_wires_the_styles(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## Then the base packages"):t.index("## Then the QA agent")]
+        for phrase in ["@behivetech/styles", "@behivetech/cms.base-styles", "@behivetech/get-class-name", "Only on their yes",
+                       "**Next.js**", "**Astro**", "**Vite**", 'import "@behivetech/styles/index.css";',
+                       '@use "@behivetech/tokens/tokens.scss";', "@behivetech/tokens",
+                       "also `react`", "`@astrojs/react`", "`packageManager`", "Never add a second lockfile"]:
+            self.assertIn(phrase, step, phrase)
+        self.assertIn("base packages", self.text("README.md"))
+
+
+class StackSkills(unittest.TestCase):
+    """Issue #42: nextjs and turborepo skills exist, are preloaded, vendored, and setup suggests the stack."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def frontmatter_skills(self, rel):
+        head = self.text(rel).split("---")[1]
+        return [l.strip()[2:] for l in head.splitlines() if l.strip().startswith("- bht-team:")]
+
+    def test_the_skills_exist_with_their_names(self):
+        for name in ["nextjs", "turborepo"]:
+            t = self.text(f"skills/{name}/SKILL.md")
+            self.assertIn(f"\nname: {name}\n", t)
+            self.assertIn("user-invocable: false", t)
+
+    def test_the_skills_cover_what_the_issue_lists(self):
+        nxt = self.text("skills/nextjs/SKILL.md")
+        for phrase in ["## App Router", "'use client'", "'use cache'", "cacheLife", "route.ts", "proxy.ts", "generateMetadata",
+                       "next/font", "next/image", "NEXT_PUBLIC_", "Vercel"]:
+            self.assertIn(phrase, nxt, phrase)
+        turbo = self.text("skills/turborepo/SKILL.md")
+        for phrase in ["pnpm-workspace.yaml", "dependsOn", "## Inputs and outputs", "--affected", "--filter", "## Caching", "## Transit nodes"]:
+            self.assertIn(phrase, turbo, phrase)
+
+    def test_preloads(self):
+        self.assertIn("bht-team:nextjs", self.frontmatter_skills("agents/frontend.md"))
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/reviewer.md"]:
+            self.assertIn("bht-team:turborepo", self.frontmatter_skills(rel), rel)
+
+    def test_setup_suggests_nextjs_and_turborepo_first_for_a_new_repo(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## First, a new repo's stack"):t.index("Run the setup script")]
+        self.assertIn("Next.js for the app and Turborepo", step)
+        self.assertIn("already carry skills for both", step)
+
+    def test_the_vendor_script_copies_both_skills(self):
+        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+            self.skipTest("mcp/dist/index.js not built")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for name in ["nextjs", "turborepo"]:
+                out = pathlib.Path(d, ".claude", "skills", name, "SKILL.md")
+                source = self.text(f"skills/{name}/SKILL.md")
+                want = (source.replace("mcp__plugin_bht-team_bht-cli__", "mcp__bht-cli__").replace("bht-team:", "")
+                        .replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht-team"))
+                self.assertEqual(out.read_text(), want, name)  # the whole file, body included, as the vendor rewrite leaves it
+
+
+class ComponentProposals(unittest.TestCase):
+    """Issue #43: propose a missing @behivetech component, build a temporary one meanwhile, swap it when it ships."""
+    FIELDS = ["use case", "atomic level", "props API", "`action`", "variants and states", "accessibility notes", "Figma frame",
+              "why composing existing components isn't enough"]
+
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def section(self):
+        t = self.text("skills/frontend-standards/SKILL.md")
+        return t[t.index("## When no published component fits"):t.index("## Atomic design")]
+
+    def test_the_proposal_template_has_every_field_and_the_label(self):
+        t = self.text(".github/ISSUE_TEMPLATE/component-proposal.yml")
+        self.assertIn('labels: ["component-proposal"]', t)
+        self.assertIn('title: "Component proposal: "', t)
+        for label in ["Use case", "Atomic level", "Composes", "Props API", "Variants and states", "Accessibility notes", "Figma frame",
+                      "Why composing existing components isn't enough"]:
+            self.assertIn(f"label: {label}\n", t, label)
+        self.assertIn("`action`", t)
+        self.assertIn("Ant Design or MUI", t)
+
+    def test_the_standard_drafts_every_field_and_files_only_on_a_yes(self):
+        s = self.section()
+        for field in self.FIELDS:
+            self.assertIn(field, s, field)
+        self.assertIn("Only on their yes", s)
+        self.assertIn("repos/behivetech/bht-agent-team/issues", s)
+        self.assertIn("labels[]=component-proposal", s)
+        self.assertIn("On a no, file nothing", s)
+
+    def test_the_temporary_version_goes_where_the_registry_section_says(self):
+        s = self.section()
+        self.assertIn("as a real installable package", s)
+        self.assertIn("`Component registry: off`", s)
+        self.assertIn("Don't offer a registry", s)
+        self.assertIn("a separate repo that turns components into installable npm packages", s)
+        self.assertIn("npx create-bht-component-registry", s)
+        self.assertIn("TEMPORARY(bht-agent-team#<proposal number>)", s)
+
+    def test_the_swap_when_the_package_ships(self):
+        s = self.section()
+        self.assertIn("change the imports at every call site", s)
+        self.assertIn('grep -rn "TEMPORARY(bht-agent-team#"', s)
+
+    def test_frontend_and_plan_feature_follow_it(self):
+        fe = self.text("agents/frontend.md")
+        self.assertIn('"When no published component fits"', fe)
+        self.assertIn("filed only on their yes", fe)
+        self.assertIn("swap it in at the call sites", fe)
+        pf = self.text("skills/plan-feature/SKILL.md")
+        self.assertIn('"When no published component fits"', pf)
+        self.assertIn("File it only on their yes", pf)
+
+    def test_setup_asks_once_and_records_the_answer(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## Then the component registry"):t.index("## Then the QA agent")]
+        for phrase in ["`Component registry: off`", "leave it alone", "installable npm packages", '"No" is a fine answer',
+                       "don't ask again until this skill is re-run", "npx create-bht-component-registry"]:
+            self.assertIn(phrase, step, phrase)
+        template = self.text("templates/CLAUDE.md.template")
+        self.assertIn("## Component registry", template)
+        self.assertIn("- Component registry: <owner/repo of your registry, or off>", template)
+
+
+class GeneratorsFirst(unittest.TestCase):
+    """Issue #51: agents scaffold through generators, setup offers the public starters, plop generators are detected."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def repo(self, d, scripts, files):
+        with open(os.path.join(d, "package.json"), "w") as f:
+            json.dump({"name": "x", "packageManager": "pnpm@11.0.0", "scripts": scripts}, f)
+        for rel, body in files.items():
+            path = pathlib.Path(d, rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        pkg = rp.read_json(os.path.join(d, "package.json"))
+        return rp.detect_generators(d, pkg, rp.package_manager(d, pkg))
+
+    def test_gen_scripts_still_win(self):
+        with tempfile.TemporaryDirectory() as d:
+            gens = self.repo(d, {"gen:component": "plop component", "gen:hook": "plop hook"},
+                             {"plopfile.ts": 'plop.setGenerator("other", {});'})
+            self.assertEqual(gens, [{"creates": "component", "command": "pnpm gen:component"}, {"creates": "hook", "command": "pnpm gen:hook"}])
+
+    def test_a_plop_repo_without_gen_scripts_lists_its_generators(self):
+        with tempfile.TemporaryDirectory() as d:
+            gens = self.repo(d, {"gen": "plop --plopfile=plopfile.ts"}, {
+                "plopfile.ts": "export default async (plop) => { await plop.load(entries); };",
+                "scripts/generators/component/index.ts": 'export default (plop) => plop.setGenerator("component", {});',
+                "scripts/generators/doc/index.ts": "export default (plop) => plop.setGenerator('doc', {});",
+                "generators/widget/index.ts": 'export default (plop) => plop.setGenerator(\n  "widget", {});',
+                "scripts/generators/node_modules/x/index.js": 'plop.setGenerator("ignored", {});',
+            })
+            self.assertEqual(gens, [{"creates": "component", "command": "pnpm gen component"}, {"creates": "doc", "command": "pnpm gen doc"},
+                                    {"creates": "widget", "command": "pnpm gen widget"}])
+
+    def test_a_plopfile_that_names_its_generators_and_no_gen_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            gens = self.repo(d, {"test": "vitest"}, {"plopfile.js": 'module.exports = (plop) => { plop.setGenerator("page", {}); };'})
+            self.assertEqual(gens, [{"creates": "page", "command": "pnpm exec plop page"}])
+
+    def test_a_gen_script_with_no_readable_names_keeps_the_generic_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.repo(d, {"gen": "turbo gen"}, {}), [{"creates": "see the generator list", "command": "pnpm gen"}])
+
+    def test_an_older_generic_gen_entry_is_not_drift(self):
+        stored = {"generators": [{"creates": "see the generator list", "command": "pnpm gen"}]}
+        found = [{"creates": "component", "command": "pnpm gen component"}]
+        self.assertEqual(rp.drift({"generators": stored["generators"]}, {"generators": found}, stored), [])
+
+    def test_a_generator_the_profile_lacks_is_drift(self):
+        stored = {"generators": [{"creates": "component", "command": "pnpm gen:component"}]}
+        found = [{"creates": "hook", "command": "pnpm gen:hook"}]
+        self.assertEqual(len(rp.drift({"generators": stored["generators"]}, {"generators": found}, stored)), 1)
+
+    def test_no_generators_is_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(self.repo(d, {"test": "vitest"}, {}))
+
+    def test_the_builders_and_pm_put_generators_first(self):
+        for rel in ["agents/frontend.md", "agents/backend.md"]:
+            t = self.text(rel)
+            for phrase in ["**Generators first.**", "`generators` in `.claude/bht-profile.json`", "non-interactively",
+                           "Never rename or move a generated file", "never copy an existing package"]:
+                self.assertIn(phrase, t, (rel, phrase))
+        pm = self.text("agents/pm.md")
+        self.assertIn("names the generator that scaffolds it", pm)
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md"]:
+            t = self.text(rel)
+            self.assertIn("ask the owner" if rel != "agents/frontend.md" and rel != "agents/backend.md" else "The owner decides", t, rel)
+            self.assertNotIn("`pnpm gen generator`", t, rel)
+
+    def test_the_reviewer_flags_a_hand_built_skeleton(self):
+        line = next(l for l in self.text("agents/reviewer.md").splitlines() if "**Generators**" in l)
+        for phrase in ["hand-built skeleton a generator would have written", "renamed or moved", "copy of an existing one"]:
+            self.assertIn(phrase, line, phrase)
+
+    def test_the_standards_say_it(self):
+        t = self.text("skills/coding-standards/SKILL.md")
+        section = t[t.index("## Generators first"):t.index("## Don't repeat yourself")]
+        for phrase in ["`pnpm gen`", "Never rename or move a generated file", "copy an existing package",
+                       "npx create-bht-component-registry", "npx create-bht-app"]:
+            self.assertIn(phrase, section, phrase)
+        self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/SKILL.md"))
+
+    def test_setup_offers_the_matching_starter_with_an_explanation(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## First, a new repo's stack"):t.index("Run the setup script")]
+        for phrase in ["`npx create-bht-app <folder>`", "explained in plain words", "`npm view create-bht-app version`",
+                       "`pnpm dlx create-turbo@latest`", "`npx create-bht-component-registry <folder>`", "never by hand"]:
+            self.assertIn(phrase, step, phrase)
+
+
+class Installer(unittest.TestCase):
+    """Issue #46: the npx installer package and its release workflow. Its behaviour is tested in installer/test (npm test)."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def test_the_package_ships_what_init_runs(self):
+        pkg = json.loads(self.text("package.json"))
+        self.assertEqual(pkg["name"], "@behivetech/agent-team")
+        self.assertEqual(pkg["bin"], {"agent-team": "installer/bin/agent-team.mjs"})
+        self.assertEqual(pkg["publishConfig"], {"access": "public"})
+        self.assertNotIn("dependencies", pkg)
+        for path in ["scripts/*.sh", "scripts/*.py", "templates", "skills", "agents", "hooks", "mcp/dist", "mcp/bin", "installer/lib", ".claude-plugin"]:
+            self.assertIn(path, pkg["files"], path)
+        self.assertTrue(os.access(REPO_ROOT / "installer" / "bin" / "agent-team.mjs", os.X_OK))
+        # Provenance needs repository.url to match the repo the workflow runs in.
+        self.assertEqual(pkg["repository"]["url"], "git+https://github.com/behivetech/bht-agent-team.git")
+
+    def test_the_release_workflow_uses_trusted_publishing_and_no_token(self):
+        w = self.text(".github/workflows/release-installer.yml")
+        self.assertIn("id-token: write", w)
+        self.assertNotIn("NODE_AUTH_TOKEN", w)
+        self.assertNotIn("NPM_TOKEN", w)
+        self.assertNotIn("secrets.", w)
+        self.assertIn("run: npm publish", w)
+        self.assertIn("persist-credentials: false", w)
+
+    def test_the_release_workflow_keeps_to_the_usage_budget(self):
+        w = self.text(".github/workflows/release-installer.yml")
+        self.assertIn('tags: ["v*"]', w)
+        self.assertNotIn("branches:", w)
+        self.assertNotIn("pull_request", w)
+        self.assertIn("timeout-minutes: 10", w)
+        self.assertIn("cancel-in-progress: false", w)
+
+    def test_the_vendored_marker_names_a_version_outside_a_git_checkout(self):
+        t = self.text("scripts/vendor-into-repo.sh")
+        self.assertIn('SOURCE="version $(', t)
+        self.assertIn("2>/dev/null || true", t)
+
+    def test_the_readme_and_the_guide_lead_with_the_installer(self):
+        readme = self.text("README.md")
+        self.assertLess(readme.index("npx @behivetech/agent-team init"), readme.index("claude plugin marketplace add behivetech/bht-agent-team"))
+        self.assertIn("`npx @behivetech/agent-team init`", (GUIDES / "local-claude.md").read_text())
+
+
+un = load("update-notice")
+
+
+class Updates(unittest.TestCase):
+    """Issue #47: versioned releases with a changelog, a once-a-day notice that never updates anything, an update guide."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def hook(self, home, tags, **env):
+        tags_file = pathlib.Path(home, "tags.json")
+        tags_file.write_text(json.dumps([{"name": t} for t in tags]) if tags is not None else "not json")
+        base = {"PATH": os.environ["PATH"], "HOME": home, "BHT_TEAM_TAGS_URL": tags_file.as_uri()}
+        return subprocess.run(["bash", str(SCRIPTS / "update-notice.sh")], capture_output=True, text=True, env={**base, **env})
+
+    def current(self):
+        return json.loads(self.text(".claude-plugin/plugin.json"))["version"]
+
+    def newer(self):
+        major, minor, patch = un.parse(self.current())
+        return f"v{major}.{minor + 1}.0"
+
+    def test_one_version_everywhere(self):
+        version = self.current()
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(json.loads(self.text("package.json"))["version"], version)
+        first = next(l for l in self.text("CHANGELOG.md").splitlines() if l.startswith("## "))
+        self.assertEqual(first, f"## {version}")
+        self.assertIn("CHANGELOG.md", json.loads(self.text("package.json"))["files"])
+
+    def test_every_changelog_entry_says_what_is_needed_afterwards(self):
+        entries = self.text("CHANGELOG.md").split("\n## ")[1:]
+        self.assertTrue(entries)
+        for entry in entries:
+            self.assertIn("**After updating:**", entry, entry.splitlines()[0])
+
+    def test_a_newer_release_shows_one_line_once_that_day(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.hook(home, ["v0.1.0", self.newer(), "not-a-version", "v0.9.0-beta"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            message = json.loads(r.stdout)["systemMessage"]
+            self.assertEqual(list(json.loads(r.stdout)), ["systemMessage"])  # shown to the person; nothing goes to Claude
+            self.assertIn(self.newer()[1:] + " is available", message)
+            self.assertIn(f"you have {self.current()}", message)
+            self.assertIn("npx @behivetech/agent-team@latest update", message)
+            self.assertNotIn("\n", message)
+            again = self.hook(home, [self.newer()])
+            self.assertEqual((again.returncode, again.stdout), (0, ""))
+
+    def test_no_notice_when_current_or_ahead(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.hook(home, ["v" + self.current(), "v0.0.1"])
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_offline_or_unreadable_is_silent(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.hook(home, None)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        with tempfile.TemporaryDirectory() as home:
+            r = self.hook(home, [self.newer()], BHT_TEAM_TAGS_URL="http://127.0.0.1:9/none")
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_the_opt_out_cloud_sessions_and_ci_are_silent_and_do_not_check(self):
+        for env in [{"BHT_TEAM_NO_UPDATE_NOTICE": "1"}, {"CLAUDE_CODE_REMOTE": "true"}, {"CI": "true"}]:
+            with tempfile.TemporaryDirectory() as home:
+                r = self.hook(home, [self.newer()], **env)
+                self.assertEqual((r.returncode, r.stdout), (0, ""), env)
+                self.assertFalse(os.path.exists(os.path.join(home, ".claude")), env)
+
+    def test_an_unwritable_stamp_stays_quiet(self):
+        with tempfile.TemporaryDirectory() as home:
+            open(os.path.join(home, ".claude"), "w").close()  # a file where the folder should be
+            r = self.hook(home, [self.newer()])
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_a_vendored_copy_reads_its_recorded_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "VENDORED").write_text("Generated by x from version 1.4.2 on 2026-01-01.\nDo not edit.\n")
+            self.assertEqual(un.installed(root), (1, 4, 2))
+            (root / "VENDORED").write_text("Generated by x from commit abc1234 on 2026-01-01.\n")
+            self.assertIsNone(un.installed(root))
+
+    def test_the_hook_is_registered_and_never_updates(self):
+        hooks = json.loads(self.text("hooks/hooks.json"))["hooks"]["SessionStart"][0]["hooks"]
+        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/update-notice.sh"', [h["command"] for h in hooks])
+        self.assertTrue(os.access(SCRIPTS / "update-notice.sh", os.X_OK))
+        source = self.text("scripts/update-notice.py")
+        for forbidden in ["subprocess", "os.system", "plugin update", "git "]:
+            self.assertNotIn(forbidden, source, forbidden)
+
+    def test_the_guide_and_the_readme_explain_updating(self):
+        g = (GUIDES / "updating.md").read_text()
+        for phrase in ["npx @behivetech/agent-team@latest update", "**After updating:**", "auto-update", "pinned to one release", "BHT_TEAM_NO_UPDATE_NOTICE=1", "never overwrites"]:
+            self.assertIn(phrase, g, phrase)
+        self.assertLessEqual(len(g.splitlines()), 120)
+        readme = self.text("README.md")
+        section = readme[readme.index("## Updating"):readme.index("## Cloud sessions and routines")]
+        for phrase in ["npx @behivetech/agent-team@latest update", "Nothing updates on its own", "pinned to a release tag", "### Releasing", "`v<version>` tag"]:
+            self.assertIn(phrase, section, phrase)
+        self.assertNotIn("every commit is a release", readme)
+
+
+class GoPublic(unittest.TestCase):
+    """Issue #49: a LICENSE, a README that gets a newcomer started, manifests ready for a listing, no internal names."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def test_the_icon_is_a_square_png_the_directory_accepts(self):
+        data = (REPO_ROOT / ".claude-plugin" / "icon.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        self.assertEqual(width, height)
+        self.assertTrue(512 <= width <= 2048, width)
+    def test_each_repo_names_its_own_lint_config_in_claude_md(self):
+        self.assertIn("- Lint config: `<eslint.config.mjs>`, extends `<the shared config it builds on, or none>`",
+                      self.text("templates/CLAUDE.md.template"))
+        standards = self.text("skills/coding-standards/SKILL.md")
+        self.assertIn("(CLAUDE.md, Commands, `Lint config:`)", standards)
+        self.assertNotIn("bht-standards", standards)
+
+    def test_the_license_is_mit_and_matches_the_manifests(self):
+        license_text = self.text("LICENSE")
+        self.assertTrue(license_text.startswith("MIT License\n\nCopyright (c) "))
+        self.assertEqual(license_text.splitlines()[2], "Copyright (c) 2026 BEhive Tech LLC")
+        self.assertEqual(json.loads(self.text(".claude-plugin/plugin.json"))["license"], "MIT")
+        self.assertEqual(json.loads(self.text("package.json"))["license"], "MIT")
+
+    def test_getting_started_has_every_item(self):
+        readme = self.text("README.md")
+        start = readme[readme.index("## Getting started"):readme.index("## The team")]
+        for phrase in ["### What you need", "pnpm and React", "Next.js with Turborepo", "only with GitHub", "npx @behivetech/agent-team init",
+                       "`BHT_PROJECT_TOKEN`", "### What you can skip", "**Codex.**", "**Figma.**", "**Vercel.**", "**Cloud sessions.**",
+                       "### New to Claude Code?", "Claude desktop app", "VS Code extension", "### Your computer or the cloud",
+                       "npx @behivetech/agent-team@latest update", "https://www.behivetech.com/contact"]:
+            self.assertIn(phrase, start, phrase)
+        self.assertLess(start.index("Claude desktop app"), start.index("VS Code extension"))
+
+    def test_the_manifests_are_ready_for_a_listing(self):
+        plugin = json.loads(self.text(".claude-plugin/plugin.json"))
+        self.assertEqual(plugin["network"]["hosts"], ["api.github.com", "registry.npmjs.org"])
+        self.assertEqual(plugin["supportUrl"], "https://www.behivetech.com/contact")
+        entry = json.loads(self.text(".claude-plugin/marketplace.json"))["plugins"][0]
+        self.assertIn("nine AI agents", entry["description"])
+        agents = sorted(p.stem for p in (REPO_ROOT / "agents").glob("*.md"))
+        self.assertEqual(len(agents), 9, agents)
+
+    def test_nothing_names_an_internal_repo_or_a_person(self):
+        pattern = re.compile("gal" + "axy", re.I)
+        email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+        placeholders = {"git@github.com", "git@gitlab.com", "you+qa@yourdomain.com"}
+        skip = {".git", "node_modules", "__pycache__"}
+        for path in REPO_ROOT.rglob("*"):
+            if path.is_file() and not (skip & set(path.relative_to(REPO_ROOT).parts)) and path.suffix not in {".png", ".jpg"}:
+                text = path.read_text(errors="replace")
+                self.assertIsNone(pattern.search(text), str(path))
+                for found in email.findall(text):
+                    self.assertTrue(found in placeholders or found.startswith("noreply@"), f"{path}: {found}")
+        readme = self.text("README.md")
+        for internal in ["claude-dev-tasks-mcp", "phase 2 of the plan"]:
+            self.assertNotIn(internal, readme, internal)
+
+
+class Vendor(unittest.TestCase):
+    def test_skill_reference_files_are_copied_and_rewritten(self):
+        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+            self.skipTest("mcp/dist/index.js not built")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            stale = os.path.join(d, ".claude", "skills", "setup-guides", "guides", "removed.md")
+            os.makedirs(os.path.dirname(stale))
+            open(stale, "w").close()
+            r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = pathlib.Path(d, ".claude", "skills", "setup-guides")
+            self.assertEqual({p.name for p in (out / "guides").glob("*.md")}, {g.name for g in GUIDES.glob("*.md")})
+            self.assertFalse(os.path.exists(stale))
+            for g in GUIDES.glob("*.md"):
+                self.assertEqual((out / "guides" / g.name).read_text(), g.read_text(), g.name)
+            work_issue = pathlib.Path(d, ".claude", "skills", "work-issue", "SKILL.md").read_text()
+            self.assertNotIn("bht-team:", work_issue)
+            self.assertFalse(pathlib.Path(d, ".claude", "skills", "setup-project").exists())
+
+
+# A fake `gh` for project-sync.py: answers from a state dir, logs every call (args and stdin).
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, sys
+state = os.environ["FAKE_GH_STATE"]
+args = sys.argv[1:]
+stdin = sys.stdin.read() if "--input" in args else ""
+with open(os.path.join(state, "calls.jsonl"), "a") as f:
+    f.write(json.dumps({"args": args, "stdin": stdin}) + "\n")
+mode = open(os.path.join(state, "mode")).read().strip()
+def out(obj):
+    print(json.dumps(obj)); sys.exit(0)
+if args[:2] == ["api", "graphql"]:
+    if mode.startswith("cloud"):
+        print("HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API", file=sys.stderr); sys.exit(1)
+    req = json.loads(stdin); q, v = req["query"], req["variables"]
+    if "repositoryOwner" in q:
+        out({"data": {"repositoryOwner": {"projectV2": {"id": "PVT_kwDOproject1", "fields": {"nodes": [
+            {"id": "PVTF_title", "name": "Title", "dataType": "TITLE"},
+            {"id": "PVTSSF_status", "name": "Status", "dataType": "SINGLE_SELECT", "options": [{"id": "opt_todo1", "name": "Todo"}, {"id": "opt_done1", "name": "Done"}]},
+            {"id": "PVTF_size", "name": "Size", "dataType": "NUMBER"}, {}]}}}}})
+    if "addProjectV2ItemById" in q:
+        out({"data": {"a%d" % i: {"item": {"id": "PVTI_lADOitem" + v["c%d" % i][len("I_kwDOissue"):]}} for i in range(sum(1 for k in v if k.startswith("c")))}})
+    if "updateProjectV2ItemFieldValue" in q:
+        out({"data": {"s%d" % i: {"projectV2Item": {"id": "PVTI_x"}} for i in range(sum(1 for k in v if k.startswith("i")))}})
+path = args[3]
+if path.startswith("repos/o/r/issues/"):
+    n = path.rsplit("/", 1)[1]
+    if n == "404":
+        print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
+    out({"node_id": "I_kwDOissue" + n})
+if path == "repos/o/r":
+    out({"default_branch": "main"})
+if path.endswith("/dispatches"):
+    if mode == "cloud-no-workflow":
+        print("gh: Not Found (HTTP 404)", file=sys.stderr); sys.exit(1)
+    open(os.path.join(state, "dispatch.json"), "w").write(stdin); sys.exit(0)
+if "/runs?" in path:
+    rid = json.load(open(os.path.join(state, "dispatch.json")))["inputs"]["request_id"]
+    out({"workflow_runs": [{"id": 1, "display_title": "project sync other", "status": "completed", "conclusion": "failure"},
+                           {"id": 77, "display_title": "project sync " + rid, "html_url": "https://github.com/o/r/actions/runs/77",
+                            "status": "completed", "conclusion": "failure" if mode == "cloud-fail" else "success"}]})
+if path == "repos/o/r/actions/runs/77/jobs":
+    out({"jobs": [{"check_run_url": "https://api.github.com/repos/o/r/check-runs/900"}]})
+if path == "repos/o/r/check-runs/900/annotations":
+    out([{"message": "Process completed with exit code 1."}, {"message": "project-sync: value"}])
+print("unexpected call " + " ".join(args), file=sys.stderr); sys.exit(2)
+"""
+
+PAYLOAD = {"project": {"owner": "acme", "number": 3}, "issues": [5], "fields": {"Status": "Todo"}}
+
+
+class ProjectSync(unittest.TestCase):
+    def sync(self, mode, *args, env_extra=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as state:
+            fake_gh(bindir, "")
+            with open(os.path.join(bindir, "gh"), "w") as f:
+                f.write(FAKE_GH)
+            with open(os.path.join(state, "mode"), "w") as f:
+                f.write(mode)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_GH_STATE=state, **(env_extra or {}))
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "project-sync.py"), "--repo", "o/r", *args],
+                               capture_output=True, text=True, env=env)
+            log, sent = pathlib.Path(state, "calls.jsonl"), pathlib.Path(state, "dispatch.json")
+            calls = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+            dispatched = json.loads(sent.read_text()) if sent.exists() else None
+        return r, calls, dispatched
+
+    def mutations(self, calls, name):
+        return [c for c in calls if c["args"][:2] == ["api", "graphql"] and name in c["stdin"]]
+
+    def test_local_adds_every_issue_and_sets_fields_over_graphql_in_one_batch(self):
+        r, calls, dispatched = self.sync("local", "--project", "acme/3", "--issue", "1", "--issue", "2",
+                                         "--fields-json", '{"status": "done", "Size": "3"}')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out, {"via": "graphql", "project": "acme/3", "added": 2, "fieldsSet": ["Status", "Size"]})
+        self.assertIsNone(dispatched)
+        self.assertEqual(len(self.mutations(calls, "addProjectV2ItemById")), 1)
+        sets = self.mutations(calls, "updateProjectV2ItemFieldValue")
+        self.assertEqual(len(sets), 1)
+        v = json.loads(sets[0]["stdin"])["variables"]
+        self.assertEqual([v[f"v{i}"] for i in range(4)], [{"singleSelectOptionId": "opt_done1"}, {"number": 3.0}] * 2)
+        self.assertEqual([v[f"i{i}"] for i in range(4)], ["PVTI_lADOitem1"] * 2 + ["PVTI_lADOitem2"] * 2)
+        self.assertNotRegex(r.stdout + r.stderr, r"PVT|I_kw")
+
+    def test_a_field_value_holding_an_equals_sign_arrives_as_written(self):
+        r, calls, _ = self.sync("local", "--project", "acme/3", "--issue", "1", "--fields-json", '{"Status": "a=b"}')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('no option "a=b"', r.stderr)
+
+    def test_large_batches_are_split_into_requests_of_25(self):
+        issues = [a for n in range(1, 31) for a in ("--issue", str(n))]
+        r, calls, _ = self.sync("local", "--project", "acme/3", *issues, "--fields-json", '{"Status": "Todo"}')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["added"], 30)
+        self.assertEqual(len(self.mutations(calls, "addProjectV2ItemById")), 2)
+        self.assertEqual(len(self.mutations(calls, "updateProjectV2ItemFieldValue")), 2)
+
+    def test_cloud_dispatches_once_waits_for_the_run_and_reports_how_it_ended(self):
+        r, calls, dispatched = self.sync("cloud", "--project", "acme/3", "--issue", "1", "--issue", "2", "--issue", "1",
+                                         "--fields-json", '{"Status": "Todo"}')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual((out["via"], out["runId"], out["issues"], out["conclusion"], out["added"]), ("workflow", 77, 2, "success", 2))
+        dispatches = [c for c in calls if c["args"][3].endswith("/dispatches")]
+        self.assertEqual(len(dispatches), 1)
+        self.assertIn("bht-project-sync.yml", dispatches[0]["args"][3])
+        self.assertEqual(dispatched["ref"], "main")
+        payload = json.loads(dispatched["inputs"]["payload"])
+        self.assertEqual(payload, {"project": {"owner": "acme", "number": 3}, "issues": [1, 2], "fields": {"Status": "Todo"}})
+        self.assertEqual(len(self.mutations(calls, "addProjectV2ItemById")), 0)
+        # The issues were checked over REST before the dispatch.
+        first_dispatch = next(i for i, c in enumerate(calls) if c["args"][3].endswith("/dispatches"))
+        self.assertEqual({c["args"][3] for c in calls[:first_dispatch] if "/issues/" in c["args"][3]}, {"repos/o/r/issues/1", "repos/o/r/issues/2"})
+
+    def test_a_cloud_issue_typo_is_named_and_nothing_is_dispatched(self):
+        r, _, dispatched = self.sync("cloud", "--project", "acme/3", "--issue", "1", "--issue", "404")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("issue #404 was not found", r.stderr)
+        self.assertIsNone(dispatched)
+
+    def test_a_failed_run_reports_the_category_the_workflow_annotated(self):
+        ps = load("project-sync")
+        answers = {
+            "repos/o/r/issues/1": {"node_id": "I_x"},
+            "repos/o/r": {"default_branch": "main"},
+            "repos/o/r/actions/runs/77/jobs": {"jobs": [{"check_run_url": "https://api.github.com/repos/o/r/check-runs/900"}]},
+            "repos/o/r/check-runs/900/annotations": [{"message": "project-sync: field"}],
+        }
+        sent = {}
+        def rest(method, path, body=None):
+            if path.endswith("/dispatches"):
+                sent.update(body); return None
+            if "/runs?" in path:
+                return {"workflow_runs": [{"id": 77, "display_title": "project sync " + sent["inputs"]["request_id"],
+                                           "html_url": "u", "status": "completed", "conclusion": "failure"}]}
+            return answers[path]
+        ps.rest = rest
+        with self.assertRaises(ps.Failure) as e:
+            ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}}, wait_seconds=1, poll=0)
+        self.assertEqual(e.exception.kind, "field")
+        self.assertIn(ps.KINDS["field"], str(e.exception))
+
+    def test_a_date_or_number_field_takes_only_a_real_value(self):
+        ps = load("project-sync")
+        date, number = {"name": "Due", "dataType": "DATE"}, {"name": "Size", "dataType": "NUMBER"}
+        self.assertEqual(ps.field_value(date, "2026-02-28"), {"date": "2026-02-28"})
+        for bad in ("2026-02-30", "2026-01-01\n", "2026-1-01", "20260101"):
+            with self.assertRaises(ps.Failure, msg=repr(bad)):
+                ps.field_value(date, bad)
+        self.assertEqual(ps.field_value(number, "2.5"), {"number": 2.5})
+        for bad in ("1_000", " 3", "inf", "nan", ""):
+            with self.assertRaises(ps.Failure, msg=repr(bad)):
+                ps.field_value(number, bad)
+
+    def test_the_wait_ends_inside_the_budget_and_a_late_check_dispatches_nothing(self):
+        ps = load("project-sync")
+        sent = []
+        def rest(method, path, body=None):
+            if path.endswith("/dispatches"):
+                sent.append(body); return None
+            if "/runs?" in path:
+                return {"workflow_runs": []}
+            return {"node_id": "I_x", "default_branch": "main"}
+        ps.rest = rest
+        payload = {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}}
+        ps.STARTED = time.monotonic() - ps.BUDGET + 0.05
+        with self.assertRaises(ps.Failure) as e:
+            ps.dispatch("o/r", payload, wait_seconds=60, poll=0.01)
+        self.assertIn("nothing was dispatched", str(e.exception))
+        self.assertEqual(sent, [])
+        ps.CALL_TIMEOUT = 0.01  # a slow dispatch: the budget, not the 60 s asked for, ends the wait
+        ps.STARTED = time.monotonic() - ps.BUDGET + 0.3
+        began = time.monotonic()
+        out = ps.dispatch("o/r", payload, wait_seconds=60, poll=0.01)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(out["note"].startswith("not yet confirmed"), out)
+
+    def test_a_run_that_has_not_finished_is_not_yet_confirmed(self):
+        ps = load("project-sync")
+        sent = {}
+        def rest(method, path, body=None):
+            if path.endswith("/dispatches"):
+                sent.update(body); return None
+            if "/runs?" in path:
+                return {"workflow_runs": [{"id": 77, "display_title": "project sync " + sent["inputs"]["request_id"], "status": "queued"}]}
+            if path == "repos/o/r/actions/runs/77":
+                return {"id": 77, "status": "in_progress"}
+            return {"node_id": "I_x", "default_branch": "main"}
+        ps.rest = rest
+        out = ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}}, wait_seconds=0.05, poll=0.01)
+        self.assertTrue(out["note"].startswith("not yet confirmed"), out)
+        self.assertNotIn("conclusion", out)
+
+    def test_the_workflow_call_reads_the_payload_and_prints_counts_only(self):
+        r, calls, _ = self.sync("local", "--payload-env", "P", "--no-dispatch", "--quiet", env_extra={"P": json.dumps(PAYLOAD), "GH_TOKEN": "x"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"via": "graphql", "added": 1, "fields": 1})
+
+    def test_a_quiet_failure_prints_only_its_category_as_an_annotation(self):
+        bad = dict(PAYLOAD, fields={"Status": "Shipped"})
+        r, _, _ = self.sync("local", "--payload-env", "P", "--no-dispatch", "--quiet", env_extra={"P": json.dumps(bad), "GH_TOKEN": "x"})
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.strip(), "::error title=project-sync::project-sync: value")
+        self.assertEqual(r.stderr.strip(), "project-sync: value")
+
+    def test_the_workflow_call_without_the_secret_names_the_guide(self):
+        payload = json.dumps(dict(PAYLOAD, fields={}))
+        r, calls, _ = self.sync("local", "--payload-env", "P", "--no-dispatch", env_extra={"P": payload, "GH_TOKEN": ""})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BHT_PROJECT_TOKEN", r.stderr)
+        self.assertEqual(calls, [])
+
+    def test_a_payload_of_any_other_shape_is_refused_before_any_call(self):
+        for bad in [{"project": {"owner": "acme", "number": 3}, "issues": [1], "fields": {}, "query": "x"},
+                    {"project": {"owner": "a b", "number": 3}, "issues": [1]},
+                    {"project": {"owner": "acme", "number": "3"}, "issues": [1]},
+                    {"project": {"owner": "acme", "number": 3}, "issues": []},
+                    {"project": {"owner": "acme", "number": 3}, "issues": [True]},
+                    {"project": {"owner": "acme", "number": 3}, "issues": [1], "fields": {"S": 1}},
+                    {"project": {"owner": "acme", "number": 3}, "issues": [1], "fields": {f"F{i}": "x" for i in range(21)}}]:
+            r, calls, _ = self.sync("local", "--payload-env", "P", "--no-dispatch", env_extra={"P": json.dumps(bad), "GH_TOKEN": "x"})
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertEqual(calls, [], bad)
+
+    def test_an_unknown_option_or_issue_changes_nothing(self):
+        r, calls, _ = self.sync("local", "--project", "acme/3", "--issue", "1", "--fields-json", '{"Status": "Shipped"}')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('no option "Shipped"', r.stderr)
+        self.assertEqual(self.mutations(calls, "addProjectV2ItemById"), [])
+        r, calls, _ = self.sync("local", "--project", "acme/3", "--issue", "1", "--issue", "404")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("issue #404 was not found", r.stderr)
+        self.assertEqual(self.mutations(calls, "addProjectV2ItemById"), [])
+
+    def test_a_number_field_refuses_nan_and_infinity(self):
+        for raw in ("nan", "inf", "-Infinity"):
+            r, calls, _ = self.sync("local", "--project", "acme/3", "--issue", "1", "--fields-json", json.dumps({"Size": raw}))
+            self.assertEqual(r.returncode, 1, raw)
+            self.assertIn("takes a number", r.stderr)
+            self.assertEqual(self.mutations(calls, "addProjectV2ItemById"), [], raw)
+
+    def test_a_partial_batch_says_how_far_it_got(self):
+        ps = load("project-sync")
+        ps.graphql = lambda q, v, partial=False: ({"a0": {"item": {"id": "PVTI_one"}}, "a1": None}, [{"message": "Could not add"}])
+        with self.assertRaises(ps.Failure) as e:
+            ps.add_items("PVT_p", ["I_1", "I_2"])
+        self.assertIn("added 1 of 2 issues", str(e.exception))
+
+    def test_a_missing_workflow_says_how_to_add_it_and_only_a_404_means_missing(self):
+        ps = load("project-sync")
+        def make(status):
+            def rest(method, path, body=None):
+                if method == "GET":
+                    return {"default_branch": "main", "node_id": "I_x"}
+                raise ps.Failure(f"GitHub POST x failed: ({status}) mentions 404 in its body", "github", status)
+            return rest
+        ps.rest = make(404)
+        with self.assertRaises(ps.Failure) as e:
+            ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}})
+        self.assertIn("setup-project", str(e.exception))
+        self.assertIn("BHT_PROJECT_TOKEN", str(e.exception))
+        ps.rest = make(500)
+        with self.assertRaises(ps.Failure) as e:
+            ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}})
+        self.assertNotIn("setup-project", str(e.exception))
+
+    def test_node_ids_are_masked_in_errors(self):
+        ps = load("project-sync")
+        self.assertEqual(ps.mask("Could not resolve to a node with the global id of 'PVT_kwDOAbc123x'"),
+                         "Could not resolve to a node with the global id of '<id>'")
+        self.assertEqual(ps.mask("BHT_PROJECT_TOKEN"), "BHT_PROJECT_TOKEN")
+
+
+class ProjectSyncWorkflow(unittest.TestCase):
+    text = (REPO_ROOT / "templates" / ".github" / "workflows" / "bht-project-sync.yml").read_text()
+
+    def test_dispatch_only_least_privilege_with_a_timeout(self):
+        on_block = self.text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        triggers = [l.strip().rstrip(":") for l in on_block.splitlines() if l.startswith("  ") and not l.startswith("   ")]
+        self.assertEqual(triggers, ["workflow_dispatch"])
+        self.assertIn("permissions:\n  contents: read\n\n", self.text)
+        self.assertRegex(self.text, r"timeout-minutes: \d+")
+        # No concurrency group: a third queued run would cancel the pending one.
+        self.assertNotIn("concurrency:", self.text)
+
+    def test_the_token_reaches_only_the_step_that_uses_it_and_nothing_is_interpolated_into_a_shell(self):
+        self.assertEqual(self.text.count("secrets.BHT_PROJECT_TOKEN"), 1)
+        expressions = [l for l in self.text.splitlines() if "${{" in l]
+        for line in expressions:
+            self.assertRegex(line, r"^(run-name: |\s+[A-Z_]+: \$\{\{ [a-z_.A-Z]+ \}\}$)", line)
+        self.assertIn("--quiet", self.text)
+
+
+class VercelDeploy(unittest.TestCase):
+    """Issue #44: Vercel is recommended with no automatic builds or PR checks, and CI keeps to a usage budget."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def run_setup(self, claude_md=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
+            if claude_md is not None:
+                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_vercel_json_turns_off_deploys_for_every_branch(self):
+        cfg = json.loads(self.text("templates/vercel.json.template"))
+        self.assertIs(cfg["git"]["deploymentEnabled"], False)
+
+    def test_the_guide_covers_every_step_and_is_indexed(self):
+        g = self.text("skills/setup-guides/guides/vercel.md")
+        for phrase in ["vercel link", "deploymentEnabled", "Settings** → **Git", "deploy:preview", "deploy:production",
+                       "vercel env add", "VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "## Deploy", "Hobby"]:
+            self.assertIn(phrase, g, phrase)
+        self.assertIn("guides/vercel.md", self.text("skills/setup-guides/SKILL.md"))
+
+    def test_the_deploy_workflow_is_dispatch_only_bounded_and_pinned(self):
+        wf = self.text("templates/.github/workflows/deploy.yml")
+        on_block = wf.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        triggers = [l.strip().rstrip(":") for l in on_block.splitlines() if l.startswith("  ") and not l.startswith("   ")]
+        self.assertEqual(triggers, ["workflow_dispatch"])
+        self.assertIn("permissions:\n  contents: read\n", wf)
+        self.assertRegex(wf, r"timeout-minutes: \d+")
+        self.assertIn("cancel-in-progress: ${{ inputs.environment != 'production' }}", wf)  # production runs to the end
+        for line in wf.splitlines():
+            if line.strip().startswith("- uses:"):
+                self.assertRegex(line, r"@[0-9a-f]{40} # v\d", line)
+        # Each secret reaches only the deploy step, never the install.
+        for name in ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]:
+            self.assertEqual(wf.count("secrets." + name), 1, name)
+        self.assertLess(wf.index("pnpm install"), wf.index("secrets.VERCEL_TOKEN"))
+        self.assertNotIn("${{", wf.split("run: |", 1)[1])
+
+    def test_the_template_records_the_deploy_choice(self):
+        t = self.text("templates/CLAUDE.md.template")
+        section = t[t.index("## Deploy\n"):t.index("## Design")]
+        for line in ["Host:", "Vercel project:", "Automatic deploys:", "Deploy:", "Preview URL:"]:
+            self.assertIn("- " + line, section, line)
+        self.assertNotIn("Deploy and previews", t)
+
+    def test_setup_project_explains_vercel_and_why_before_asking(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## Then hosting"):t.index("## Then the QA agent")]
+        ask = step.index("Then ask: host this app on Vercel")
+        for phrase in ["What Vercel is", "Next.js and Astro", "Hobby", "build minutes", "GitHub Actions credits"]:
+            self.assertLess(step.index(phrase), ask, phrase)
+        for phrase in ["vercel.md", "templates/vercel.json.template", "templates/.github/workflows/deploy.yml",
+                       "npx plugins add vercel/vercel-plugin", "`Host: Vercel`"]:
+            self.assertIn(phrase, step, phrase)
+
+    def test_no_preview_per_pr_is_assumed_and_the_git_author_error_is_covered(self):
+        for rel in ["skills/setup-project/SKILL.md", "templates/bht-profile.schema.json", "templates/bht-profile.md.template",
+                    "skills/work-issue/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
+            t = self.text(rel)
+            for stale in ["vercel-bot-comment", "preview URL pattern", "the Vercel preview", "against the preview)"]:
+                self.assertNotIn(stale, t, (rel, stale))
+        self.assertIn("Git author must have access", self.text("skills/setup-guides/guides/vercel.md"))
+
+    def test_setup_script_flags_an_unchosen_host_only(self):
+        self.assertIn("Hosting: not chosen yet", self.run_setup().stdout)  # fresh template
+        self.assertIn("Hosting: not chosen yet", self.run_setup("# App\n\n## Deploy and previews\n\n- Hosting: x\n").stdout)
+        # "Not yet" is not a host: setup-project asks again on the next run, so the reminder stays.
+        self.assertIn("Hosting: not chosen yet", self.run_setup("# App\n\n## Deploy\n\n- Host: none yet\n").stdout)
+        for chosen in ["- Host: Vercel\n", "- Host: Netlify\n"]:
+            r = self.run_setup("# App\n\n## Deploy\n\n" + chosen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Hosting: not chosen yet", r.stdout)
+
+    def test_ci_cd_standards_has_the_usage_budget_and_the_reviewer_enforces_it(self):
+        ci = self.text("skills/ci-cd-standards/SKILL.md")
+        budget = ci[ci.index("## Usage budget"):ci.index("## Each check runs once")]
+        for phrase in ["every push", "draft", "`run-e2e`", "`workflow_dispatch`", "`timeout-minutes`",
+                       "`cancel-in-progress: true`", "Local hooks are the gate", "No automatic deploys", "owner's yes", "Usage"]:
+            self.assertIn(phrase, budget, phrase)
+        rv = self.text("agents/reviewer.md")
+        for phrase in ["a job with no `timeout-minutes`", "a trigger that runs on every push", "turns automatic deploys back on", "`vercel.json`"]:
+            self.assertIn(phrase, rv, phrase)
+
+    def test_agents_never_deploy_and_use_the_vercel_plugin_when_present(self):
+        for agent in ["frontend", "backend"]:
+            a = self.text(f"agents/{agent}.md")
+            self.assertIn("Never deploy", a, agent)
+            for skill in ["vercel:deploy", "vercel:env", "vercel:vercel-cli", "vercel:deployments-cicd"]:
+                self.assertIn(skill, a, (agent, skill))
+        e2e = self.text("agents/e2e-runner.md")
+        self.assertIn("never deploy one yourself", e2e)
+        self.assertIn("Prefer local runs", e2e)
+
+
+class ReleaseTrain(unittest.TestCase):
+    """Issue #50: the release train is the default flow, with a main-only option, and the agents follow it."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def run_setup(self, claude_md=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
+            if claude_md is not None:
+                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+
+    def test_a_repo_with_no_flow_keeps_its_base_branch(self):
+        row = next(l for l in self.text("templates/bht-profile.md.template").splitlines() if l.startswith("| `branches.flow`"))
+        self.assertTrue(row.rstrip(" |").endswith("agents keep `branches.base` as it is"), row)
+        self.assertIn("the base is still `branches.base`", self.text("skills/issue-spec/SKILL.md"))
+
+    def test_new_branches_are_cut_from_the_remote_tip(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        self.assertIn("git push origin refs/remotes/origin/<production>:refs/heads/dev", t)
+        self.assertNotIn("git push origin <production>:refs/heads/dev", t)
+
+    def test_ci_cd_standards_documents_the_flow(self):
+        ci = self.text("skills/ci-cd-standards/SKILL.md")
+        train = ci[ci.index("## The release train"):ci.index("## Each check runs once")]
+        for phrase in ["`dev`", "`release/<version>`", "`staging`", "squash-merged", "full e2e suite", "QA agent",
+                       "nightly", "changesets", "9 packages", "10 minutes 20 seconds", "nothing deploys on a merge",
+                       "`cancel-in-progress: false`", "`timeout-minutes`", "**Main only**"]:
+            self.assertIn(phrase, train, phrase)
+        self.assertIn("against the release train", self.text("agents/reviewer.md"))
+
+    def test_the_profile_records_the_flow(self):
+        schema = json.loads(self.text("templates/bht-profile.schema.json"))
+        branches = schema["properties"]["branches"]["properties"]
+        self.assertEqual(branches["flow"]["enum"], ["release-train", "main-only"])
+        for key in ["staging", "releasePrefix"]:
+            self.assertIn(key, branches)
+        guide = self.text("templates/bht-profile.md.template")
+        for key in ["`branches.flow`", "`branches.staging`", "`branches.releasePrefix`"]:
+            self.assertIn(key, guide)
+
+    def test_claude_md_records_the_flow_above_the_qa_switch(self):
+        t = self.text("templates/CLAUDE.md.template")
+        section = t[t.index("## Release and QA"):t.index("## Agent team")]
+        self.assertLess(section.index("- Flow:"), section.index("- QA agent:"))
+        self.assertLess(section.index("- Release branches:"), section.index("- QA agent:"))
+        self.assertIn("- Release deploys:", t[t.index("## Deploy\n"):t.index("## Design")])
+
+    def test_setup_project_explains_the_train_and_offers_main_only(self):
+        t = self.text("skills/setup-project/SKILL.md")
+        step = t[t.index("## Then the branch and release flow"):t.index("## Then the QA agent")]
+        ask = step.index("Then ask: use the release train (recommended), or main only?")
+        for phrase in ["How the release train works", "Why it's the default", "The simpler choice", "build minutes"]:
+            self.assertLess(step.index(phrase), ask, phrase)
+        for phrase in ["`branches.base` `dev`", "`branches.flow` `release-train`", "`main-only`", "release-train.md", "`Flow: release train`"]:
+            self.assertIn(phrase, step, phrase)
+        qa = t[t.index("## Then the QA agent"):t.index("## Then complete the profile")]
+        self.assertIn("the flow lines above it stay", qa)
+
+    def test_the_guide_covers_branches_and_protection_and_is_indexed(self):
+        g = self.text("skills/setup-guides/guides/release-train.md")
+        for phrase in ["Default branch", "Allow squash merging", "Allow merge commits", "New branch ruleset",
+                       "Block force pushes", "Require a pull request before merging", "Main only instead"]:
+            self.assertIn(phrase, g, phrase)
+        self.assertIn("guides/release-train.md", self.text("skills/setup-guides/SKILL.md"))
+
+    def test_setup_script_flags_an_unchosen_flow_only(self):
+        self.assertIn("Release flow: not chosen yet", self.run_setup().stdout)  # fresh template
+        for chosen in ["- Flow: release train\n", "- Flow: main only\n"]:
+            r = self.run_setup("# App\n\n## Release and QA\n\n" + chosen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Release flow: not chosen yet", r.stdout)
+
+    def test_feature_prs_never_target_staging_or_production(self):
+        self.assertIn("A feature or fix PR never targets the staging or production branch", self.text("skills/issue-spec/SKILL.md"))
+
+
+class NpmPublishing(unittest.TestCase):
+    """Issue #45: the npm-publishing skill, the 9-per-batch publish script and the trusted-publisher script."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def write_tool(self, bindir, name, body):
+        path = os.path.join(bindir, name)
+        with open(path, "w") as f:
+            f.write("#!/usr/bin/env bash\n" + body)
+        os.chmod(path, 0o755)
+
+    def fake_tools(self, bindir, log, pkgdir, packages, on_npm, existing, warn=False, pnpm_fails=False):
+        """packages: [(name, version, private)]; on_npm: 'name@version' already published; existing: names on npm.
+        Like real npm, a version not out yet of a package that exists exits 0 with nothing on stdout."""
+        listing = json.dumps([{"name": n, "version": v, "path": os.path.join(pkgdir, n.replace("/", "_")), "private": priv}
+                              for n, v, priv in packages])
+        pathlib.Path(bindir, "listing.json").write_text(listing)
+        self.write_tool(bindir, "pnpm", 'echo "pnpm $*" >> "%s"\nif [ "$1" = "-r" ]; then %s; fi\nexit 0\n'
+                        % (log, "exit 1" if pnpm_fails else 'cat "%s"' % os.path.join(bindir, "listing.json")))
+        self.write_tool(bindir, "npm", (
+            'echo "npm $*" >> "%s"\n'
+            'if [ "$1" = view ]; then\n'
+            + ('  echo \'npm warn Unknown project config "auto-install-peers".\' >&2\n' if warn else '') +
+            '  for p in %s; do [ "$p" = "$2" ] && { echo "${2##*@}"; exit 0; }; done\n'
+            '  if [ "$3" = version ]; then for n in %s; do [ "$n@${2##*@}" = "$2" ] && exit 0; done; fi\n'
+            '  for n in %s; do [ "$n" = "$2" ] && { echo "$n"; exit 0; }; done\n'
+            '  echo "npm error code E404" >&2; exit 1\n'
+            'fi\nexit 0\n') % (log, " ".join(on_npm), " ".join(existing), " ".join(existing)))
+        self.write_tool(bindir, "sleep", 'echo "sleep $*" >> "%s"\n' % log)
+
+    def run_script(self, script, args, packages, on_npm=(), existing=(), npm_body=None, warn=False, pnpm_fails=False):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as pkgdir:
+            log = os.path.join(bindir, "log")
+            open(log, "w").close()
+            self.fake_tools(bindir, log, pkgdir, packages, on_npm, existing, warn, pnpm_fails)
+            if npm_body is not None:
+                self.write_tool(bindir, "npm", npm_body)
+            for n, _, _ in packages:
+                os.makedirs(os.path.join(pkgdir, n.replace("/", "_")), exist_ok=True)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / script), *args], capture_output=True, text=True, env=env)
+            return r, pathlib.Path(log).read_text().splitlines()
+
+    def test_the_skill_covers_every_topic_and_ends_with_the_contact_line(self):
+        s = self.text("skills/npm-publishing/SKILL.md")
+        for heading in ["## What it is", "## Why you need it", "## Steps", "## Check it worked", "## Common errors"]:
+            self.assertIn(heading, s)
+        for phrase in ["scope", "two-factor", "Trusted publishing", "2 days", "Provenance", "repository.url",
+                       "changeset", "9 packages per batch", "10 minutes 20 seconds", "published some packages and then failed",
+                       "locked", "npm-trust-all.sh", "npm-publish-batches.sh", "Claude in Chrome", "claude-in-chrome.md",
+                       "never type a password or a code"]:
+            self.assertIn(phrase, s, phrase)
+        self.assertEqual(s.count("tick the box"), 2, "both two-factor approvals say to allow more than one operation")
+        self.assertTrue(s.rstrip().endswith("*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*"))
+
+    def test_it_publishes_only_missing_versions_in_batches_of_nine_with_the_wait(self):
+        pkgs = [(f"@x/p{i}", "1.0.0", False) for i in range(20)] + [("root", "0.0.0", True)]
+        r, log = self.run_script("npm-publish-batches.sh", [], pkgs, on_npm=["@x/p0@1.0.0"], existing=[n for n, _, _ in pkgs])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        order = [l for l in log if l.startswith(("pnpm publish", "sleep"))]
+        self.assertEqual(len([l for l in order if l.startswith("pnpm publish")]), 19)
+        self.assertEqual([i for i, l in enumerate(order) if l == "sleep 620"], [9, 19])  # 9, wait, 9, wait, 1
+        self.assertIn("3 batch(es) of at most 9", r.stdout)
+        self.assertIn("so npm doesn't lock the account", r.stdout)
+        self.assertNotIn("root", r.stdout)
+
+    def test_it_refuses_bigger_batches_and_stops_on_an_npm_error(self):
+        r, log = self.run_script("npm-publish-batches.sh", ["--batch-size", "10"], [("a", "1.0.0", False)])
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse([l for l in log if l.startswith("pnpm publish")])
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)],
+                                 npm_body="echo 'npm error code ETIMEDOUT' >&2\nexit 1\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nothing was published", r.stderr)
+        self.assertFalse([l for l in log if l.startswith("pnpm publish")])
+
+    def test_an_npm_warning_never_makes_a_missing_version_look_published(self):
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.1.0", False)], on_npm=["a@1.0.0"], existing=["a"], warn=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Nothing to publish", r.stdout)
+        self.assertEqual([l for l in log if l.startswith("pnpm publish")], ["pnpm publish --no-git-checks"])
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], on_npm=["a@1.0.0"], existing=["a"], warn=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Nothing to publish", r.stdout)
+
+    def test_a_failed_workspace_read_stops_instead_of_finding_nothing(self):
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], pnpm_fails=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("Nothing to publish", r.stdout)
+        r, _ = self.run_script("npm-publish-batches.sh", ["--batch-size"], [("a", "1.0.0", False)])
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--batch-size needs a number", r.stderr)
+
+    def test_trust_all_stops_on_an_npm_error_and_dry_run_does_not_wait(self):
+        pkgs = [("a", "1.0.0", False), ("b", "1.0.0", False)]
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs,
+                                 npm_body="echo 'npm error code ETIMEDOUT' >&2\nexit 1\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Not on npm yet", r.stdout)
+        self.assertIn("Could not ask npm about a", r.stderr)
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("would run"), 2)
+        self.assertFalse([l for l in log if l.startswith("sleep")])
+
+    def test_dry_run_publishes_and_waits_for_nothing_and_names_new_packages(self):
+        pkgs = [(f"p{i}", "2.0.0", False) for i in range(10)]
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=[f"p{i}" for i in range(9)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse([l for l in log if l.startswith(("pnpm publish", "sleep"))])
+        self.assertEqual(r.stdout.count("would publish"), 10)
+        self.assertEqual(r.stdout.split("Never published before", 1)[1].splitlines()[0].rsplit(": ", 1)[1], "p9")
+
+    def test_trust_all_sets_existing_packages_with_a_pause_and_skips_new_ones(self):
+        pkgs = [("a", "1.0.0", False), ("b", "1.0.0", False), ("new", "0.1.0", False), ("root", "0.0.0", True)]
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l for l in log if l.startswith("npm trust")],
+                         ["npm trust github a --repo acme/pkgs --file release.yml --allow-publish --yes",
+                          "npm trust github b --repo acme/pkgs --file release.yml --allow-publish --yes"])
+        self.assertEqual([l for l in log if l.startswith("sleep")], ["sleep 2"])
+        self.assertIn("Not on npm yet, so skipped (publish each once first, then run this again): new", r.stdout)
+        bad, _ = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release"], pkgs, existing=["a"])
+        self.assertEqual(bad.returncode, 2)
+
+    def test_it_loads_when_the_repo_publishes(self):
+        t = self.text("templates/CLAUDE.md.template")
+        self.assertIn("- Publishes to npm:", t)
+        self.assertIn("load `bht-team:npm-publishing`", t)
+        self.assertIn("npm-publishing", self.text("skills/ci-cd-standards/SKILL.md"))
+
+
+class Welcome(unittest.TestCase):
+    def run_hook(self, home, **env):
+        e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR")}
+        e.update(HOME=home, **env)
+        return subprocess.run(["bash", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
+
+    def test_the_first_session_asks_for_the_welcome_and_later_ones_do_not(self):
+        with tempfile.TemporaryDirectory() as home:
+            first = self.run_hook(home)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            out = json.loads(first.stdout)["hookSpecificOutput"]
+            self.assertEqual(out["hookEventName"], "SessionStart")
+            self.assertIn("bht-team:welcome", out["additionalContext"])
+            self.assertTrue(os.path.isfile(os.path.join(home, ".claude", "bht-team", "welcome-shown")))
+            second = self.run_hook(home)
+            self.assertEqual((second.returncode, second.stdout), (0, ""))
+
+    def test_the_marker_follows_claude_config_dir(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as cfg:
+            self.assertTrue(self.run_hook(home, CLAUDE_CONFIG_DIR=cfg).stdout)
+            self.assertTrue(os.path.isfile(os.path.join(cfg, "bht-team", "welcome-shown")))
+            self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
+
+    def test_cloud_sessions_never_show_it(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.run_hook(home, CLAUDE_CODE_REMOTE="true")
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+            self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
+
+    def test_an_unwritable_marker_stays_quiet(self):
+        with tempfile.TemporaryDirectory() as home:
+            open(os.path.join(home, ".claude"), "w").close()  # a file where the folder should be
+            r = self.run_hook(home)
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_the_hook_is_registered_on_startup(self):
+        hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
+        self.assertEqual([g["matcher"] for g in hooks], ["startup"])
+        self.assertEqual(hooks[0]["hooks"][0]["command"], '"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh"')
+        self.assertTrue(os.access(SCRIPTS / "welcome-once.sh", os.X_OK))
+
+    def status(self, d):
+        r = subprocess.run(["bash", str(SCRIPTS / "setup-status.sh"), d], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [l.split("\t") for l in r.stdout.splitlines()]
+
+    def test_ci_runs_never_show_it(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.run_hook(home, CI="true")
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+            self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
+        with tempfile.TemporaryDirectory() as home:
+            self.assertTrue(self.run_hook(home, CI="false").stdout)
+
+    def test_status_in_a_vendored_repo_sends_setup_to_a_computer_with_the_plugin(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".claude", "bht-team"))
+            pathlib.Path(d, ".claude", "bht-team", "VENDORED").write_text("Generated\n")
+            [row] = self.status(d)
+            self.assertIn("/bht-team:setup-project <owner/repo> on a computer with the plugin installed", row[2])
+            # The vendor rewrite strips "bht-team:" from scripts; the command must survive it.
+            rewritten = (SCRIPTS / "setup-status.sh").read_text().replace("bht-team:", "")
+            self.assertIn('run /bht-team"":setup-project', rewritten)
+
+    def test_status_with_a_section_but_no_value_line_prints_no_dangling_colon(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "CLAUDE.md").write_text("# App\n\n## Deploy\n\n- Vercel project: app\n")
+            rows = self.status(d)
+            self.assertIn(["done", "Hosting"], rows)
+
+    def test_status_without_claude_md_points_to_setup_project(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.status(d), [["todo", "CLAUDE.md and the team's setup", "run /bht-team:setup-project <owner/repo> in this repo"]])
+
+    def test_status_lists_each_missing_section_with_a_guide_that_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(REPO_ROOT / "templates" / "CLAUDE.md.template", os.path.join(d, "CLAUDE.md"))
+            rows = self.status(d)
+            todos = {r[1].split(" (")[0]: r[2] for r in rows if r[0] == "todo"}
+            self.assertEqual(set(todos), {"Repo profile", "GitHub Project", "Hosting", "Design step", "Component registry", "Branch and release flow", "Publishing to npm", "QA agent"})
+            for item, where in todos.items():
+                if where.startswith("run "):
+                    continue
+                path = where.split(",")[0]
+                self.assertTrue((REPO_ROOT / "skills" / path).is_file(), (item, path))
+
+    def test_status_shows_what_is_chosen(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = (REPO_ROOT / "templates" / "CLAUDE.md.template").read_text()
+            for old, new in [("Host: <Vercel, another host by name, or none yet>", "Host: Vercel"), ("Figma: <on or off>", "Figma: off"),
+                             ("Flow: <release train, or main only>", "Flow: main only"), ("QA agent: <on or off>", "QA agent: off"),
+                             ("Component registry: <owner/repo of your registry, or off>", "Component registry: off")]:
+                self.assertIn(old, t)
+                t = t.replace(old, new)
+            t = re.sub(r"Publishes to npm: <[^\n]*", "Publishes to npm: no", t)
+            t = t.replace("<owner>/<number>", "acme/1")
+            pathlib.Path(d, "CLAUDE.md").write_text(t)
+            os.makedirs(os.path.join(d, ".claude"))
+            pathlib.Path(d, ".claude", "bht-profile.json").write_text("{}")
+            rows = self.status(d)
+            self.assertEqual([r for r in rows if r[0] == "todo"], [])
+            done = [r[1] for r in rows]
+            for want in ["Hosting: Vercel", "Design step (Figma): off", "Branch and release flow: main only", "Publishes to npm: no", "QA agent: off", "Component registry: off"]:
+                self.assertIn(want, done)
+
+    def test_the_skill_covers_the_screens_and_ends_with_the_help_line(self):
+        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
+        for want in ["/bht-team:plan-feature", "/bht-team:status", "/bht-team:welcome", "setup-status.sh", "pinned to its release",
+                     "Accessibility", "Security", "Privacy", "Budget-safe", "`@behivetech` components", "Atomic design",
+                     "a seasoned software engineer's years of building and shipping production software", "Never name a person"]:
+            self.assertIn(want, t)
+        self.assertEqual(t.rstrip("\n").splitlines()[-1], CLOSING)
+        self.assertIn("/bht-team:welcome", (REPO_ROOT / "README.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

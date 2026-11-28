@@ -1,0 +1,44 @@
+# Figma (the design step)
+
+## What it is
+
+Figma is a design tool that runs in your browser. You use it to draw an app's screens before anyone builds them. In this team, the design agent draws each feature's screens in your Figma file through the Figma connector, and you approve them before any code is written.
+
+## Why you need it
+
+A design step catches layout, flow and wording problems while they cost minutes to fix, not a build and a review round. You see and approve what will be built before any agent writes code. Screens stay consistent because they're built from shared components and tokens, and the approved frames become the spec that the builder and the reviewer both check. The cost is one design step per feature, plus the time you take to approve it. Without Figma connected, an issue labeled `needs-design` has nowhere to go.
+
+## Steps
+
+**A. A Figma account**
+
+1. Open https://www.figma.com/signup and sign up, or sign in if you have an account (you do any two-factor yourself).
+2. You can start on the free plan. Figma caps how often the connector may read your files on the free plan and on View or Collab seats, so a design step on every feature soon needs a paid plan with a **Full** or **Dev** seat. Figma's page lists the current limits: https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/
+
+**B. Connect Figma to Claude**
+
+3. **Claude on the web, the app and cloud sessions:** open https://claude.ai, go to **Settings** → **Connectors**, find **Figma** and click **Connect**. Sign in to Figma on the page that opens and approve the access it asks for. The labels can move as the app changes; look for **Connectors** in settings.
+4. **Cloud environments:** in each environment that runs the design agent, turn the **Figma** connector on (the cloud environment guide, step 9).
+5. **Claude Code on your computer:** in a terminal, run the command below, then start Claude Code, type `/mcp`, pick **figma** and sign in.
+   ```
+   claude mcp add --transport http figma https://mcp.figma.com/mcp
+   ```
+
+**C. The design file**
+
+6. Open https://www.figma.com/files and click **New design file** (or **+** → **Design**). Name it after your app.
+7. When the BEhive Tech UI kit is published on Figma Community, start from it instead: open its Community page and click **Open in Figma** to get your own copy, or add it to your file as a library (**Assets** → **Libraries**) where your plan allows it. Until then, the blank file is right; the design agent builds the components it needs.
+8. Click **Share** → **Copy link**, and give the link to the agent. It writes `Figma: on` and the link into your repo's `CLAUDE.md` under `## Design`.
+
+## Check it worked
+
+In a session where the connector is on, ask: "use Figma's whoami tool and tell me which account and plan you see". You should see your Figma account and its plan. Then ask the agent to open the design file from `CLAUDE.md`; it should name the file's pages.
+
+## Common errors
+
+- **The agent says it has no Figma tools:** the connector isn't connected, or it's off for this cloud environment. Do step 3, and step 4 for cloud sessions, then start a new session.
+- **`You don't have access to this file`** or a not-found error on the file link: the file belongs to a different Figma account from the one the connector signed in with. Share the file with that account (**Share** → invite the address), or sign the connector in with the account that owns it.
+- **A message about a tool call limit or a rate limit:** the free plan's or your seat's monthly allowance for reading files is used up. It resets with your plan's monthly cycle; a **Full** or **Dev** seat on a paid plan raises it (step 2).
+- **`claude: command not found`** in step 5: Claude Code isn't installed on this computer. The local Claude guide has the steps.
+
+*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

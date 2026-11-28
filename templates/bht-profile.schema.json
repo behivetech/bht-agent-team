@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/behivetech/bht-agent-team/templates/bht-profile.schema.json",
+  "title": "bht-team repo profile",
+  "description": "Repo facts the bht-team agents and the bht-cli MCP server read. Every key is optional; agents fall back to CLAUDE.md, then detection, then defaults. See .claude/bht-profile.md in the repo.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "branches": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": { "type": "string", "description": "Branch feature branches are cut from and PRs target. Default: the remote's default branch." },
+        "production": { "type": "string", "description": "Branch that deploys to production." },
+        "flow": { "type": "string", "enum": ["release-train", "main-only"], "description": "The branch and release flow (ci-cd-standards, \"The release train\"). release-train: features into base (dev), release/<version> into staging, staging into production (main). main-only: features into main, no staging." },
+        "staging": { "type": "string", "description": "With the release train: the branch release branches merge into before production. Default: staging." },
+        "releasePrefix": { "type": "string", "description": "With the release train: the prefix of release branches, cut from base. Default: release/." }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "description": "Exact commands to run. {pkg} is replaced with a workspace package name.",
+      "additionalProperties": false,
+      "properties": {
+        "install": { "type": "string" },
+        "dev": { "type": "string" },
+        "build": { "type": "string" },
+        "test": { "type": "string" },
+        "testOne": { "type": "string" },
+        "lint": { "type": "string" },
+        "format": { "type": "string", "description": "The read-only format check (e.g. prettier --check). Not the one that rewrites files." },
+        "typecheck": { "type": "string" },
+        "e2e": { "type": "string" },
+        "verify": { "type": "string", "description": "The full gate before a PR." }
+      }
+    },
+    "e2e": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseUrlEnv": { "type": "string", "description": "Env var the Playwright config reads for the base URL." },
+        "previewUrl": { "type": "string", "description": "Where e2e finds a preview to test against: a preview the owner deployed (pnpm deploy:preview), e.g. its URL pattern with {branch}. No PR gets a preview of its own." },
+        "label": { "type": "string", "description": "PR label that starts e2e, if the repo uses one." }
+      }
+    },
+    "generators": {
+      "type": "array",
+      "description": "Scaffolding commands; new code of these kinds must come from them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["creates", "command"],
+        "properties": {
+          "creates": { "type": "string" },
+          "command": { "type": "string" }
+        }
+      }
+    },
+    "prRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "changeset": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "paths": { "type": "array", "items": { "type": "string" }, "description": "A change under these paths needs a changeset." },
+            "skipLabel": { "type": "string" }
+          }
+        },
+        "qaNotes": { "type": "array", "items": { "type": "string" }, "description": "QA docs a user-visible change must update." },
+        "requiredLabels": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "compliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": { "enum": ["personal", "health", "payment", "children", "none"] },
+          "description": "Data classes the repo handles. Default when missing: personal."
+        },
+        "regimes": { "type": "array", "items": { "enum": ["GDPR", "CCPA", "HIPAA", "PCI", "COPPA", "none"] } },
+        "vendors": { "type": "array", "items": { "type": "string" }, "description": "Third parties that receive personal data; detail is in the compliance doc." },
+        "codexAllowed": { "type": "boolean", "description": "Whether diffs may be sent to Codex. Health data needs a BAA covering OpenAI as well." },
+        "codexApp": { "type": "boolean", "description": "The Codex GitHub App is installed on this repo with automatic reviews off, and a Codex cloud environment exists for the repo (its security pass needs one): the reviewer may then request its code and security reviews with a comment when the Codex CLI is not available (cloud sessions). Setting it accepts that the App reads the whole repository through its environment, committed seeds, fixtures and the like included; keep it false when those files hold real personal or health data rather than invented test data." },
+        "codexAccounts": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$" }, "minItems": 1, "description": "The GitHub users and organisations whose repos share one ChatGPT account's Codex limits; the weekly cap counts requests across all of their repos. Default: this repo's owner." },
+        "codexAppWeekly": { "type": "integer", "minimum": 0, "description": "Weekly cap on Codex App requests for the whole account (every repo of codexAccounts), counted from the `@codex review` comments of the last seven days (the App's usage is not visible locally). Past half the cap only high-risk PRs ask. Default 5." },
+        "codexPausedUntil": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The owner pauses Codex, on both paths, until this date (YYYY-MM-DD), for example when the weekly limit is spent. The reviewer falls back to Copilot when copilotFallback is true." },
+        "copilotFallback": { "type": "boolean", "description": "When Codex is skipped for budget (pause, weekly cap, usage limits), the reviewer requests a Copilot review instead. Copilot spends the owner's premium requests." },
+        "a11y": { "type": "string", "description": "Accessibility target. Default: WCAG 2.2 AA." },
+        "doc": { "type": "string", "description": "Path of the repo's compliance doc. Default: .claude/bht-compliance.md." }
+      }
+    }
+  }
+}

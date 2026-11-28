@@ -1,0 +1,59 @@
+{
+  "description": "Standards enforcement for every repo: block lint-config edits, lint each file as it is written, trim test logs to failures. Once per machine, the first session after install opens the welcome walkthrough. Once a day, one line when a newer release exists; nothing updates on its own.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/update-notice.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/guard-lint-config.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking that this is not a lint config"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/lint-on-write.sh\"",
+            "timeout": 120,
+            "statusMessage": "Linting the file just written"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/filter-test-output.sh\"",
+            "timeout": 20,
+            "statusMessage": "Trimming test output to failures"
+          }
+        ]
+      }
+    ]
+  }
+}

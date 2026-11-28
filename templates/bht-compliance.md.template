@@ -1,0 +1,37 @@
+# Compliance: <repo name>
+
+The personal-data facts for this repo. The bht-team skills `pii-compliance` (every repo) and `hipaa-compliance` (health data only) set the floor; this doc holds the specifics they cannot know, and it wins on specifics. The reviewer reads it from the base branch, so changes take effect after merge.
+
+Keep it true: a contract or PR that adds a personal field, a vendor or an exception updates this doc in the same PR. Never put a real value (an email, a name, a key) in this file.
+
+## Scope
+
+- Data classes: <personal | personal, health | personal, payment | none> (matches `compliance.data` in the profile)
+- Regimes: <none | GDPR | CCPA | HIPAA | PCI | COPPA>, because <who the users are and where>
+- Accessibility target: <WCAG 2.2 AA>; known gaps: <none>
+
+## Data inventory
+
+Every personal (and health) field the repo stores or receives. A field in a diff that is not here is a must-fix until it is added.
+
+| Entity.field | Class | Stored in | Who can read it | Retention | On account deletion |
+| --- | --- | --- | --- | --- | --- |
+| <User.email> | personal | <Postgres (Neon), table users> | <the user; admins> | <life of account> | <deleted> |
+
+## Vendors that receive personal data
+
+| Vendor | Fields it receives | Purpose | DPA | BAA (health only) |
+| --- | --- | --- | --- | --- |
+| <Clerk> | <email, name> | <auth> | <yes, date> | <n/a> |
+
+## Repo-specific rules
+
+- <e.g. Guest phone numbers are shown only to the owner of the booking.>
+
+## Accepted exceptions
+
+Each with the date and the owner's sign-off. The reviewer does not re-flag a listed exception.
+
+| Date | Exception | Why | Signed off |
+| --- | --- | --- | --- |
+| <2026-11-04> | <IP addresses kept 30 days in hosting logs> | <platform default, not configurable on the current plan> | <owner> |

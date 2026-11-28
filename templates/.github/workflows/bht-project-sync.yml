@@ -1,0 +1,46 @@
+# Places planned issues in a GitHub Project for Claude Code cloud sessions, whose proxy refuses the
+# GraphQL that Projects need. Started only by the agent team's project tools (bht-cli), over REST:
+# never on push, pull request or issue events, so it costs nothing until planning runs from the
+# cloud, and then about one billed minute per planning batch.
+#
+# Needs the BHT_PROJECT_TOKEN repo secret (setup-guides: github.md, part E) and .github/bht-project-sync.py,
+# which setup-project copies next to this file. Re-run setup-project --refresh after a plugin update.
+name: bht-project-sync
+run-name: project sync ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Matches the run to the request that started it
+        required: true
+        type: string
+      payload:
+        description: The Project (owner and number), issue numbers and field values, as JSON. No ids, no secrets.
+        required: true
+        type: string
+
+# No concurrency group, on purpose: every queued batch must run, and a group would cancel a pending one.
+# The job's own token only reads this repo's files; the Project writes use BHT_PROJECT_TOKEN.
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the sync script
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/bht-project-sync.py?ref=$GITHUB_SHA"
+          -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/bht-project-sync.py"
+
+      # The payload reaches the script through the environment, never through the shell, and the
+      # script accepts only its exact shape. --quiet prints counts only, so the log holds no ids.
+      - name: Place the issues in the Project
+        env:
+          GH_TOKEN: ${{ secrets.BHT_PROJECT_TOKEN }}
+          BHT_PAYLOAD: ${{ inputs.payload }}
+        run: python3 -I "$RUNNER_TEMP/bht-project-sync.py" --repo "$GITHUB_REPOSITORY" --payload-env BHT_PAYLOAD --no-dispatch --quiet

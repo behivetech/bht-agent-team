@@ -1,0 +1,69 @@
+---
+name: npm-publishing
+description: Publishing packages to npmjs, explained in plain words - scopes and packages, the account and two-factor, trusted publishing (one package at a time, a 2-day window for the first publish), provenance (public repo, matching package.json repository), changesets, the batch rule (at most 9 packages per batch, 10m20s apart) and recovering from a half-finished publish or a locked account. Load it whenever CLAUDE.md says `Publishes to npm: yes`, and before any publish, release or trusted-publisher setup.
+---
+
+# Publishing to npm
+
+## What it is
+
+npm (npmjs.com) is the public library of JavaScript packages. Publishing puts a version of a package there so any app can install it with `pnpm add`. A **scope** is the `@name/` in front of a package name (for example `@acme/button`); it belongs to one npm user or organization, and only its members can publish under it. A **package** is one folder with its own `package.json`, its own name and its own version. A monorepo usually holds many.
+
+## Why you need it
+
+npm has traps that cost a day each if you find them the hard way, and the agents run releases for you, so they follow these rules every time:
+
+- **npm locks accounts that publish too fast.** Publish at most 9 packages per batch, with 10 minutes 20 seconds between batches, for first publishes and updates alike. A locked account can't publish anything until npm support unlocks it.
+- **Trusted publishing is set up one package at a time,** and only on a package that already exists on npm. A new trusted publisher must complete its first successful publish within 2 days, or it expires and has to be deleted and made again.
+- **Provenance** (the "built and signed by GitHub Actions" badge) only works from a public repo, and the package's `repository.url` must exactly match that repo.
+
+Every step that touches the owner's npm account (signing in, two-factor, the account's settings) is an explicit ask: say what it is and why, and wait. Never type a password or a one-time code, and never ask for one in chat.
+
+## Steps
+
+**A. The account, two-factor and the scope**
+
+1. The owner signs up at https://www.npmjs.com/signup, or signs in. They turn on two-factor authentication in their account settings (a security key or an authenticator app); npm's trust commands require it.
+2. For a scope shared with others, they create an organization at https://www.npmjs.com/org/create. A personal scope (`@their-username`) needs nothing.
+3. Each package that should be public has `"publishConfig": { "access": "public" }` in its `package.json` (scoped packages are private by default, and private packages need a paid plan), and a `repository` field whose `url` is exactly the GitHub repo, for example `"url": "git+https://github.com/<owner>/<repo>.git"`, with `"directory"` set to the package's folder in a monorepo.
+
+**B. The first publish of a new package**
+
+4. Trusted publishing can't do a package's very first publish, because the package must exist before it can be trusted. So the owner publishes each new package once from their own computer, signed in (`npm login`, then `npm whoami` to check): `pnpm publish --no-git-checks` in the package's folder. npm asks for two-factor and opens npmjs.com to approve it. **On that page, tell the owner to tick the box that allows more than this one publish (it skips two-factor for the next 5 minutes) before approving.** Without it, every package asks again, and a batch stalls on each one. Then set up its trusted publisher (part C) and let the next release publish it from GitHub Actions within 2 days.
+
+**C. Trusted publishing on every package**
+
+5. A trusted publisher tells npm "this package may be published by this GitHub repo's release workflow", so no token is stored anywhere. Offer both ways, and let the owner choose:
+   - **The command line** (npm 11.15.0 or newer, the owner's computer, signed in): run the plugin's script from the repo root. It sets the same publisher on every public package that already exists on npm, pausing 2 seconds between calls as npm asks, and lists the ones that need a first publish. npm asks for two-factor on the first package and opens npmjs.com to approve it. **Tell the owner to tick the box on that page that allows more than this one call (it skips two-factor for the next 5 minutes) before approving;** that covers about 80 packages. Without it, every package asks again.
+     ```
+     "${CLAUDE_PLUGIN_ROOT}/scripts/npm-trust-all.sh" <owner>/<repo> <release workflow file, e.g. release.yml>
+     ```
+     Add `--dry-run` first to see what it would do, and `--env <name>` when the workflow publishes from a GitHub environment.
+   - **The npmjs website, with Claude in Chrome** (setup-guides `claude-in-chrome.md`): in the owner's signed-in Chrome, open each package's settings (`https://www.npmjs.com/package/<name>/access`), and in **Trusted Publisher** choose **GitHub Actions** and fill in the organization or user, the repository and the workflow filename (and the environment, if any). Ask before saving each one. The owner does the sign-in and any two-factor prompt; never type a password or a code.
+6. After a release has published through it, the owner can turn token publishing off for that package: **Settings** → **Publishing access** → **Require two-factor authentication and disallow tokens**.
+
+**D. Releases with changesets**
+
+7. A changeset is a short note in `.changeset/` that says which packages change and whether it's a patch, minor or major change: release notes that also bump the version. Every PR that changes a published package adds one (`pnpm changeset`). On the release, the version workflow turns the changesets into new versions and changelog entries.
+8. Publish only when the release reaches production (ci-cd-standards, "The release train"), and in batches. The plugin's script publishes every public package whose new version isn't on npm yet, at most 9 per batch with 10m20s between batches, and says up front how long that will take:
+   ```
+   "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh" --dry-run
+   "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh"
+   ```
+   A release workflow that publishes does the same: split the packages into batches of 9, sleep 620 seconds between them, and give the job a `timeout-minutes` that covers every wait (11 minutes per extra batch, plus the publishing). Then create the release's git tags (`pnpm changeset tag`) as the release flow does. Publishing is a release step: run it only on the owner's yes for that release, never as a test.
+
+## Check it worked
+
+`npm view <name> version` prints the version you just released, for each package. On the package's npm page, the version shows a provenance badge when it came from a public repo through trusted publishing.
+
+## Common errors
+
+- **`E429` or `Too Many Requests` while publishing, or the account is locked:** too many packages went out too fast. Stop publishing. Wait and try again later in batches of 9; if the account stays locked, the owner contacts npm support at https://www.npmjs.com/support. Don't retry in a loop: every attempt makes it worse.
+- **A release published some packages and then failed:** nothing is lost. Fix the cause and run the batch script again: it skips every version already on npm and publishes only the rest. Never bump versions again to "retry".
+- **`E404` or `Not found` on the first publish from GitHub Actions:** the package doesn't exist on npm yet, so trusted publishing can't publish it. Do part B for it.
+- **The trusted publisher stopped working, or can't be edited:** it never completed a publish within 2 days and expired. Delete it in the package's settings, add it again, and publish within 2 days.
+- **A provenance error mentioning the repository:** `repository.url` in the package's `package.json` doesn't exactly match the GitHub repo, or the repo is private. Fix the field (step 3); provenance is not available from a private repo.
+- **`E402` or `You must sign up for private packages`:** a scoped package without `"publishConfig": { "access": "public" }`. Add it (step 3).
+- **`Unknown command: "trust"`:** npm is older than 11.15.0. Run `npm install -g npm@latest`, then try again.
+
+*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

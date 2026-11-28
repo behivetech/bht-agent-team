@@ -1,0 +1,44 @@
+# QA notes: <app name>
+
+The `bht-team:qa` agent reads this file before every release check. Write it for a careful tester who has never seen the app. Keep the section numbers: the agent refers to them. Never put a password, a real customer's details or a sign-in address here; accounts are named by role.
+
+## 1. Feature map
+
+How to reach each flow, one line each.
+
+| Area | Route | What a person does there |
+| --- | --- | --- |
+| <Home> | `/` | <reads the landing page, follows the main call to action> |
+| <Sign-in> | `<the sign-in route, for example /sign-in>` | <signs in with email and password> |
+
+## 2. Staging, accounts and limits
+
+- Staging site: <https://staging.example.com>. The agent compares this with the staging site URL variable and stops when they differ.
+- Sign-in route: `<the sign-in route>`.
+- QA account: the dedicated QA account, role `<admin, or the role it has>`. Its email and password live only in the environment variables CLAUDE.md `## Release and QA` names.
+- Off limits: <pages, data or actions the agent must never touch, for example user management or real payments>.
+- Payments: <"none", or "mock provider only, at <route>">.
+- Locked staging: <how a locked or password-protected staging site looks, or "never locked">.
+
+## 3. Test data
+
+- Prefix for anything QA creates: `<qa->`.
+- Shared content QA may change for a check and must restore afterwards: <for example the hero text, or "none">.
+
+## 4. Smoke checklist
+
+Run in order, one screenshot per step. The first step creates what the later steps need.
+
+1. **Setup:** <create the test data the steps below use, with the prefix from section 3>.
+2. <Open the home page; the header, main content and footer show with no console errors>.
+3. <Sign in as the QA account; the account menu appears>.
+
+## 5. Known limitations
+
+What looks broken on staging but is expected. The agent checks this list before it reports a failure.
+
+- <none yet>
+
+## 6. Report format
+
+The agent's default report: one row per acceptance criterion and per smoke step, with the result and a screenshot link, then the verdict. Write any change to that format here, or leave this line as it is.

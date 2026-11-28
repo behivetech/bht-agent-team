@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "bht-cli": {
+      "command": "bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/bin/bht-cli.sh"],
+      "timeout": 660000
+    }
+  }
+}

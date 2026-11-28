@@ -1,0 +1,148 @@
+---
+name: figma-design-system
+description: How every BEhive Tech Figma file is structured so one change reaches every page - a primitives collection, a semantic Theme collection that mirrors the code tokens with one mode per brand and scheme, text and effect styles bound to variables, main components with variants on the kit pages, screens made only of instances, brand and scheme switched by a mode. Also the frame-count rule (dark first) and the audit to run before a design handoff (raw paints, unstyled text and detached copies at zero). Preloaded into ux; load it for any work in a Figma file.
+user-invocable: false
+---
+
+# Figma design system
+
+The repo's design file is the link in CLAUDE.md `## Design`; a repo whose section says `Figma: off` has no Figma work. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
+
+These rules were written from the restructure of the "Modular App Designs" file (two brands, light and dark, eight pages). Read Figma's current help pages on variables, modes, styles and components before relying on memory: limits and APIs change.
+
+## Two hard rules
+
+1. **A design never introduces a raw color.** Every fill, stroke, text color and shadow color is bound to a variable or comes from a style. If no variable fits, add the variable first (and say so in the handoff), then bind.
+2. **A design never introduces a detached copy.** Every repeated piece is an instance of a main component. If no component fits, build the main component on the kit page first, then place instances. Never detach an instance to change it: add a variant or a property to the main.
+
+The only paints that stay raw are inside locked brand artwork (a logo's vectors, a hero illustration) and image fills. Artwork is wrapped in a component and never recolored through tokens.
+
+## Variables
+
+- **Primitives**: one collection, one mode, every raw value in the file. Named `<brand or shared>/<hue>/<tone>`. Scopes empty and hidden from publishing, so no designer picks a primitive on a screen. No code syntax.
+- **Theme** (semantic): one collection whose variable names mirror the repo's design tokens exactly (for Material Design 3: `primary`, `on-primary`, `surface-container`, …), with the token's CSS name as web code syntax (`var(--md-sys-color-primary)`). Every value is an alias to a primitive; no raw value lives here.
+- **Modes**: one Theme mode per brand and scheme, named `<brand> / <Scheme>` (`brand-a / Dark`, `brand-b / Light`). Check the plan's limit on modes per collection before designing the collections (`whoami` gives the plan; Figma's plans page gives the limit). If the limit does not allow brands × schemes, split brand and scheme into two collections and say so.
+- **Per-mode strings** in Theme carry what is not a color: `brand/id`, `brand/name`, `brand/surface` (`light` or `dark`), the heading and body font families. Components bind to these (see Brand pieces).
+- **Scopes** are set on every variable: text roles to text fill, `on-*` roles also to shape fill (icons), outlines also to frame and shape fill (dividers).
+- **Typography**: a collection with size, line height and tracking per type role, bound into the text styles. Text on a screen uses a text style, never loose values.
+- **Spacing, radius**: collections that mirror the code scale; auto-layout gaps, padding and corner radii bind to them.
+- **Shadows**: effect styles whose colors are bound to variables. A variable-bound paint cannot carry its own opacity (it snaps back), so a translucent color is its own primitive.
+- **Docs**: a separate one-mode collection and `Docs/*` text styles for annotation chrome (notes cards, labels, redlines), so documentation never borrows or pollutes product tokens.
+- When repairing an old file, rename and re-alias collections in place. Renaming keeps collection, variable and mode ids, so every existing binding and every frame's mode setting survives.
+
+## Components
+
+- Every main component lives on the kit pages, named `<Category>/<PascalName>` after the code component, with property names in camelCase exactly as the code props. Brand artwork mains may stay on their brand page.
+- One icon family (`Icon/<name>`) used through instance swap.
+- A component gets a variant or property only when the code component has it or a screen needs it. Do not build components no screen uses.
+- Documentation pieces are components too (`Docs/Note`, `Docs/Label`).
+- Moving a main to another page keeps its id; recreating it does not. Move.
+
+## Brand pieces follow the mode
+
+Logo, wordmark, lockup, app icon, favicon and hero art are component sets with a `brand` variant (and `surface` where the artwork differs on light and dark). The instance's variant property is bound to the Theme string variable, so the frame's mode picks the artwork:
+
+```js
+instance.setProperties({ brand: { type: 'VARIABLE_ALIAS', id: brandIdVariable.id } })
+```
+
+The variant values must equal the string values exactly. Scale a brand instance with scale (`rescale`), never by resizing: a resized instance keeps its box and stretches the next brand's artwork. A preview that must pin a scheme inside a frame of another scheme (a "logo on light" tile in a dark page) sets its own mode on the tile; it never uses an inverse color role to fake it.
+
+## Screens
+
+- A screen is a frame of instances and auto-layout, with one Theme mode set on it (or inherited from its page or section). Switching brand or scheme is setting that mode; nothing is redrawn.
+- Complete brand separation: no color, mark or name of one brand inside another brand's frame.
+- **Frame count, dark first**: dark is the default for every design. Draw both brands and a few light examples only for the first few layouts of a product and for brand-specific designs; after that one version per design (dark, one brand). A light example is named `… / light`. A repo's profile or the issue may say otherwise.
+- Edit frames in place. A frame linked from an issue keeps its node id; when an id has to change, post the new link on the issue that referenced it.
+- Restructuring is not redesigning: an approved frame may change only where the request says so. List every other visible change for the human instead of deciding it.
+
+## Before handoff
+
+Run the audit below on every page you touched (one `use_figma` call per page, in parallel) and fix until these are zero, then say so in the handoff with the counts:
+
+- raw fills, strokes and effect colors outside brand artwork
+- text without a text style
+- detached copies (a frame named like a component, or with a component's child structure)
+- main components outside the kit pages (brand artwork excepted)
+
+List every exception with its node id and the reason. Then prove the links hold, and revert each test: change one Theme value in one mode and confirm frames on several pages follow while another brand's frame does not; set a copy of one screen to another mode and confirm colors, mark and lockup follow, then delete the copy. Compare before and after renders pixel by pixel (ImageMagick `compare -metric AE`) when a change is meant to be invisible.
+
+Replace `__PAGE__` with the page id, `__ART__` with a regular expression that matches the names of the locked brand artwork mains (for example `^(BrandA|BrandB)\/`), and `__COMPIDS__` with a JSON array of the kit's main component ids. Read-only.
+
+```js
+const page = await figma.getNodeByIdAsync('__PAGE__');
+await figma.setCurrentPageAsync(page);
+const ART = /__ART__/;
+const COMP_IDS = __COMPIDS__;
+const sig = n => ('children' in n && n.children.length >= 3) ? n.children.map(ch => ch.type[0] + ':' + ch.name.toLowerCase().trim()).join('|') : null;
+const compNames = new Set(), compSigs = new Map();
+for (const id of COMP_IDS) {
+  const m = await figma.getNodeByIdAsync(id);
+  if (!m) continue;
+  compNames.add(m.name.trim().toLowerCase());
+  for (const v of (m.type === 'COMPONENT_SET' ? m.children : [m])) { const s = sig(v); if (s) compSigs.set(s, m.name); }
+}
+const c = { rawFillText: 0, rawFillOther: 0, rawStroke: 0, rawEffect: 0, unstyledText: 0, textTotal: 0, detached: 0, mains: 0, mainsArtwork: 0, artworkPaints: 0, imageFills: 0 };
+const samples = { raw: [], unstyled: [], detached: [], mains: [] };
+const push = (k, s) => { if (samples[k].length < 12) samples[k].push(s); };
+const used = new Set();
+const noteVars = bv => { if (!bv) return; for (const k in bv) { const v = bv[k]; (Array.isArray(v) ? v : [v]).forEach(a => a && a.id && used.add(a.id)); } };
+const paintBound = p => p.type === 'SOLID' ? !!(p.boundVariables && p.boundVariables.color) : (p.gradientStops ? p.gradientStops.every(s => s.boundVariables && s.boundVariables.color) : true);
+function paints(list, styled, kind, isText, art, id) {
+  if (!Array.isArray(list)) return;
+  for (const p of list) {
+    if (p.visible === false) continue;
+    if (p.type === 'IMAGE' || p.type === 'VIDEO') { if (kind === 'fill') c.imageFills++; continue; }
+    if (p.type === 'SOLID') noteVars(p.boundVariables); else if (p.gradientStops) p.gradientStops.forEach(s => noteVars(s.boundVariables));
+    if (styled || paintBound(p)) continue;
+    if (art) { c.artworkPaints++; continue; }
+    if (kind === 'fill') { if (isText) c.rawFillText++; else c.rawFillOther++; } else c.rawStroke++;
+    push('raw', id + ' ' + kind);
+  }
+}
+function visit(n, ctx) {
+  if ('boundVariables' in n) noteVars(n.boundVariables);
+  if (n.type === 'INSTANCE') { try { for (const p of Object.values(n.componentProperties)) noteVars(p.boundVariables); } catch (e) {} }
+  const name = n.name || '';
+  const isMain = n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET');
+  const art = ctx.art || ((n.type === 'COMPONENT' || n.type === 'COMPONENT_SET') && (ART.test(name) || (n.parent.type === 'COMPONENT_SET' && ART.test(n.parent.name))));
+  if (isMain && !ctx.inComp) { c.mains++; if (art) c.mainsArtwork++; else push('mains', n.id + ' ' + name.slice(0, 40)); }
+  if (!ctx.inInstance) {
+    if (n.type === 'TEXT') {
+      c.textTotal++;
+      const segs = n.getStyledTextSegments(['fills', 'textStyleId', 'fillStyleId', 'boundVariables']);
+      if (!art && segs.some(s => !s.textStyleId)) { c.unstyledText++; push('unstyled', n.id + ' ' + n.characters.slice(0, 24)); }
+      for (const s of segs) { noteVars(s.boundVariables); paints(s.fills, !!s.fillStyleId, 'fill', true, art, n.id); }
+    } else if ('fills' in n) paints(n.fills, typeof n.fillStyleId === 'string' && !!n.fillStyleId, 'fill', false, art, n.id);
+    if ('strokes' in n) paints(n.strokes, typeof n.strokeStyleId === 'string' && !!n.strokeStyleId, 'stroke', n.type === 'TEXT', art, n.id);
+    if ('effects' in n && n.effects.length) {
+      const styled = typeof n.effectStyleId === 'string' && !!n.effectStyleId;
+      for (const e of n.effects) {
+        if (e.visible === false || !e.color) continue;
+        noteVars(e.boundVariables);
+        if (styled || (e.boundVariables && e.boundVariables.color)) continue;
+        if (art) c.artworkPaints++; else { c.rawEffect++; push('raw', n.id + ' effect'); }
+      }
+    }
+    if ((n.type === 'FRAME' || n.type === 'GROUP') && n.parent.type !== 'COMPONENT_SET') {
+      const s = sig(n);
+      const bySig = !!(s && compSigs.has(s));
+      if (bySig || compNames.has(name.trim().toLowerCase())) { c.detached++; push('detached', n.id + ' ' + name.slice(0, 30) + (bySig ? ' ~' + compSigs.get(s) : '')); }
+    }
+  }
+  if ('children' in n) {
+    const next = { art, inInstance: ctx.inInstance || n.type === 'INSTANCE', inComp: ctx.inComp || n.type === 'COMPONENT' || n.type === 'COMPONENT_SET' };
+    for (const ch of n.children) visit(ch, next);
+  }
+}
+for (const top of page.children) visit(top, { art: false, inInstance: false, inComp: false });
+return { page: page.name, counts: c, samples, usedVariableIds: [...used] };
+```
+
+Paints inside instances are not counted: they belong to the main, which is counted on its kit page. A name match in `detached` can be a false positive (an inner layer called "card"); a structure match rarely is. The union of `usedVariableIds` over all pages, plus the variables that styles and other variables reference, tells which variables are unused: keep the ones that mirror a code token, delete the rest only after `get_libraries` shows no other file consumes this one.
+
+## Figma tools
+
+- Load the `figma-use` skill before any `use_figma` call and `figma-generate-library` before building variables or components.
+- Never use paid AI generation in Figma (`generate_image`, `generate_vector_illustration`) unless the human asked for it in that task. Missing artwork is a labeled placeholder and an open question.
+- One writer per page at a time. Two agents may work in the same file on different pages only when one of them owns the variables and the kit mains and the other lists what it needs instead of creating it.

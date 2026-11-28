@@ -1,0 +1,56 @@
+# Deploys to Vercel only when someone starts it: Actions -> Deploy -> Run workflow.
+# Nothing here runs on a push or a pull request, so it spends no minutes until you choose to deploy.
+# Needs three repository secrets (names only, never commit their values):
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+# The setup-guides vercel.md guide, part E, says where each one comes from.
+# One workflow deploys one Vercel project. For a second app, copy this file and give it that project's secrets.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  # A newer preview deploy replaces an older one, so cancelling it is safe. A production deploy
+  # runs to the end, so a cancelled run never leaves production half switched.
+  cancel-in-progress: ${{ inputs.environment != 'production' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The secrets reach only this step, not the install above (package install scripts run there).
+      - name: Build and deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          TARGET: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          prod=""
+          if [ "$TARGET" = "production" ]; then prod="--prod"; fi
+          pnpm exec vercel pull --yes --environment="$TARGET"
+          pnpm exec vercel build $prod
+          pnpm exec vercel deploy --prebuilt $prod

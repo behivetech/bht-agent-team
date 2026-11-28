@@ -1,0 +1,34 @@
+{
+  "name": "@behivetech/agent-team",
+  "version": "1.0.0",
+  "description": "Installer for the BEhive Tech agent team, a Claude Code plugin: checks your computer, asks the setup questions in plain words, installs the plugin and sets up the current repo.",
+  "license": "MIT",
+  "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
+  "homepage": "https://github.com/behivetech/bht-agent-team#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/behivetech/bht-agent-team.git" },
+  "bugs": { "url": "https://www.behivetech.com/contact" },
+  "keywords": ["claude-code", "agents", "plugin", "github-issues", "installer"],
+  "type": "module",
+  "bin": { "agent-team": "installer/bin/agent-team.mjs" },
+  "engines": { "node": ">=18" },
+  "files": [
+    ".claude-plugin",
+    ".mcp.json",
+    "CHANGELOG.md",
+    "agents",
+    "hooks",
+    "installer/bin",
+    "installer/lib",
+    "mcp/bin",
+    "mcp/dist",
+    "scripts/*.sh",
+    "scripts/*.py",
+    "skills",
+    "templates"
+  ],
+  "scripts": {
+    "test": "node --test installer/test/*.test.mjs",
+    "test:all": "node --test installer/test/*.test.mjs && python3 -I -m unittest discover -s scripts/tests"
+  },
+  "publishConfig": { "access": "public" }
+}

@@ -1,0 +1,76 @@
+name: Feature
+description: One PR's worth of user-visible work, in the format the agent team reads.
+title: "feat: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it to one PR. Slice by working feature, not by layer. Thin is fine; `/bht-team:refine-issue` fills the gaps.
+  - type: input
+    id: epic
+    attributes:
+      label: Part of
+      description: The epic issue, as #number. Leave blank for standalone work.
+      placeholder: "#12"
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The user problem or goal in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: What the user can do when this is done. Screens, flows, commands.
+    validations:
+      required: true
+  - type: textarea
+    id: users
+    attributes:
+      label: Users
+      description: Who uses it and in what role.
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions already made
+      description: Choices that are settled, each with its reason, so agents do not reopen them.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and files
+      description: Paths, components, docs, Figma links, prior PRs the agent should read first.
+  - type: textarea
+    id: data
+    attributes:
+      label: Data involved
+      description: Entities, fields, where they live, anything personal or health-related.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable statements. Each one becomes a test.
+      placeholder: |
+        - [ ] Given ..., when ..., then ...
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: What this issue deliberately does not do.
+  - type: checkboxes
+    id: gates
+    attributes:
+      label: Gates
+      description: Which approvals this needs before build. Add the matching label too.
+      options:
+        - label: "needs-design: UI work, ux designs it in Figma first"
+        - label: "needs-contract: schema, API or auth change, backend opens a contract PR first"
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Blockers
+      description: Issues that must close first, as "Blocked by #n", one per line.

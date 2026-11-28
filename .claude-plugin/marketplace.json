@@ -1,0 +1,13 @@
+{
+  "name": "bht-agent-team",
+  "owner": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
+  "metadata": { "description": "The BEhive Tech agent team for Claude Code." },
+  "plugins": [
+    {
+      "name": "bht-team",
+      "source": ".",
+      "description": "A team of nine AI agents (planning, design, frontend, backend, review, security review, tests, end-to-end tests, QA) that builds features through GitHub issues, with human approval at each gate. For pnpm and React repos on GitHub.",
+      "category": "workflow"
+    }
+  ]
+}

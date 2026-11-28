@@ -1,0 +1,98 @@
+---
+name: qa-release
+description: QA a release. Runs the qa agent on the release pull request (the head and target branches CLAUDE.md `## Release and QA` names), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. When QA is off or not set up, explains how to turn it on and stops.
+argument-hint: <pr number> [--repo owner/name]
+allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read, Grep, Glob, Agent
+---
+
+# QA release $ARGUMENTS
+
+Run QA on pull request $0. You are the orchestrator; the `bht-team:qa` agent does the checking. Load the issue-spec skill if it is not already in context. Everything goes over `gh api` REST; the cloud proxy rejects `gh pr` and `gh issue`. `gh api` has no `--repo` flag: when `--repo owner/name` is given, run every command with `GH_REPO=owner/name` set and pass `--repo` only to `issue-labels.sh`.
+
+## 0. Is QA on?
+
+Read the `## Release and QA` section of the repo's CLAUDE.md before anything else. QA is on when the section says `QA agent: on` (or, in a section written before that line existed, has no `QA agent:` line); any other `QA agent:` value, such as `yes`, counts as off and fills every one of these lines with a real value, no `<placeholder>`: app under test, release head branch, release target branch, QA notes, and the three variable names (staging site URL, QA account email, QA account password).
+
+When the section is missing, its `QA agent:` line says anything but `on`, or any of those lines is missing or a placeholder, change nothing (no label, no claim, no comment) and tell the user, starting with `QA is off for this repo` and the reason (no section, off, or which lines are missing), then:
+
+- What the QA agent would do: before a release it opens the staging site in a real browser and signs in with a test account, checks each shipped issue's acceptance criteria and a smoke checklist with a screenshot per check, posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`. It never merges.
+- How to turn it on: run `/bht-team:setup-project --refresh` and say yes to the QA agent. It walks through setup-guides `qa-agent.md` (the branches, the staging address, a dedicated QA account, the QA notes, the labels, the cloud variables and allowed hosts) and records the names in `## Release and QA`.
+
+Then stop. Below, "the head branch", "the target branch" and "the QA variables" mean the values recorded in that section.
+
+## 1. Read the state
+
+```
+gh api repos/{owner}/{repo}/pulls/$0 --jq '{state:.state,head:.head.ref,base:.base.ref,sha:.head.sha,labels:[.labels[].name],body:.body}'
+gh api --paginate repos/{owner}/{repo}/issues/$0/comments --jq '.[] | {id:.id,body:.body}'
+```
+
+Stop and say so when:
+
+- The PR is closed or merged.
+- Its head branch is not the head branch or its base branch is not the target branch: this skill checks a release, not a feature PR.
+
+**Idempotent.** A report is complete when a comment contains `<!-- qa-report -->` and the first seven characters of the head sha in its heading, and the PR carries exactly one of `qa-passed` and `qa-failed` that matches the comment's verdict and no `qa-review`. Then tidy what an interrupted earlier run may have left, and nothing else: remove `in-progress` from the claim target (step 2 says how it is derived) when it is still there, and report that comment's link and verdict in one line and stop. A PR with such a report whose labels are wrong (verdict label missing or mismatched, or `qa-review` left behind) is a label-only repair: the agent's last step failed, so parse the report's verdict, go to step 3's repair, and never rerun the agent for a head that has its report. Anything else does not count and the run proceeds: a report for an older sha and an incomplete report (marker `<!-- qa-report-incomplete -->`, posted when evidence could not be published).
+
+Then check the environment: `test -n` each of the three QA variables by name; never print a value. If one is unset, handle it as step 5 (blocked) with the claim target the PR, and say `QA stopped: <NAME> is not set in this environment` in the handoff and to the user, pointing to setup-guides `qa-agent.md` part F.
+
+## 2. Claim
+
+Claim one object, so the board shows who is working on what: the release's tracking issue when the PR body has exactly one `Refs #n` line, otherwise the PR itself. Call it the claim target. If the claim target already carries `in-progress`, a run is active (or one stopped without releasing, which `/status` flags as stale after a day): do not start a second agent against the same staging data. Say so with the claim target's latest comment time and stop; the user clears the stale label by hand when the earlier run is known dead. The one exception is the label-only repair from step 1 (a complete report for the current head with wrong labels): no agent runs there, so reuse the stale claim, do the repair, and release it in step 4. A `Refs` line is the tracker, never a shipped issue; the shipped issues are the `Closes #n` lines, which the agent reads.
+
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove blocked --add in-progress
+```
+
+Clear `blocked` on the PR too when the target is the tracking issue and the PR carries it: a retry after a blocked run is a resume (issue-spec, Keeping the status current). The `qa` agent sets the verdict labels on the PR; `in-progress` is yours to add and remove.
+
+## 3. Run the agent
+
+Launch `bht-team:qa` in the foreground with only: the PR number, the repo, and the head sha. It reads the PR body, the issues, the QA notes and the environment itself; do not paste them. It returns the verdict, the comment link, the failed rows, the scope line and its open questions.
+
+The agent sizes the smoke pass itself. When the app's QA notes have the section "Which steps a release needs", it always runs the core steps, runs an area's steps only when the shipped issues or the release diff touch that area, runs everything when something shared changed or when in doubt, trims the setup to what the chosen steps need, and gives a release that does not change the app only the core steps. After a fix lands on the head branch it re-checks only the rows that failed and the areas the fix touched, and carries the other rows over from the report of the earlier head. The shipped issues' acceptance criteria are all verified regardless. When the notes have no such section, it runs the whole checklist, as before. Do not tell it which steps to run or skip; that decision comes from the notes.
+
+Then verify its work rather than trust the summary. Re-read the PR first: if `.head.sha` is no longer the sha you launched with, a push landed during the run. Remove any verdict label the agent set (`qa-passed`, `qa-failed`), re-add `qa-review` to the PR (the agent already removed it), add a line to the handoff, and run step 3 again on the new head (once). If the head moves a second time, treat it as step 5: release `in-progress` on the claim target, post the handoff saying the head keeps moving, Next label `qa-review`, and stop. Otherwise:
+
+- A complete report comment exists on the PR, starts with the marker `<!-- qa-report -->` and carries the head sha.
+- When the report has a `**Scope:**` line (the notes have the scope section): every smoke step of the notes is still a row, as run, as `not run: area unchanged`, or as carried with the head it came from; every criterion of every shipped issue is a row with a result or a carry; and a `failed` verdict does not rest on an `area unchanged` row. A step missing from the table is an incomplete report: go to step 5.
+- The PR carries exactly one of `qa-passed` and `qa-failed`, it matches the verdict line, and `qa-review` is gone. If not, correct it with `"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <pr> --remove qa-review --remove qa-passed --remove qa-failed --add <right>`. When step 1 found a complete report for this head with wrong labels, this repair is the whole run: skip the agent and go to step 4.
+
+If the agent failed, stopped without a report, or posted an incomplete report, go to step 5 as blocked.
+
+## 4. Hand off
+
+Post one comment on the claim target (the issue, or the PR when there is no tracking issue) with exactly the four headings:
+
+```
+### Done
+<QA run on PR #<pr> at <sha>: the report link, the verdict, counts of pass / fail / not run, and with a scope from the notes the counts of `not run: area unchanged` and of rows carried, with the head they were carried from>
+
+### Decisions
+- <anything the agent decided: a limitation it excused, a check it skipped and why, the scope it chose and why>
+
+### Open questions
+- <what the owner must answer, or "none">
+
+### Next label
+`qa-passed` or `qa-failed`
+```
+
+Then release in one command, removing only what you added:
+
+```
+"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove in-progress
+```
+
+The verdict label lives on the PR only (issue-spec, Labels and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
+
+## 5. Blocked
+
+When QA cannot run (missing environment, agent failure, no evidence channel), add `blocked` and remove `in-progress` on the claim target, post the handoff saying why with the Next label `qa-review` (it stays waiting), and stop. `qa-review` stays on the PR, and the next run proceeds because no complete report exists for the head.
+
+## Rules
+
+- Never merge, approve or review the PR as a code review; the QA report informs the owner's merge and nothing else.
+- Never add or remove `design-approved` or `contract-approved` on your own initiative; only when the owner explicitly asks (issue-spec, Keeping the status current).
+- Never print or paste a credential; a report, comment or reply carries none.
+- One complete report per head sha; never delete or edit an earlier report.

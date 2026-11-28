@@ -1,0 +1,217 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { githubGet, issueComment, issueLabels, issueList, issueRead } from "./tools/issues.js";
+import { postReview, prContext, prDiff } from "./tools/pull-requests.js";
+import { PROJECT, projectSync } from "./tools/projects.js";
+import { codexBudget, codexReview, repoProfile } from "./tools/scripts.js";
+
+// Narrow, typed tools only. There is deliberately no "run a command" tool: the server runs
+// outside the Bash sandbox, and a generic runner would undo it. Writes are comments, labels and
+// Project placement.
+const server = new McpServer({
+  name: "bht-cli",
+  version: "0.1.0",
+});
+
+const repo = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+  .optional()
+  .describe("owner/name. Defaults to the origin remote of the session's repo.");
+const pr = z.number().int().positive().describe("Pull request number");
+const issue = z.number().int().positive().describe("Issue number");
+const body = z.string().min(1).describe("Markdown body");
+
+function json(value: unknown) {
+  return { content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] };
+}
+
+server.registerTool(
+  "repo_profile",
+  {
+    title: "Repo profile",
+    description:
+      "The repo's .claude/bht-profile.json (base branch, commands, generators, PR rules, compliance flags) next to what detection finds now: missing keys, drift, keys only the owner can answer, and suggested vendors and personal fields. Read-only.",
+    inputSchema: {},
+  },
+  async () => json(await repoProfile()),
+);
+
+server.registerTool(
+  "pr_context",
+  {
+    title: "Pull request context",
+    description:
+      "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). Read-only, GitHub REST.",
+    inputSchema: { pr, repo },
+  },
+  async (args) => json(await prContext(args.pr, args.repo)),
+);
+
+server.registerTool(
+  "pr_diff",
+  {
+    title: "Pull request diff",
+    description:
+      "The PR's unified diff, or with `since` (a commit sha, usually the last reviewed head) only what changed from that commit to the current head. Read-only, GitHub REST.",
+    inputSchema: {
+      pr,
+      since: z.string().regex(/^[0-9a-f]{7,40}$/).optional().describe("Commit sha of the last reviewed head"),
+      repo,
+    },
+  },
+  async (args) => json(await prDiff(args.pr, args.since, args.repo)),
+);
+
+server.registerTool(
+  "post_review",
+  {
+    title: "Post a review comment",
+    description: "Post a review on a PR. Always a COMMENT review: this tool cannot approve or request changes.",
+    inputSchema: { pr, body, repo },
+  },
+  async (args) => json(await postReview(args.pr, args.body, args.repo)),
+);
+
+server.registerTool(
+  "issue_read",
+  {
+    title: "Read an issue",
+    description: "An issue (or PR conversation) with its labels, body and every comment. Read-only, GitHub REST.",
+    inputSchema: { issue, repo },
+  },
+  async (args) => json(await issueRead(args.issue, args.repo)),
+);
+
+server.registerTool(
+  "issue_list",
+  {
+    title: "List issues",
+    description: "Issues (not PRs) carrying every given label, in the given state. Read-only, GitHub REST.",
+    inputSchema: {
+      labels: z.array(z.string()).optional().describe("All must match"),
+      state: z.enum(["open", "closed", "all"]).optional().describe("Default open"),
+      repo,
+    },
+  },
+  async (args) => json(await issueList(args.labels, args.state, args.repo)),
+);
+
+server.registerTool(
+  "issue_comment",
+  {
+    title: "Comment on an issue",
+    description: "Post a comment on an issue or PR conversation, e.g. the four-heading handoff.",
+    inputSchema: { issue, body, repo },
+  },
+  async (args) => json(await issueComment(args.issue, args.body, args.repo)),
+);
+
+server.registerTool(
+  "issue_labels",
+  {
+    title: "Change issue labels",
+    description:
+      "Add and remove issue labels in one call and return the labels now on the issue. Refuses the human-only gate labels (marked humanOnly in the team's labels.json, e.g. design-approved, contract-approved); a gate change the owner explicitly asked for is made without this tool, as the refusal explains. Removing a label the issue lacks is not an error.",
+    inputSchema: {
+      issue,
+      add: z.array(z.string()).optional(),
+      remove: z.array(z.string()).optional(),
+      repo,
+    },
+  },
+  async (args) => json(await issueLabels(args.issue, args.add, args.remove, args.repo)),
+);
+
+const project = z
+  .string()
+  .regex(PROJECT)
+  .describe("OWNER/NUMBER of the GitHub Project, e.g. acme/3 (from the Project's address; CLAUDE.md ## Projects)");
+const issues = z.array(issue).min(1).max(100).describe("Issue numbers in this repo: one call per planning batch");
+const PROJECT_HOW =
+  "Locally it uses GraphQL with your gh sign-in (needs the project scope). In a cloud session, where the proxy refuses GraphQL, it dispatches the repo's bht-project-sync.yml workflow once for the batch (needs the BHT_PROJECT_TOKEN secret), waits up to three minutes for the run, and reports how it ended, or that it is not yet confirmed. Every issue and field is checked before the first write.";
+
+server.registerTool(
+  "project_add_item",
+  {
+    title: "Add issues to a GitHub Project",
+    description: `Add issues to a GitHub Project (Projects v2), optionally setting fields on each (e.g. Status, a phase or size). Adding an issue already in the Project is not an error. ${PROJECT_HOW}`,
+    inputSchema: {
+      project,
+      issues,
+      fields: z
+        .record(z.string().min(1).max(100), z.string().max(1000))
+        .optional()
+        .describe("Field name to value, at most 20, set on every issue: text, number, YYYY-MM-DD date, a single-select option name or an iteration title"),
+      repo,
+    },
+  },
+  async (args) => json(await projectSync(args)),
+);
+
+server.registerTool(
+  "project_set_field",
+  {
+    title: "Set a GitHub Project field",
+    description: `Set one field of a GitHub Project (Projects v2) on issues, adding any that are not in the Project yet. ${PROJECT_HOW}`,
+    inputSchema: {
+      project,
+      issues,
+      field: z.string().min(1).max(100).describe("The field's name as the Project shows it"),
+      value: z.string().max(1000).describe("Text, number, YYYY-MM-DD date, a single-select option name or an iteration title"),
+      repo,
+    },
+  },
+  async (args) => json(await projectSync({ project: args.project, issues: args.issues, fields: { [args.field]: args.value }, repo: args.repo })),
+);
+
+server.registerTool(
+  "github_get",
+  {
+    title: "GitHub REST GET",
+    description:
+      "Any read-only GitHub REST GET inside this repo's API (the path must start with repos/<owner>/<name>/), for what the typed tools do not cover.",
+    inputSchema: {
+      path: z.string().min(1).describe("e.g. repos/o/r/actions/runs?branch=dev"),
+      repo,
+    },
+  },
+  async (args) => json(await githubGet(args.path, args.repo)),
+);
+
+server.registerTool(
+  "codex_budget",
+  {
+    title: "Codex usage budget",
+    description:
+      "The Codex usage budget from the newest local Codex session snapshot: 5-hour and weekly use, reset times, snapshot age, and the tier a review would run at (full, lean, skip). Sends nothing.",
+    inputSchema: {},
+  },
+  async () => json(await codexBudget()),
+);
+
+server.registerTool(
+  "codex_review",
+  {
+    title: "Codex second opinion",
+    description:
+      "The reviewer's once-per-PR Codex second opinion (scripts/codex-review.py): checks the budget and the base branch's profile, strips lockfiles, build output and sensitive paths, refuses diffs with secret-like strings or health data, runs Codex read-only without the user's config (no MCP servers, plugins or hooks), and returns the CODEX and BUDGET lines plus findings JSON. A skip is a normal result, not an error.",
+    inputSchema: {
+      pr,
+      risk: z.enum(["high", "normal"]).optional().describe("Default normal"),
+      phi: z.boolean().optional().describe("The issue names health data even if the profile does not"),
+      scan: z
+        .boolean()
+        .optional()
+        .describe(
+          "Only the guards, no Codex CLI: budget (owner pause, local snapshot, weekly App cap), secret strings, sensitive paths, size. Run before asking the Codex GitHub App; a FALLBACK: copilot line means ask Copilot instead",
+        ),
+      repo,
+    },
+  },
+  async (args) => json(await codexReview(args.pr, args.risk, args.phi, args.repo, args.scan)),
+);
+
+const transport = new StdioServerTransport();
+await server.connect(transport);

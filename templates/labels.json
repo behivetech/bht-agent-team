@@ -1,0 +1,17 @@
+[
+  { "name": "epic",              "color": "3E4B9E", "description": "Shared brief and cross-cutting decisions for a set of child issues" },
+  { "name": "needs-design",      "color": "C2E0C6", "description": "Gate: ux designs it in Figma before build, when the repo's design step is on" },
+  { "name": "needs-contract",    "color": "C2E0C6", "description": "Gate: backend must open a contract PR (schema, API, auth) before build" },
+  { "name": "ready",             "color": "0E8A16", "description": "No gates left; an agent may build it" },
+  { "name": "design-review",     "color": "FBCA04", "description": "Waiting on the human: approve the Figma frames or comment" },
+  { "name": "contract-review",   "color": "FBCA04", "description": "Waiting on the human: approve the contract PR or comment" },
+  { "name": "design-approved",   "color": "0E8A16", "description": "Human approved the frames", "humanOnly": true },
+  { "name": "contract-approved", "color": "0E8A16", "description": "Human approved the contract", "humanOnly": true },
+  { "name": "in-progress",       "color": "1D76DB", "description": "An agent is on it, or its pushed branch is under review before the PR opens" },
+  { "name": "in-review",         "color": "5319E7", "description": "PR open after a clean review; CI and e2e check it, then the human merges" },
+  { "name": "run-e2e",           "color": "BFD4F2", "description": "Add to a PR to start its end-to-end run in CI; read the e2e check and its comment" },
+  { "name": "qa-review",         "color": "FBCA04", "description": "Waiting on QA: the qa agent checks the release PR" },
+  { "name": "qa-passed",         "color": "0E8A16", "description": "QA report says pass; the owner decides and merges" },
+  { "name": "qa-failed",         "color": "B60205", "description": "QA report says fail; the report names the shipped issue to fix" },
+  { "name": "blocked",           "color": "B60205", "description": "Cannot proceed; see the Blockers section or the latest handoff" }
+]

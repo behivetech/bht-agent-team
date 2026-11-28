@@ -1,0 +1,54 @@
+# Publishes @behivetech/agent-team (the `npx @behivetech/agent-team init` installer) to npmjs.
+# Trusted publishing: npm trusts this workflow through GitHub's OIDC token, so there is no npm token
+# anywhere. The package's trusted publisher on npmjs must name this repository and this file.
+# Runs only when a version tag is pushed or someone starts it by hand; never on an ordinary push.
+name: Release the installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, and never cancel one that has started.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # A hand-started run publishes only from main; a tag run is checked against package.json below.
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # This repo has no toolchain pin of its own. Trusted publishing needs npm 11.5.1 or newer.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm new enough for trusted publishing
+        run: npm install -g npm@latest
+      - name: The tag matches the package version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          package="$(node -p "require('./package.json').version")"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$package" ]; then
+            echo "::error::The tag $REF_NAME does not match package.json version $package"
+            exit 1
+          fi
+      - name: Tests
+        run: npm run test:all
+      - name: Publish
+        run: npm publish

@@ -1,0 +1,82 @@
+"""SessionStart hook: at most once a day, say in one line when a newer release of the agent team exists.
+
+It never updates anything. It prints nothing when the installed version is current or unknown, when the
+check already ran today, when GitHub can't be reached (offline, a proxy, a rate limit), when
+BHT_TEAM_NO_UPDATE_NOTICE is set, and in cloud sessions and CI runs, whose home folder is fresh each time.
+The one line goes to the person as `systemMessage`; nothing is added to Claude's context.
+"""
+import json, os, pathlib, re, sys, time, urllib.request
+
+TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page=100"
+UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
+VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+OFF = ("", "0", "false", "no")
+
+
+def parse(text):
+    """(major, minor, patch) from "1.2.3" or "v1.2.3"; None for anything else, pre-releases included."""
+    m = VERSION.fullmatch(str(text).strip())
+    return tuple(int(part) for part in m.groups()) if m else None
+
+
+def installed(root):
+    """The version of this copy of the team: the plugin manifest's, or the one a vendored copy records."""
+    found = None
+    manifest = root / ".claude-plugin" / "plugin.json"
+    marker = root / "VENDORED"
+    try:
+        if manifest.is_file():
+            found = parse(json.loads(manifest.read_text()).get("version", ""))
+        elif marker.is_file():
+            m = re.search(r"from version (\S+) on ", marker.read_text())
+            found = parse(m.group(1)) if m else None
+    except (OSError, ValueError):
+        found = None
+    return found
+
+
+def latest(url, timeout=3):
+    """The highest release tag on the plugin's repository, or None when it can't be read."""
+    newest = None
+    try:
+        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "bht-team-update-notice"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            tags = json.loads(response.read().decode("utf-8", "replace"))
+        versions = [parse(tag.get("name", "")) for tag in tags if isinstance(tag, dict)]
+        newest = max((v for v in versions if v), default=None)
+    except Exception:  # offline, a proxy, a rate limit, a body that isn't JSON: all mean "say nothing"
+        newest = None
+    return newest
+
+
+def checked_today(stamp, today):
+    """True when the check already ran today. Otherwise records today and returns False; if the stamp
+    can't be written, True, because a check on every session would be worse than none."""
+    done = True
+    try:
+        if not (stamp.is_file() and stamp.read_text().strip() == today):
+            stamp.parent.mkdir(parents=True, exist_ok=True)
+            stamp.write_text(today + "\n")
+            done = False
+    except OSError:
+        done = True
+    return done
+
+
+def main(env=os.environ):
+    quiet = (env.get("BHT_TEAM_NO_UPDATE_NOTICE", "").strip().lower() not in OFF
+             or env.get("CLAUDE_CODE_REMOTE") == "true"
+             or env.get("CI", "").strip().lower() not in OFF)
+    current = None if quiet else installed(pathlib.Path(__file__).resolve().parent.parent)
+    config = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or pathlib.Path(env.get("HOME", "~")).expanduser() / ".claude")
+    if current and not checked_today(config / "bht-team" / "update-checked", time.strftime("%Y-%m-%d")):
+        newest = latest(env.get("BHT_TEAM_TAGS_URL") or TAGS_URL)
+        if newest and newest > current:
+            have, new = (".".join(str(part) for part in v) for v in (current, newest))
+            print(json.dumps({"systemMessage": f"BEhive Tech agent team {new} is available (you have {have}). "
+                                               f"To see what's new and update: {UPDATE_COMMAND}"}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

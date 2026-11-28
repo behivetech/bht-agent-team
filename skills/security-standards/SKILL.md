@@ -1,0 +1,89 @@
+---
+name: security-standards
+description: The external security standards every BEhive Tech review and build is held to, turned into checks against a diff - OWASP ASVS and Top 10, CWE Top 25, SEI CERT, threat modeling (CNCF TAG Security, STRIDE, the Rust secure-coding guides), and supply-chain posture (OpenSSF Scorecard, SLSA). Preloaded into security-reviewer, reviewer and backend; load it for any security-relevant work elsewhere.
+user-invocable: false
+---
+
+# Security standards
+
+These standards are the floor. The repo's compliance doc and the pii and hipaa skills add the specifics. Tag each finding with the reference it breaks (`CWE-862`, `ASVS V8`, `Scorecard: Token-Permissions`), so the human can look it up. A finding still needs a concrete trigger: a standard is a reason to look, never a finding on its own.
+
+## Threat model first (CNCF TAG Security, STRIDE)
+
+Before the checklists, on every high-risk PR, write four lines for yourself:
+- **Assets:** what an attacker wants, such as data, secrets, deploy rights or money.
+- **Actors and trust boundaries:** anonymous user, signed-in user, admin, a branch pusher, an agent, CI, a third party.
+- **Entry points:** what this diff adds or changes.
+- **STRIDE:** for each entry point, spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege.
+
+Each answer that ends in "nothing stops it" is a candidate finding. A change that alters a trust boundary (a new role, a new secret, a new external caller, a new place code runs) is called out in the review even when it is safe.
+
+## OWASP Top 10 (2025) and ASVS 5.0
+
+ASVS Level 2 is the target for any app that holds personal data. Level 3 applies to payments and health data.
+
+| Top 10 risk | ASVS chapters | Check against the diff |
+| --- | --- | --- |
+| Broken access control | V8 Authorization | Deny by default. Server-side check of role and record ownership on every route, action and API (IDOR). No trust in client-sent ids, roles or prices. CORS is not authorization. |
+| Security misconfiguration | V13 Configuration | Debug off, default credentials gone, security headers set (CSP, HSTS, `X-Content-Type-Options`, frame-ancestors), errors without stack traces, least-privilege cloud and CI settings. |
+| Software supply chain failures | V15 Secure Coding and Architecture | See the supply-chain section below. |
+| Cryptographic failures | V11 Cryptography, V12 Secure Communication, V14 Data Protection | TLS everywhere. No home-made crypto. Passwords only through the auth provider or argon2/bcrypt/scrypt. Tokens from a CSPRNG. Secrets not stored in plain text. Comparisons of secrets in constant time. |
+| Injection | V1 Encoding and Sanitization, V2 Validation | Parameterised queries. No string-built shell, SQL, HTML, regex from input, or template. Output encoded for its context. Schema validation at the boundary. |
+| Insecure design | V2 Validation and Business Logic, V15 | Business rules enforced on the server (limits, sequences, money). Abuse cases have rate limits. The threat model above. |
+| Authentication failures | V6 Authentication, V7 Session Management, V9 Self-contained Tokens, V10 OAuth and OIDC | Sessions rotate on sign-in, expire, and are revoked on sign-out. Cookies are `HttpOnly`, `Secure`, `SameSite`. JWTs are verified for signature, `alg`, audience, issuer and expiry. OAuth uses state and PKCE with exact redirect URIs. |
+| Software or data integrity failures | V15, V3 Web Frontend Security | No deserialising untrusted data into code paths. Webhooks verify signatures. Updates, artifacts and caches come from trusted sources. SRI on third-party scripts. |
+| Security logging and alerting failures | V16 Security Logging and Error Handling | Security events (sign-in, permission denied, admin actions, data export) are logged with who and when, never with secrets or personal values. |
+| Mishandling of exceptional conditions | V16, V15 | Errors fail closed. No swallowed exceptions on security paths. Resources are released on every exit. |
+| (SSRF, inside the injection and integrity checks) | V1, V12 | A server-side fetch of a user-influenced URL uses an allowlist of hosts and refuses private addresses and redirects. |
+
+Also V4 API and Web Service (method and content-type checks, mass assignment), V5 File Handling (type, size, storage outside the web root, no path from input), and V3 (CSRF, clickjacking, `postMessage` origin checks).
+
+## CWE Top 25 (2025)
+
+Tag each finding with its CWE. These entries from the 2025 list occur in this team's stack (TypeScript, Node, React, Astro, Next, Prisma, shell, Python, GitHub Actions):
+
+- **CWE-79** XSS (#1): raw-HTML sinks, `href` set to `javascript:`, unescaped markdown in bot comments.
+- **CWE-89** SQL injection; **CWE-78/77** OS and command injection; **CWE-94** code injection (`eval`, `new Function`, `${{ }}` in `run:`).
+- **CWE-352** CSRF; **CWE-918** SSRF; **CWE-22** path traversal; **CWE-434** dangerous file upload.
+- **CWE-862** missing authorization (#4); **CWE-863** incorrect authorization; **CWE-284** improper access control; **CWE-639** authorization bypass through a user-controlled key (IDOR); **CWE-306** missing authentication for a critical function.
+- **CWE-20** improper input validation; **CWE-502** deserialisation of untrusted data.
+- **CWE-200** exposure of sensitive information.
+- **CWE-770** allocation without limits or throttling: unbounded loops, uploads, queries without pagination, regex backtracking, missing timeouts and rate limits.
+- **CWE-476** null dereference: a crash on missing data.
+
+The memory-safety entries (CWE-787, 125, 416, 120, 121, 122) apply when the diff has C, C++ or `unsafe` Rust. Hard-coded credentials (CWE-798) dropped off the 2025 list but are still always a must-fix here.
+
+## SEI CERT coding standards
+
+CERT publishes rules for C, C++, Java, Android and Perl. When the diff is in one of those, check it against that language's standard and tag rule ids (`CERT ERR33-C`). It has no standard for TypeScript, Python or shell. For those, apply the same rule families:
+- **Input validation and data sanitisation (IDS):** validate at trust boundaries; canonicalise before validating.
+- **Error handling (ERR):** never ignore a returned error or a rejected promise; no empty catch on a security path.
+- **Files and I/O (FIO):** no time-of-check-to-time-of-use (TOCTOU) races; per-run temp files with safe creation (`mktemp`, `mkdtemp`); no paths from input.
+- **Expressions and numbers (EXP, NUM):** strict equality; explicit parsing with bounds (`Number.isSafeInteger`); no implicit coercion in security checks.
+- **Shell:** `set -euo pipefail`, every expansion quoted, `--` before user-supplied arguments, no `eval`.
+
+## Rust
+
+When the diff has Rust (ANSSI secure-coding guide and the Rust secure-code working group):
+- every `unsafe` block has a `// SAFETY:` comment proving its invariants;
+- no `unwrap` or `expect` on input-driven paths;
+- integer overflow is handled explicitly (`checked_*`), because release builds wrap;
+- `cargo audit` and `cargo deny` are clean;
+- no `build.rs` that fetches from the network.
+
+## Supply chain: OpenSSF Scorecard and SLSA
+
+A diff touching `.github/`, release scripts, package manifests or publishing config is checked against these Scorecard checks:
+- **Dangerous-Workflow:** no untrusted checkout or `${{ }}` injection in privileged triggers.
+- **Token-Permissions:** top-level `permissions: {}` or read-only, with write granted per job.
+- **Pinned-Dependencies:** actions pinned to a sha; container images pinned by digest; installs from a lockfile (`--frozen-lockfile`, `npm ci`); no `curl | sh`.
+- **Branch-Protection** and **Code-Review:** changes reach the default and release branches only through a reviewed PR.
+- **Binary-Artifacts:** no committed binaries except a reviewed, reproducible bundle.
+- **Dependency-Update-Tool**, **Vulnerabilities**, **SAST:** a new dependency with a known advisory is must-fix; a dropped security scan is must-fix.
+- **Security-Policy**, **License:** the repo keeps `SECURITY.md` and a license.
+- **Signed-Releases** and **Packaging:** published packages come from CI, not from a laptop.
+
+SLSA build track:
+- **L1:** packages are built by a scripted CI build, never published by hand.
+- **L2:** the build runs on a hosted platform and emits signed provenance (`npm publish --provenance` where the registry supports it, `actions/attest-build-provenance` otherwise).
+- **L3:** the publish job is isolated from PR-controlled code, and its signing identity cannot be used by other workflows. A change that lowers the repo's current level is must-fix; one that misses the next level is a should-fix at most.
