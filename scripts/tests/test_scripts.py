@@ -1136,7 +1136,8 @@ class GoPublic(unittest.TestCase):
     def test_nothing_names_an_internal_repo_or_a_person(self):
         pattern = re.compile("gal" + "axy", re.I)
         email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-        placeholders = {"git@github.com", "git@gitlab.com", "you+qa@yourdomain.com"}
+        # support@ is the public identity every commit to this repo carries (.claude/settings.json sets it).
+        placeholders = {"git@github.com", "git@gitlab.com", "you+qa@yourdomain.com", "support@behivetech.com"}
         skip = {".git", "node_modules", "__pycache__"}
         for path in REPO_ROOT.rglob("*"):
             if path.is_file() and not (skip & set(path.relative_to(REPO_ROOT).parts)) and path.suffix not in {".png", ".jpg"}:

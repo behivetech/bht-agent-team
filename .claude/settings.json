@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "git -C \"$CLAUDE_PROJECT_DIR\" config user.name \"BEhive Tech\" && git -C \"$CLAUDE_PROJECT_DIR\" config user.email \"support@behivetech.com\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
