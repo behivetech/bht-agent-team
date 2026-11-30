@@ -2,7 +2,21 @@
 
 What changed in each release of the BEhive Tech agent team, in plain words, and whether you need to do anything afterwards. Newest first.
 
-To update: `npx @behivetech/agent-team@latest update`. It shows the entries below that are new to you before it changes anything.
+To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behivetech/agent-team@latest init --update` (a repo's own copy). It shows the entries below that are new to you before it changes anything.
+
+## 2.0.0
+
+`init` now puts the team in your repo instead of on your computer, through one pull request you review.
+
+- **One command, one pull request:** `npx @behivetech/agent-team init`, run in your repo, shows every file and line it would add and changes nothing until you say yes. It copies the agents, skills and hooks into `.claude/` under their own names, creates the GitHub labels the workflow needs, and opens one pull request. `--dry-run` shows the changes and stops.
+- **The pull request is the security review:** its description lists every hook, when it fires, what it reads and writes, whether it touches the network and which secrets it needs (none), and says how to uninstall: revert the commit.
+- **Nothing of yours is overwritten:** a file that's already there is skipped, with the difference shown. Your `.claude/settings.json`, `.claude/CLAUDE.md` and `.claude/.gitignore` only get lines added, and the root `CLAUDE.md` isn't touched.
+- **Hooks log and fail closed:** every hook run is logged to `.claude/bht/logs/hooks.log` (not committed), and a hook that breaks blocks the action instead of letting it through.
+- **`npx @behivetech/agent-team verify`** checks a repo's copy: the files, each hook firing, every agent and skill loading, and the label states an issue walks through (`--live` walks a real sample issue).
+- **pnpm is a suggestion:** a repo on npm, yarn or bun gets the reasons for pnpm, never a stop.
+- **Changed:** `init` no longer installs the plugin, asks the setup questions or takes `--vendor`. To install the plugin, use the two commands in the README; for the plugin's repo setup, `/bht-team:setup-project`.
+
+**After updating:** a repo that has its own copy from `init` updates with `npx @behivetech/agent-team@latest init --update`, which opens a pull request too. With the plugin, nothing changes: `npx @behivetech/agent-team@latest update` works as before.
 
 ## 1.0.0
 

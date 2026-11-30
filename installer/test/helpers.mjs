@@ -36,6 +36,12 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
       store[path] = text;
     },
     makeDir: () => {},
+    remove: (path) => {
+      delete store[path];
+    },
+    chmod: (path, mode) => {
+      calls.push(`chmod ${mode.toString(8)} ${path}`);
+    },
     list: (path) => dirs[path] ?? [],
     env,
     nodeVersion,

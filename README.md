@@ -10,36 +10,57 @@ You describe a feature. The team plans it into GitHub issues, designs it, agrees
 
 - **A Claude plan that includes Claude Code.** The agents run inside it.
 - **A GitHub account and a repository on GitHub.** For this phase the team works only with GitHub: the repo, the issues and the planning board (a GitHub Project) all live there. Other trackers and hosts may come later.
-- **pnpm and React.** The standards, commands and components assume both. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both; Astro and other React frameworks work, with less built-in guidance.
+- **React, and pnpm suggested.** The standards and components assume React. pnpm is suggested, not required: the commands, Turborepo and workspaces work best with it. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both; Astro and other React frameworks work, with less built-in guidance.
 - **A Mac, Linux, or Windows through WSL.** The hooks and scripts are bash and Python, so plain Windows (PowerShell, or the desktop app without WSL) isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code, your tools and your repo inside it.
-- **On your computer:** git, Node 18 or newer (22.21 or newer behind a proxy), python3, pnpm, Claude Code's `claude` command, and `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes. The installer checks each one and shows you how to fix whatever is missing.
+- **On your computer:** git, Node 18 or newer (22.21 or newer behind a proxy), python3, Claude Code's `claude` command, and `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes. `init` itself needs only git and Node, and notes anything else that's missing.
 
 ### New to Claude Code?
 
-Start with the Claude desktop app: install it from https://claude.ai/download, sign in, open the **Code** tab and pick your project's folder. The VS Code extension and the `claude` command in a terminal do the same job and share the same settings, so you can switch later. The setup guide `skills/setup-guides/guides/local-claude.md` walks through all three. The installer below runs in a terminal and needs the `claude` command (step 6 of that guide installs it). With only the desktop app, add the team with the two `/plugin` commands in step 8 instead.
+Start with the Claude desktop app: install it from https://claude.ai/download, sign in, open the **Code** tab and pick your project's folder. The VS Code extension and the `claude` command in a terminal do the same job and share the same settings, so you can switch later. The setup guide `skills/setup-guides/guides/local-claude.md` walks through all three. The installer below runs in a terminal and needs Node, not the `claude` command. To use the plugin instead, add it with the two `/plugin` commands in step 8.
 
 ### Install
 
-In your project's folder (a git repository with a GitHub remote):
+In your project's folder (a git repository; on GitHub for the labels and the pull request), on its default branch:
 
 ```
 npx @behivetech/agent-team init
 ```
 
-It checks the computer (Claude Code, git, `gh` signed in with the `repo` and `project` scopes, Node 18 or newer, python3, pnpm) and prints the setup guide for anything missing. The team is pnpm-only: a repo run with npm, yarn or bun stops here, with the steps to switch. Then it asks the setup questions, each explained first (the stack for a new repo, Figma, the QA agent, hosting, your own component registry; "later" is always an answer), installs the plugin pinned to the installer's own release (the tag `v<version>`, so the plugin always matches what it sets up) and sets up the repo. `--vendor` also copies the team into the repo's `.claude/` folder, staged for commit, for repos that run in cloud sessions. `--yes` asks nothing.
+It looks at the repo (its GitHub remote and default branch, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
 
-Or by hand, the two commands it runs (with the release you want):
+- copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.
+- only adds lines to the files it shares with you: the hook entries in `.claude/settings.json`, `@bht/STANDARDS.md` in `.claude/CLAUDE.md`, and `bht/logs/` in `.claude/.gitignore`. Your root `CLAUDE.md` and everything outside `.claude/` stay as they are.
+- creates the GitHub labels the issue workflow needs, and says which.
+- commits on a new branch, pushes it and opens one pull request. Its description is the security review: every hook, when it fires, what it reads and writes, whether it touches the network, which secrets it needs (none), and how to uninstall (revert the commit).
+
+`--dry-run` prints the changes and stops. `--branch <name>` picks the branch (default `bht/agent-team`). `--yes` confirms without a prompt, for scripts; the changes are still printed. A repo on npm, yarn or bun gets a note on why pnpm, never a stop. Without a GitHub remote or a signed-in `gh`, init commits on the branch and leaves the push and the pull request to you.
+
+Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run to `.claude/bht/logs/hooks.log` (gitignored) and fails closed: a hook that's missing, crashes or can't log blocks the action instead of letting it through.
+
+After the pull request is merged:
+
+```
+npx @behivetech/agent-team verify
+```
+
+It checks the copy: every file there, each hook firing and logging (and a broken one blocking), every agent and skill loading, and the labels a sample issue walks through. `--live` walks a real sample issue in GitHub, then closes it. `.claude/bht/GETTING-STARTED.md` has the first prompts to try.
+
+### The plugin instead
+
+To give every repo on a computer the team at once, add the plugin in Claude Code (with the release you want):
 
 ```
 claude plugin marketplace add behivetech/bht-agent-team#v1.0.0
 claude plugin install bht-team@bht-agent-team
 ```
 
+Use one or the other in a repo: with both, the hooks run twice, so turn the plugin off (`/plugin`) in a repo that carries its own copy.
+
 For local development, add the checkout directory instead: `claude plugin marketplace add /path/to/bht-agent-team`. Plugins from a directory marketplace load in place, so edits apply on `/reload-plugins` without a version bump. A hosted install stays on the release it has until it's updated (Updating, below).
 
 The first Claude Code session after install opens a short welcome: what the team is, the standards behind it, how a feature flows and what you decide at each gate, what this repo has set up and what not yet (with the guide for each), and what to try first. It shows once per computer; `/bht-team:welcome` shows it again.
 
-Then, once per repo: `/bht-team:setup-project owner/repo` creates the labels, the feature issue template and a starter CLAUDE.md, and records the GitHub Projects the repo plans in (planning stops until it lists one), recommends Vercel hosting with no automatic builds or pull request checks (deploys run only when you choose), offers the release train as the branch flow (work into `dev`, `release/<version>` into `staging`, `staging` into `main`, so heavy checks and deploys run once per release) or a simpler main-only flow, asks whether the repo should design in Figma and whether you want the QA agent, explaining each first, offers to install the `@behivetech` base packages in its React apps, and asks whether you want your own component registry (for components no published package covers yet; "no" is fine).
+With the plugin, once per repo: `/bht-team:setup-project owner/repo` creates the labels, the feature issue template and a starter CLAUDE.md, and records the GitHub Projects the repo plans in (planning stops until it lists one), recommends Vercel hosting with no automatic builds or pull request checks (deploys run only when you choose), offers the release train as the branch flow (work into `dev`, `release/<version>` into `staging`, `staging` into `main`, so heavy checks and deploys run once per release) or a simpler main-only flow, asks whether the repo should design in Figma and whether you want the QA agent, explaining each first, offers to install the `@behivetech` base packages in its React apps, and asks whether you want your own component registry (for components no published package covers yet; "no" is fine).
 
 ### The project token (only for cloud sessions)
 
@@ -59,11 +80,11 @@ Each of these is optional. Say no (or "later") and the team works without it:
 ### Your computer or the cloud
 
 - **A local session** (the desktop app, VS Code or the terminal) uses the plugin installed on your computer and your own `gh` sign-in. Setup and planning run best here.
-- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init --vendor`), plus a one-time cloud environment (`skills/setup-guides/guides/cloud-environment.md`).
+- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`), plus a one-time cloud environment (`skills/setup-guides/guides/cloud-environment.md`).
 
 ### Staying up to date
 
-Nothing updates on its own. When a newer release exists, a session tells you once that day. To see what's new and update, run `npx @behivetech/agent-team@latest update` in your project's folder (more under Updating, below).
+Nothing updates on its own. When a newer release exists, a session tells you once that day. To see what's new and update a repo's own copy, run `npx @behivetech/agent-team@latest init --update` in its folder; it opens a pull request like the first install. For the plugin, it's `npx @behivetech/agent-team@latest update` (more under Updating, below).
 
 ### Stuck?
 
@@ -158,6 +179,8 @@ Releases are versioned (`version` in `.claude-plugin/plugin.json`, a `v<version>
 npx @behivetech/agent-team@latest update
 ```
 
+That's for the plugin. A repo with its own copy (from `init`) updates with `npx @behivetech/agent-team@latest init --update` instead: it shows every change, replaces the team's own files with the new release's (files of yours stay as they are), removes the ones the release dropped, and opens a pull request; `update` points such a repo there and changes nothing.
+
 Run it in a repo that uses the team. It shows the changelog entries newer than the release you have, moves the plugin to the new release's tag (Claude Code can't move a pinned marketplace in place, so it removes the `bht-agent-team` marketplace and adds it back at `v<version>`), re-runs the vendor script and stages the result where the repo carries its own copy, and refreshes the repo's setup: labels, templates, workflows, missing profile keys and missing CLAUDE.md sections, never a value you set. The `setup-guides` skill's `updating.md` walks an owner through it.
 
 The plugin is pinned to a release tag on purpose, so Claude Code's marketplace auto-update has nothing to pull and every computer stays on the release you chose. The update command is the one way to move.
@@ -170,7 +193,7 @@ The plugin is pinned to a release tag on purpose, so Claude Code's marketplace a
 
 ## Cloud sessions and routines
 
-Cloud environments do not load plugins from your machine. Each repo that runs in the cloud carries a generated copy of the team instead: `scripts/vendor-into-repo.sh <repo>` writes the agents, skills, hook scripts and hook settings into the repo's `.claude/` and disables the plugin there so nothing loads twice. Commit the result and re-run after every change here. `cloud/README.md` has the environment setup.
+Cloud environments do not load plugins from your machine. Each repo that runs in the cloud carries its own copy of the team instead: `npx @behivetech/agent-team init` (Install, above). The older route, `scripts/vendor-into-repo.sh <repo>`, writes the agents, skills, hook scripts and hook settings into the repo's `.claude/` and disables the plugin there so nothing loads twice. Commit the result and re-run after every change here. `cloud/README.md` has the environment setup.
 
 ## Layout
 

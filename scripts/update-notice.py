@@ -9,6 +9,8 @@ import json, os, pathlib, re, sys, time, urllib.request
 
 TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page=100"
 UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
+# A repo that carries its own copy (`agent-team init`) updates it with init --update, through a pull request.
+REPO_COPY_COMMAND = "npx @behivetech/agent-team@latest init --update"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 OFF = ("", "0", "false", "no")
 
@@ -20,13 +22,17 @@ def parse(text):
 
 
 def installed(root):
-    """The version of this copy of the team: the plugin manifest's, or the one a vendored copy records."""
+    """The version of this copy of the team: the plugin manifest's, the one `agent-team init` records in
+    .claude/bht/manifest.json, or the one a vendored copy records."""
     found = None
     manifest = root / ".claude-plugin" / "plugin.json"
+    repo_copy = root / "manifest.json"
     marker = root / "VENDORED"
     try:
         if manifest.is_file():
             found = parse(json.loads(manifest.read_text()).get("version", ""))
+        elif repo_copy.is_file():
+            found = parse(json.loads(repo_copy.read_text()).get("version", ""))
         elif marker.is_file():
             m = re.search(r"from version (\S+) on ", marker.read_text())
             found = parse(m.group(1)) if m else None
@@ -67,14 +73,16 @@ def main(env=os.environ):
     quiet = (env.get("BHT_TEAM_NO_UPDATE_NOTICE", "").strip().lower() not in OFF
              or env.get("CLAUDE_CODE_REMOTE") == "true"
              or env.get("CI", "").strip().lower() not in OFF)
-    current = None if quiet else installed(pathlib.Path(__file__).resolve().parent.parent)
+    root = pathlib.Path(__file__).resolve().parent.parent
+    current = None if quiet else installed(root)
+    command = REPO_COPY_COMMAND if (root / "manifest.json").is_file() else UPDATE_COMMAND
     config = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or pathlib.Path(env.get("HOME", "~")).expanduser() / ".claude")
     if current and not checked_today(config / "bht-team" / "update-checked", time.strftime("%Y-%m-%d")):
         newest = latest(env.get("BHT_TEAM_TAGS_URL") or TAGS_URL)
         if newest and newest > current:
             have, new = (".".join(str(part) for part in v) for v in (current, newest))
             print(json.dumps({"systemMessage": f"BEhive Tech agent team {new} is available (you have {have}). "
-                                               f"To see what's new and update: {UPDATE_COMMAND}"}))
+                                               f"To see what's new and update: {command}"}))
     return 0
 
 
