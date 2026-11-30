@@ -50,7 +50,7 @@ It checks the copy: every file there, each hook firing and logging (and a broken
 To give every repo on a computer the team at once, add the plugin in Claude Code (with the release you want):
 
 ```
-claude plugin marketplace add behivetech/bht-agent-team#v1.0.0
+claude plugin marketplace add behivetech/bht-agent-team#v2.0.0
 claude plugin install bht-team@bht-agent-team
 ```
 
@@ -80,7 +80,7 @@ Each of these is optional. Say no (or "later") and the team works without it:
 ### Your computer or the cloud
 
 - **A local session** (the desktop app, VS Code or the terminal) uses the plugin installed on your computer and your own `gh` sign-in. Setup and planning run best here.
-- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`), plus a one-time cloud environment (`skills/setup-guides/guides/cloud-environment.md`).
+- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`), plus a one-time cloud environment (`skills/setup-guides/guides/cloud-environment.md`). init's copy doesn't include the bht-cli tool server yet, which planning into a GitHub Project needs in the cloud; until it does, `scripts/vendor-into-repo.sh` (Cloud sessions and routines, below) adds it.
 
 ### Staying up to date
 

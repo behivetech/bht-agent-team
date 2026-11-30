@@ -1169,6 +1169,50 @@ class GoPublic(unittest.TestCase):
             self.assertNotIn(internal, readme, internal)
 
 
+class RunHook(unittest.TestCase):
+    """run-hook.sh, the wrapper an init copy's hooks run through: a hook that can't run blocks (fails closed)."""
+
+    def run_hook(self, script, body=None, path=None):
+        with tempfile.TemporaryDirectory() as d:
+            scripts = pathlib.Path(d, "bht", "scripts")
+            scripts.mkdir(parents=True)
+            shutil.copy(SCRIPTS / "run-hook.sh", scripts / "run-hook.sh")
+            if body is not None:
+                (scripts / script).write_text(body)
+            env = {**os.environ, "PATH": path or os.environ["PATH"]}
+            event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "eslint.config.js"}})
+            r = subprocess.run(["bash", str(scripts / "run-hook.sh"), script], input=event, capture_output=True, text=True, env=env)
+            log = pathlib.Path(d, "bht", "logs", "hooks.log")
+            return r, log.read_text() if log.exists() else ""
+
+    def test_a_passing_and_a_blocking_script_go_through_as_they_are(self):
+        ok, log = self.run_hook("ok.sh", "exit 0\n")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("ok.sh\tPreToolUse\tEdit\teslint.config.js\t0\tok", log)
+        blocked, _ = self.run_hook("no.sh", "echo nope >&2; exit 2\n")
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn("nope", blocked.stderr)
+
+    def test_a_crashing_or_missing_script_blocks(self):
+        crashed, log = self.run_hook("crash.sh", "exit 1\n")
+        self.assertEqual(crashed.returncode, 2)
+        self.assertIn("failed with exit 1", crashed.stderr)
+        self.assertIn("\t1\terror", log)
+        missing, _ = self.run_hook("gone.sh")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("is missing", missing.stderr)
+
+    def test_without_python3_the_hook_blocks_instead_of_passing(self):
+        with tempfile.TemporaryDirectory() as bin_dir:
+            for tool in ("bash", "cat", "dirname", "mkdir", "date", "mktemp", "rm"):
+                found = shutil.which(tool)
+                if found:
+                    os.symlink(found, os.path.join(bin_dir, tool))
+            r, _ = self.run_hook("ok.sh", "exit 0\n", path=bin_dir)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("python3 isn't installed", r.stderr)
+
+
 class Vendor(unittest.TestCase):
     def test_skill_reference_files_are_copied_and_rewritten(self):
         if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():

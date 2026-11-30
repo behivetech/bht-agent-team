@@ -7,9 +7,10 @@
 # - One line per run goes to .claude/bht/logs/hooks.log: time, hook, event, tool, file path (when the
 #   tool has one), exit status and outcome. Never the file's contents, the command or its output.
 # - Exit 0 and exit 2 pass through as the script gave them (2 is the script's own block).
-# - Anything else (the script is missing, crashed or can't run, or the log can't be written) is turned
-#   into exit 2, Claude Code's blocking exit: a hook that can't do its check stops the action instead
-#   of letting it through. stderr says why and where the log is.
+# - Anything else (the script is missing, crashed or can't run, python3 is missing, or the log can't be
+#   written) is turned into exit 2, Claude Code's blocking exit: a PreToolUse check that can't run stops
+#   the action instead of letting it through, and other events hand the error to Claude. stderr says
+#   why and where the log is.
 set -u
 NAME="${1:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -42,6 +43,8 @@ case "$NAME" in
   ""|*/*|.*) log_line - "error: bad hook name" || true; block "no valid hook script was named" ;;
 esac
 [ -f "$HERE/$NAME" ] || { log_line - "error: script missing" || true; block "the script $NAME is missing"; }
+# Every hook reads its input with python3; without it a check would quietly pass.
+command -v python3 >/dev/null 2>&1 || { log_line - "error: python3 missing" || true; block "python3 isn't installed, so the hook can't read its input"; }
 
 ERR="$(mktemp 2>/dev/null)" || block "could not make a temporary file"
 OUT="$(printf '%s' "$INPUT" | bash "$HERE/$NAME" 2>"$ERR")"

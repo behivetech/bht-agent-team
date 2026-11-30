@@ -21,8 +21,14 @@ export const GITIGNORE_LINE = "bht/logs/";
 const LEFT_OUT_SKILLS = new Set(["setup-project"]);
 /** Release and bootstrap tools of this repo, not hooks or agent tools. */
 const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh", "setup-project.sh"]);
-/** Claude Code turns a failing hook into a block itself from this version on (`onFailure`). */
-export const ON_FAILURE_SINCE = [2, 1, 295];
+
+/** A path the team may own: relative, inside one of its own folders, with no way out of them. */
+export const isTeamPath = (path) =>
+  typeof path === "string" &&
+  !path.includes("\\") &&
+  !path.startsWith("/") &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..") &&
+  (path.startsWith(`${AGENTS_DIR}/`) || path.startsWith(`.claude/skills/${SKILL_PREFIX}`) || path.startsWith(`${NS}/`));
 
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -64,23 +70,15 @@ export const skillNames = () =>
     .sort()
     .map((name) => `${SKILL_PREFIX}${name}`);
 
-const atLeast = (version, wanted) => {
-  const have = /(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ""));
-  const parts = have ? have.slice(1).map(Number) : null;
-  const index = parts ? parts.findIndex((part, at) => part !== wanted[at]) : -1;
-  return Boolean(parts) && (index === -1 || parts[index] > wanted[index]);
-};
-
 /** The hook script a plugin hook command runs, e.g. "guard-lint-config.sh". */
 const scriptOf = (command) => (/scripts\/([\w.-]+)"?\s*$/.exec(command) ?? [])[1] ?? null;
 
 /**
  * The hook entries for the repo's .claude/settings.json: the plugin's hooks.json, each command run
- * through run-hook.sh (logging, fail closed). `onFailure: block` is added to PreToolUse hooks where Claude Code supports it.
+ * through run-hook.sh (logging, fail closed).
  */
-export const hookGroups = (claudeVersion = null) => {
+export const hookGroups = () => {
   const { hooks } = JSON.parse(own("hooks/hooks.json"));
-  const onFailure = atLeast(claudeVersion, ON_FAILURE_SINCE);
   return Object.fromEntries(
     Object.entries(hooks).map(([event, groups]) => [
       event,
@@ -89,8 +87,6 @@ export const hookGroups = (claudeVersion = null) => {
         hooks: group.hooks.map((hook) => ({
           ...hook,
           command: `bash "$CLAUDE_PROJECT_DIR/${HOOK_RUNNER}" ${scriptOf(hook.command)}`,
-          // Only a PreToolUse hook can block an action; elsewhere a block would mean nothing or stop the session.
-          ...(onFailure && event === "PreToolUse" ? { onFailure: "block" } : {}),
         })),
       })),
     ]),

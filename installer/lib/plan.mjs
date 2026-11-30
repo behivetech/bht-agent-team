@@ -3,7 +3,7 @@
 // with a diff, even with --update; shared files (.claude/settings.json, .claude/CLAUDE.md, .claude/.gitignore)
 // only get lines added.
 import { join } from "node:path";
-import { GITIGNORE_LINE, IMPORT_LINE, MANIFEST, PACKAGE_NAME, hookGroups, sha256, teamFiles } from "./team.mjs";
+import { GITIGNORE_LINE, HOOK_RUNNER, IMPORT_LINE, MANIFEST, PACKAGE_NAME, hookGroups, isTeamPath, sha256, teamFiles } from "./team.mjs";
 
 const SETTINGS = ".claude/settings.json";
 const CLAUDE_MD = ".claude/CLAUDE.md";
@@ -18,7 +18,12 @@ export const readManifest = (system, root) => {
   } catch {
     parsed = null;
   }
-  return parsed?.package === PACKAGE_NAME && parsed.files && typeof parsed.files === "object" ? parsed : null;
+  if (parsed?.package !== PACKAGE_NAME || !parsed.files || typeof parsed.files !== "object") {
+    return null;
+  }
+  // The record is a file in the repo anyone can edit: only paths inside the team's own folders count,
+  // so an edited record can never make init update or remove anything else.
+  return { ...parsed, files: Object.fromEntries(Object.entries(parsed.files).filter(([path, hash]) => isTeamPath(path) && typeof hash === "string")) };
 };
 
 /** A short line diff (old → new) for a skipped file: enough to see what differs, capped. */
@@ -64,6 +69,20 @@ export const mergeSettings = (existing, groups) => {
   }
   const hooks = settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
   const added = [];
+  const dropped = [];
+  // An entry of the team's own whose script this release no longer ships would block every matching action.
+  const shipped = new Set(Object.values(groups).flat().flatMap((group) => group.hooks.map((hook) => hook.command)));
+  for (const [event, current] of Object.entries(hooks)) {
+    if (Array.isArray(current)) {
+      hooks[event] = current
+        .map((group) => {
+          const keep = (group.hooks ?? []).filter((hook) => !(String(hook.command ?? "").includes(HOOK_RUNNER) && !shipped.has(hook.command)));
+          dropped.push(...(group.hooks ?? []).filter((hook) => !keep.includes(hook)).map((hook) => `${event} ${String(hook.command).split(" ").pop()}`));
+          return { ...group, hooks: keep };
+        })
+        .filter((group) => group.hooks.length > 0);
+    }
+  }
   for (const [event, newGroups] of Object.entries(groups)) {
     const current = Array.isArray(hooks[event]) ? hooks[event] : [];
     const have = new Set(current.flatMap((group) => (group.hooks ?? []).map((hook) => hook.command)));
@@ -78,8 +97,10 @@ export const mergeSettings = (existing, groups) => {
       hooks[event] = current;
     }
   }
-  const text = `${JSON.stringify({ ...settings, hooks }, null, 2)}\n`;
-  return { text: added.length > 0 ? text : existing, added };
+  // Keep the file's own indentation, so only the team's entries show up as changed lines.
+  const indent = (/\n([ \t]+)"/.exec(existing) ?? [])[1] ?? 2;
+  const text = `${JSON.stringify({ ...settings, hooks }, null, indent)}\n`;
+  return { text: added.length > 0 || dropped.length > 0 ? text : existing, added, dropped };
 };
 
 /** A file with one line appended when it isn't there yet. */
@@ -94,7 +115,7 @@ const withLine = (existing, line) => {
  * { path, action, why?, content?, executable?, diff? } and action is one of
  * create | update | merge | remove | same | skip.
  */
-export const buildPlan = (system, root, { update = false, version, claudeVersion = null }) => {
+export const buildPlan = (system, root, { update = false, version }) => {
   const recorded = readManifest(system, root)?.files ?? {};
   const read = (path) => (system.exists(join(root, path)) ? system.read(join(root, path)) : null);
   const entries = [];
@@ -126,11 +147,16 @@ export const buildPlan = (system, root, { update = false, version, claudeVersion
       .forEach((path) => entries.push({ path, action: "remove", why: "no longer in this release" }));
   }
 
-  const settings = mergeSettings(read(SETTINGS) ?? "", hookGroups(claudeVersion));
+  const settings = mergeSettings(read(SETTINGS) ?? "", hookGroups());
   if (settings.error) {
     entries.push({ path: SETTINGS, action: "skip", why: settings.error });
   } else {
-    entries.push({ path: SETTINGS, action: settings.added.length > 0 ? "merge" : "same", content: settings.text, why: settings.added.length > 0 ? `adds ${settings.added.length} hook entries: ${settings.added.join(", ")}` : null, created: read(SETTINGS) === null });
+    const said = [
+      ...(settings.added.length > 0 ? [`adds ${settings.added.length} hook entries: ${settings.added.join(", ")}`] : []),
+      ...(settings.dropped.length > 0 ? [`removes the team's entries for hooks this release dropped: ${settings.dropped.join(", ")}`] : []),
+    ];
+    const changed = said.length > 0;
+    entries.push({ path: SETTINGS, action: changed ? "merge" : "same", content: settings.text, why: changed ? `${said.join("; ")}${read(SETTINGS) ? " (written back as JSON in the file's own indentation; your settings stay as they are)" : ""}` : null, created: read(SETTINGS) === null });
   }
   for (const [path, line] of [
     [CLAUDE_MD, IMPORT_LINE],

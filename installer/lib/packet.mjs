@@ -10,18 +10,18 @@ export const HOOK_FACTS = {
   "welcome-once.sh": {
     does: "Asks Claude to show the welcome walkthrough once per computer",
     reads: "The `CI`, `CLAUDE_CODE_REMOTE`, `CLAUDE_CONFIG_DIR` and `HOME` environment variables",
-    writes: `\`~/.claude/bht-team/welcome-shown\` (a timestamp, outside the repo); ${LOG}`,
+    writes: `\`bht-team/welcome-shown\` (a timestamp) in \`$CLAUDE_CONFIG_DIR\`, else \`~/.claude\`, outside the repo; ${LOG}`,
     network: "None",
   },
   "update-notice.sh": {
     does: "Once a day, one line when a newer release exists; never updates anything",
-    reads: `\`${NS}/manifest.json\` (the copied version) and the same environment variables`,
-    writes: `\`~/.claude/bht-team/update-checked\` (today's date, outside the repo); ${LOG}`,
-    network: "One unauthenticated GET to `api.github.com/repos/behivetech/bht-agent-team/tags` a day; skipped offline, in CI and cloud sessions, and with `BHT_TEAM_NO_UPDATE_NOTICE=1`",
+    reads: `\`${NS}/manifest.json\` (the copied version), the same environment variables, \`BHT_TEAM_NO_UPDATE_NOTICE\` (turns it off) and \`BHT_TEAM_TAGS_URL\` (replaces the address it checks; for tests)`,
+    writes: `\`bht-team/update-checked\` (today's date) in \`$CLAUDE_CONFIG_DIR\`, else \`~/.claude\`, outside the repo; ${LOG}`,
+    network: "One unauthenticated GET to `api.github.com/repos/behivetech/bht-agent-team/tags` a day (or to `BHT_TEAM_TAGS_URL` when set); skipped offline, in CI and cloud sessions, and with `BHT_TEAM_NO_UPDATE_NOTICE=1`",
   },
   "guard-lint-config.sh": {
     does: "Blocks edits to lint and formatter config, so an agent can't loosen a rule to get green",
-    reads: "The path of the file about to be edited (from the hook input)",
+    reads: "The path of the file about to be edited (from the hook input), and `BHT_ALLOW_LINT_CONFIG` (set to 1, it lifts the guard on purpose)",
     writes: LOG,
     network: "None",
   },
@@ -53,7 +53,7 @@ export const hookTable = () => [
 const list = (items) => (items.length > 0 ? items.map((item) => `\`${item}\``).join(", ") : "none");
 
 /** The PR body, from the plan that was written and the labels that were created. */
-export const prBody = ({ plan, labelsCreated = [], labelsReused = [], claudeVersion = null }) => {
+export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
   const merged = plan.entries.filter((entry) => entry.action === "merge");
   const skipped = plan.entries.filter((entry) => entry.action === "skip");
   const removed = plan.entries.filter((entry) => entry.action === "remove");
@@ -69,8 +69,7 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [], claudeVers
     `- Coding standards load from \`${NS}/STANDARDS.md\` through \`.claude/CLAUDE.md\`. The root \`CLAUDE.md\` is not changed.`,
     "",
     "### Hooks",
-    "Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run and fails closed: if a hook script is missing, crashes or can't write its log, the action is blocked instead of let through." +
-      (plan.entries.some((entry) => entry.path === ".claude/settings.json" && entry.content?.includes('"onFailure"')) ? " The PreToolUse entry also sets `onFailure: block`, so a guard that times out blocks too." : ` On Claude Code ${claudeVersion ? `${claudeVersion} ` : ""}a guard hook that times out still lets the edit through; Claude Code 2.1.295 and newer can block that too (run \`init --update\` after upgrading).`),
+    "Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run and fails closed: when a hook script is missing, crashes, can't write its log, or python3 isn't installed, the lint-config guard (PreToolUse) blocks the edit instead of letting it through, and the other hooks, which run after the fact, hand the error to Claude. A hook that times out is cut off by Claude Code, which lets the action through. Every hook needs python3 to read its input.",
     "",
     ...hookTable(),
     "",

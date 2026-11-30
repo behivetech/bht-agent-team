@@ -133,25 +133,55 @@ test("--update replaces the team's own files, keeps yours, and removes what the 
 
 test("shared files only get lines added: settings.json keeps every key and hook of yours, and isn't touched when it isn't valid JSON", () => {
   const yours = { permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }] } };
-  const merged = mergeSettings(JSON.stringify(yours), hookGroups("2.1.300"));
+  const merged = mergeSettings(JSON.stringify(yours, null, 4), hookGroups());
   const settings = JSON.parse(merged.text);
   assert.deepEqual(settings.permissions, yours.permissions);
   assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "my-hook");
   assert.equal(merged.added.length, hookList().length);
-  assert.deepEqual(mergeSettings(merged.text, hookGroups("2.1.300")), { text: merged.text, added: [] });
+  assert.match(merged.text, /^\{\n {4}"permissions"/);
+  assert.deepEqual(mergeSettings(merged.text, hookGroups()), { text: merged.text, added: [], dropped: [] });
+  const stale = JSON.parse(merged.text);
+  stale.hooks.Stop = [{ hooks: [{ type: "command", command: `bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh` }] }];
+  const cleaned = mergeSettings(JSON.stringify(stale), hookGroups());
+  assert.deepEqual(cleaned.dropped, ["Stop gone.sh"]);
+  assert.equal(cleaned.text.includes("gone.sh"), false);
   assert.match(mergeSettings("{ not json", hookGroups()).error, /isn't valid JSON/);
   const plan = buildPlan(fakeSystem({ files: { "/repo/.claude/CLAUDE.md": "# Mine\n", "/repo/.claude/settings.json": "{ not json" } }), "/repo", { version: "1.0.0" });
   assert.equal(plan.entries.find((each) => each.path === ".claude/settings.json").action, "skip");
   assert.equal(plan.entries.find((each) => each.path === ".claude/CLAUDE.md").content, "# Mine\n@bht/STANDARDS.md\n");
 });
 
-test("hooks run through run-hook.sh, and onFailure: block is set only on PreToolUse, only where Claude Code supports it", () => {
-  const commands = Object.values(hookGroups("2.1.300")).flat().flatMap((group) => group.hooks);
+test("every hook runs through run-hook.sh", () => {
+  const commands = Object.values(hookGroups()).flat().flatMap((group) => group.hooks);
   assert.ok(commands.every((hook) => hook.command.startsWith(`bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" `)));
-  const blocking = Object.entries(hookGroups("2.1.300")).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.filter((hook) => hook.onFailure).map(() => event)));
-  assert.deepEqual([...new Set(blocking)], ["PreToolUse"]);
-  assert.equal(JSON.stringify(hookGroups("2.1.294")).includes("onFailure"), false);
-  assert.equal(JSON.stringify(hookGroups(null)).includes("onFailure"), false);
+  assert.equal(JSON.stringify(hookGroups()).includes("onFailure"), false);
+});
+
+test("a manifest can only name the team's own files: anything else in it is never updated or removed", () => {
+  const manifest = { package: "@behivetech/agent-team", version: "0.9.0", files: { "CLAUDE.md": sha256("# App\n"), "../victim.txt": sha256("x"), [`${NS}/../../CLAUDE.md`]: sha256("x"), [`${NS}/scripts/gone.sh`]: sha256("x") } };
+  const system = fakeSystem({ files: { "/repo/CLAUDE.md": "# App\n", "/victim.txt": "x", [`/repo/${NS}/scripts/gone.sh`]: "x", [`/repo/${MANIFEST}`]: JSON.stringify(manifest) } });
+  const entries = buildPlan(system, "/repo", { update: true, version: "1.0.0" }).entries;
+  assert.deepEqual(entries.filter((each) => each.action === "remove").map((each) => each.path), [`${NS}/scripts/gone.sh`]);
+  assert.equal(entries.some((each) => each.path === "CLAUDE.md" || each.path.includes("..")), false);
+});
+
+test("a .claude folder that links outside the repo stops init before anything is written", async () => {
+  const { code, system, errors } = await run(["--yes"], { links: { "/repo/.claude": "/elsewhere" }, dirs: { "/repo/.claude": [] } });
+  assert.equal(code, 1);
+  assert.match(errors, /would be written outside this repository/);
+  assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
+  assert.deepEqual(wrote(system), []);
+});
+
+test("a repo with an older copy of the team is pointed at --update, and an unknown option changes nothing", async () => {
+  const older = await run(["--yes"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "0.9.0", files: {} }) } });
+  assert.equal(older.code, 1);
+  assert.match(older.errors, /has the team at 0\.9\.0.*run this again with --update/s);
+  assert.deepEqual(wrote(older.system), [`/repo/${MANIFEST}`]);
+  const typo = await run(["--dry-rnu", "--yes"]);
+  assert.equal(typo.code, 1);
+  assert.match(typo.errors, /unknown option --dry-rnu\. Nothing was changed/);
+  assert.deepEqual(typo.system.calls, []);
 });
 
 test("the copied team is renamed into its own namespace, and nothing plugin-only is left in it", () => {
@@ -166,7 +196,7 @@ test("the copied team is renamed into its own namespace, and nothing plugin-only
 test("the security packet describes every hook, and says how to uninstall", () => {
   assert.deepEqual(Object.keys(HOOK_FACTS).sort(), [...new Set(hookList().map((hook) => hook.script))].sort());
   assert.equal(hookTable().length, hookList().length + 2);
-  const plan = buildPlan(fakeSystem(), "/repo", { version: "1.0.0", claudeVersion: "2.1.300" });
+  const plan = buildPlan(fakeSystem(), "/repo", { version: "1.0.0" });
   const body = prBody({ plan, labelsCreated: ["in-progress"], labelsReused: ["ready"] });
   assert.match(body, /### Uninstall\nRevert this commit/);
   assert.match(body, /reverting it won't remove them\. Created by init: `in-progress`\. Already there and reused: `ready`\./);

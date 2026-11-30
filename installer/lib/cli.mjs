@@ -32,8 +32,11 @@ update    For the bht-team plugin installed in Claude Code: shows what's new, th
 
 ${CONTACT}`;
 
+const KNOWN = new Set(["--dry-run", "--update", "--live", "--branch", "--yes", "-y", "--version", "-v", "--help", "-h"]);
+
 const parse = (argv) => {
   const flags = new Set(argv.filter((arg) => arg.startsWith("-")));
+  const unknown = [...flags].filter((flag) => !KNOWN.has(flag) && !flag.startsWith("--branch="));
   const at = argv.indexOf("--branch");
   const branch = at === -1 ? (argv.find((arg) => arg.startsWith("--branch=")) ?? "").slice("--branch=".length) : (argv[at + 1] ?? "");
   const words = argv.filter((arg, index) => !arg.startsWith("-") && !(at !== -1 && index === at + 1));
@@ -46,6 +49,7 @@ const parse = (argv) => {
     branch: branch || null,
     branchGiven: at !== -1 || argv.some((arg) => arg.startsWith("--branch=")),
     yes: flags.has("--yes") || flags.has("-y"),
+    unknown,
   };
 };
 
@@ -80,5 +84,9 @@ export const main = async (argv, overrides = {}) => {
   const system = { ...realSystem, cwd: process.cwd(), interactive: Boolean(process.stdin.isTTY), ask: terminalAsk, ...overrides };
   const flags = parse(argv);
   const command = COMMANDS[flags.command];
+  if (flags.unknown.length > 0) {
+    // A mistyped --dry-run next to --yes must not turn into a real run.
+    return stop(system, `agent-team stopped: unknown option ${flags.unknown.join(", ")}. Nothing was changed.\n\n${HELP}`);
+  }
   return command ? command(flags, system) : stop(system, `Unknown command "${flags.command}".\n\n${HELP}`);
 };

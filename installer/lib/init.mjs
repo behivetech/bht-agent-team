@@ -1,12 +1,12 @@
 // `npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--yes]`
 // Copies the team into the current repo's .claude/ folder through one branch, one commit and one pull
 // request. It shows the full manifest first and writes nothing without an explicit yes.
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { describeFailure, githubRepo, inspectStack, runChecks, CHECKS } from "./preflight.mjs";
-import { changes, buildPlan } from "./plan.mjs";
+import { changes, buildPlan, readManifest } from "./plan.mjs";
 import { prBody } from "./packet.mjs";
 import { CONTACT } from "./run.mjs";
-import { AGENTS_DIR, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
+import { AGENTS_DIR, MANIFEST, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
 import { packageVersion } from "./update.mjs";
 
 export const DEFAULT_BRANCH = "bht/agent-team";
@@ -75,6 +75,9 @@ export const detect = (system, flags) => {
     notes.push(`This repo uses ${manager}. ${WHY_PNPM}`);
   }
   notes.push(...inspectStack(system, root).warnings);
+  if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
+    notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries.");
+  }
   if (!repo) {
     notes.push("This repo isn't on GitHub (no github.com `origin`), so init commits on a branch here and skips the labels and the pull request. Push it to GitHub and open the PR yourself.");
   } else if (!signedIn) {
@@ -109,6 +112,7 @@ export const describePlan = (found, plan, labelPlan) => {
     ["Agents", (path) => path.startsWith(`${AGENTS_DIR}/`)],
     ["Skills", (path) => path.startsWith(".claude/skills/")],
     [`The team's own folder (${NS}/)`, (path) => path.startsWith(`${NS}/`)],
+    ["Other files", (path) => !path.startsWith(`${AGENTS_DIR}/`) && !path.startsWith(".claude/skills/") && !path.startsWith(`${NS}/`)],
   ];
   for (const [title, test] of sections) {
     const picked = group(files, test);
@@ -145,11 +149,31 @@ const confirmed = async (system, flags, question) => {
   return answer === "yes" || answer === "y";
 };
 
+/** Where a path really lands: its nearest existing folder resolved through symlinks, plus the rest. */
+const landing = (system, path) => {
+  let at = path;
+  while (!system.exists(at) && dirname(at) !== at) {
+    at = dirname(at);
+  }
+  const real = system.real ? system.real(at) : at;
+  return path === at ? real : join(real, path.slice(at.length));
+};
+
+/** The first planned path that would land outside the repo (a symlinked .claude/ folder, say), or null. */
+const escaping = (system, root, entries) => {
+  const top = system.real ? system.real(root) : root;
+  return entries.find((entry) => !landing(system, join(root, entry.path)).startsWith(`${top}${sep}`))?.path ?? null;
+};
+
 /** Write the plan's files on the new branch and commit them. Returns null, or the reason it stopped. */
 const title = (flags, version) => (flags.update ? `chore: update the BEhive Tech agent team to ${PACKAGE_NAME} ${version}` : `chore: add the BEhive Tech agent team (${PACKAGE_NAME} ${version})`);
 
 const writeAndCommit = (system, found, plan, version, flags) => {
   const { root } = found;
+  const outside = escaping(system, root, changes(plan));
+  if (outside) {
+    return `${outside} would be written outside this repository (a symlinked folder?), so nothing was changed.`;
+  }
   if (git(system, root, ["switch", "-c", found.branch]).status !== 0) {
     return `could not create the branch ${found.branch}.`;
   }
@@ -197,12 +221,17 @@ export const init = async (flags, system) => {
     return 1;
   }
   const version = packageVersion(system);
+  const recorded = readManifest(system, found.root);
+  if (recorded && recorded.version !== version && !flags.update) {
+    system.error(`agent-team stopped: this repo has the team at ${recorded.version}, and this is ${version}. To move it to ${version}, run this again with --update (it shows every change first).\n\n${CONTACT}`);
+    return 1;
+  }
   log(`Setting up the BEhive Tech agent team in ${found.root}.`);
   log(`Found: ${[found.repo ? `GitHub repo ${found.repo}` : "no GitHub remote", found.manager ? `package manager ${found.manager}` : "no package.json", found.claudeVersion ? `Claude Code ${found.claudeVersion}` : null, found.existing.length > 0 ? `your ${found.existing.join(", ")}` : null].filter(Boolean).join("; ")}.`);
   found.notes.forEach((note) => log(`Note: ${note}`));
 
-  const plan = buildPlan(system, found.root, { update: flags.update, version, claudeVersion: found.claudeVersion });
-  if (plan.entries.some((entry) => entry.path.endsWith("manifest.json") && entry.action === "skip")) {
+  const plan = buildPlan(system, found.root, { update: flags.update, version });
+  if (plan.entries.some((entry) => entry.path === MANIFEST && entry.action === "skip")) {
     system.error(`agent-team stopped: ${NS}/manifest.json is already there and isn't this team's, so ${NS}/ looks like a folder of your own. Move it, then run this again.\n\n${CONTACT}`);
     return 1;
   }
@@ -244,7 +273,7 @@ export const init = async (flags, system) => {
       log(`Could not create: ${made.failed.join(", ")}. Add them under Issues > Labels, or run init again.`);
     }
   }
-  const body = prBody({ plan, labelsCreated: made.created, labelsReused: labelPlan?.reuse ?? [], claudeVersion: found.claudeVersion });
+  const body = prBody({ plan, labelsCreated: made.created, labelsReused: labelPlan?.reuse ?? [] });
   const bodyPath = join(found.gitDir, "BHT_PR_BODY.md");
   let code = 0;
   if (pending.length === 0) {
@@ -268,6 +297,9 @@ export const init = async (flags, system) => {
   } else {
     system.write(bodyPath, `${body}\n`);
     log(`Committed on ${found.branch}. When the repo is on GitHub, push the branch and open a pull request with the description in ${bodyPath}.`);
+  }
+  if (pending.length > 0) {
+    log(`\nYou're on the branch ${found.branch} now; \`git switch ${found.base}\` takes you back.`);
   }
   log("\nWhat to do next (also in .claude/bht/GETTING-STARTED.md):\n");
   log(gettingStarted().split("\n").slice(4).join("\n").trimEnd());

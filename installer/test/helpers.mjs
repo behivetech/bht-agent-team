@@ -8,7 +8,7 @@ const key = (command, args) => [command, ...args].join(" ");
  * `programs` maps a command prefix ("gh auth status") to { status, stdout, stderr }, or to a function
  * of the args. Anything not listed is a missing program. Files under the package itself read from disk.
  */
-export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo" } = {}) => {
+export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo", links = {} } = {}) => {
   const calls = [];
   const out = [];
   const err = [];
@@ -41,6 +41,11 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
     },
     chmod: (path, mode) => {
       calls.push(`chmod ${mode.toString(8)} ${path}`);
+    },
+    // `links` maps a folder to where it really points, like a symlink.
+    real: (path) => {
+      const from = Object.keys(links).find((link) => path === link || path.startsWith(`${link}/`));
+      return from === undefined ? path : `${links[from]}${path.slice(from.length)}`;
     },
     list: (path) => dirs[path] ?? [],
     env,
