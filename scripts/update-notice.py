@@ -2,7 +2,9 @@
 
 It never updates anything. It prints nothing when the installed version is current or unknown, when the
 check already ran today, when GitHub can't be reached (offline, a proxy, a rate limit), when
-BHT_TEAM_NO_UPDATE_NOTICE is set, and in cloud sessions and CI runs, whose home folder is fresh each time.
+BHT_TEAM_NO_UPDATE_NOTICE is set, in cloud sessions and CI runs, whose home folder is fresh each time, and
+in a copy installed from another marketplace (a plugin directory), which that marketplace keeps up to date:
+the update command would add a second copy beside it, and every hook would then run twice.
 The one line goes to the person as `systemMessage`; nothing is added to Claude's context.
 """
 import json, os, pathlib, re, sys, time, urllib.request
@@ -11,6 +13,7 @@ TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page
 UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 OFF = ("", "0", "false", "no")
+OWN_MARKETPLACE = "bht-agent-team"
 
 
 def parse(text):
@@ -33,6 +36,14 @@ def installed(root):
     except (OSError, ValueError):
         found = None
     return found
+
+
+def from_another_marketplace(root):
+    """True when this copy sits in Claude Code's plugin cache (plugins/cache/<marketplace>/...) under a
+    marketplace other than the team's own. A vendored copy and a checkout are in no cache: False."""
+    parts = root.parts
+    spots = [i for i in range(len(parts) - 2) if parts[i:i + 2] == ("plugins", "cache")]
+    return bool(spots) and parts[spots[-1] + 2] != OWN_MARKETPLACE
 
 
 def latest(url, timeout=3):
@@ -67,7 +78,8 @@ def main(env=os.environ):
     quiet = (env.get("BHT_TEAM_NO_UPDATE_NOTICE", "").strip().lower() not in OFF
              or env.get("CLAUDE_CODE_REMOTE") == "true"
              or env.get("CI", "").strip().lower() not in OFF)
-    current = None if quiet else installed(pathlib.Path(__file__).resolve().parent.parent)
+    root = pathlib.Path(__file__).resolve().parent.parent
+    current = None if quiet or from_another_marketplace(root) else installed(root)
     config = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or pathlib.Path(env.get("HOME", "~")).expanduser() / ".claude")
     if current and not checked_today(config / "bht-team" / "update-checked", time.strftime("%Y-%m-%d")):
         newest = latest(env.get("BHT_TEAM_TAGS_URL") or TAGS_URL)

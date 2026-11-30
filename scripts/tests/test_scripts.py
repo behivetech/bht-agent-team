@@ -1061,6 +1061,30 @@ class Updates(unittest.TestCase):
             r = self.hook(home, [self.newer()])
             self.assertEqual((r.returncode, r.stdout), (0, ""))
 
+    def test_a_copy_from_another_marketplace_is_silent_and_does_not_check(self):
+        cache = pathlib.Path("/home/u/.claude/plugins/cache")
+        self.assertFalse(un.from_another_marketplace(cache / "bht-agent-team" / "bht-team" / "1.0.0"))
+        self.assertTrue(un.from_another_marketplace(cache / "some-directory" / "bht-team" / "1.0.0"))
+        self.assertFalse(un.from_another_marketplace(pathlib.Path("/home/u/repo/.claude/bht-team")))
+        self.assertFalse(un.from_another_marketplace(REPO_ROOT))
+        with tempfile.TemporaryDirectory() as home:
+            copy = pathlib.Path(home, ".claude", "plugins", "cache", "some-directory", "bht-team", "1.0.0")
+            (copy / "scripts").mkdir(parents=True)
+            (copy / ".claude-plugin").mkdir()
+            for name in ["update-notice.sh", "update-notice.py"]:
+                shutil.copy(SCRIPTS / name, copy / "scripts" / name)
+            shutil.copy(REPO_ROOT / ".claude-plugin" / "plugin.json", copy / ".claude-plugin" / "plugin.json")
+            tags = pathlib.Path(home, "tags.json")
+            tags.write_text(json.dumps([{"name": self.newer()}]))
+            env = {"PATH": os.environ["PATH"], "HOME": home, "BHT_TEAM_TAGS_URL": tags.as_uri()}
+            r = subprocess.run(["bash", str(copy / "scripts" / "update-notice.sh")], capture_output=True, text=True, env=env)
+            self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+            self.assertFalse(pathlib.Path(home, ".claude", "bht-team").exists())
+            own = copy.parent.parent.parent / "bht-agent-team" / "bht-team" / "1.0.0"
+            shutil.copytree(copy, own)
+            r = subprocess.run(["bash", str(own / "scripts" / "update-notice.sh")], capture_output=True, text=True, env=env)
+            self.assertIn("is available", r.stdout)
+
     def test_a_vendored_copy_reads_its_recorded_version(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
