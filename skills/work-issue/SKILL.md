@@ -2,8 +2,7 @@
 name: work-issue
 description: "Drive a GitHub issue to its next human gate by reading its labels and running the right agents in turn (ux, backend contract, backend build, frontend, review rounds on the pushed branch before the PR is opened, e2e, fixes). Use when the user says \"work issue N\", \"work on #N\", \"what's next on N\", or pastes an issue link. Keeps going until a human gate (design approval, contract approval, or a reviewed PR ready to merge) and stops there."
 argument-hint: <issue number> [--repo owner/name] [--step]
-disable-model-invocation: false
-allowed-tools: Bash(gh *), Bash(git *), Read, Grep, Glob, Write, Agent, Skill, mcp__plugin_bht-team_bht-cli__*
+allowed-tools: Bash(gh *), Bash(git *), Read, Grep, Glob, Skill(code-review *), Skill(bht-team:setup-guides), Skill(bht-team:refine-issue *), Skill(bht-team:issue-spec), mcp__plugin_bht-team_bht-cli__*
 ---
 
 # Work issue $ARGUMENTS

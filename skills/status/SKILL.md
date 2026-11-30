@@ -1,7 +1,7 @@
 ---
 name: status
 description: "Show where the agent team's work stands in this repo: what is waiting on the human, what is ready for an agent, what is blocked or stale, and epic progress. Use when the user asks \"status\", \"what's waiting on me\", \"what can run\", or at the start of a session."
-argument-hint: [--repo owner/name]
+argument-hint: "[--repo owner/name]"
 allowed-tools: Bash(gh *), Read, mcp__plugin_bht-team_bht-cli__*
 ---
 

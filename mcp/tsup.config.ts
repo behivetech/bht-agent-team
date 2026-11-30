@@ -13,7 +13,6 @@ export default defineConfig({
   noExternal: [/.*/],
   banner: {
     js: [
-      "#!/usr/bin/env node",
       // Bundled CommonJS dependencies call require(); give the ESM bundle a real one.
       'import { createRequire as __bhtCreateRequire } from "node:module";',
       "const require = __bhtCreateRequire(import.meta.url);",

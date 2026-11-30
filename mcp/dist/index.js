@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { createRequire as __bhtCreateRequire } from "node:module";
 const require = __bhtCreateRequire(import.meta.url);
 var __create = Object.create;

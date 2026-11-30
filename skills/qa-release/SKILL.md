@@ -2,7 +2,7 @@
 name: qa-release
 description: QA a release. Runs the qa agent on the release pull request (the head and target branches CLAUDE.md `## Release and QA` names), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. When QA is off or not set up, explains how to turn it on and stops.
 argument-hint: <pr number> [--repo owner/name]
-allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read, Grep, Glob, Agent
+allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read, Grep, Glob
 ---
 
 # QA release $ARGUMENTS
