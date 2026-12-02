@@ -23,13 +23,7 @@ The agent team runs inside Claude Code. A local session can do things a cloud se
 
 **Or the CLI**
 
-6. Open a terminal. On a Mac or Linux run the first line below; on Windows (PowerShell) run the second:
-   ```
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-   ```
-   irm https://claude.ai/install.ps1 | iex
-   ```
+6. Install the Claude Code CLI by following Anthropic's own instructions for your system: <https://code.claude.com/docs/en/setup>.
 7. Go to your project's folder (`cd path/to/your-project`) and run `claude`. Sign in when it asks.
 
 **Then add the agent team (once per computer)**

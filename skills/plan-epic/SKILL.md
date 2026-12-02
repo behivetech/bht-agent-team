@@ -2,7 +2,7 @@
 name: plan-epic
 description: Plan an Epic - or every Epic in a plan document - as a typed GitHub tree of Features, Stories and Tasks linked as sub-issues, placed in the project the repo's CLAUDE.md `## Projects` section assigns (a module's or the shared project), with phases as milestones. Use when the user says "plan an epic", hands over a plan doc ("break this plan into issues", "plan the orders module"), or the work is bigger than one feature. Proposes the whole tree as an outline and creates nothing until the user says yes.
 argument-hint: <plan file, issue, or a sentence describing the work>
-allowed-tools: Bash(gh *), Bash(git *), Read, Grep, Glob, Agent, AskUserQuestion, mcp__plugin_bht-team_bht-cli__*
+allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 ---
 
 # Plan epic: $ARGUMENTS

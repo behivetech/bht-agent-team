@@ -1,7 +1,7 @@
 ---
 name: welcome
 description: A short welcome walkthrough of the BEhive Tech agent team - what it is, where its standards come from, how a feature flows and what the person decides at each gate, what is set up in this repo and what is not yet (with the guide for each), what to try first and how to stay current. Runs once by itself in the first session after install; use it again whenever someone asks what this team is, how it works, or says "welcome" or "tour".
-allowed-tools: Bash(bash *), Read
+allowed-tools: Read
 ---
 
 # Welcome to the agent team

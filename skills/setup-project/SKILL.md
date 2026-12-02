@@ -3,7 +3,6 @@ name: setup-project
 description: "Prepare a repo for the agent team, or refresh it: create the workflow labels on GitHub, add the feature issue template, write the repo profile (.claude/bht-profile.json) with its guide, start the repo's compliance doc (.claude/bht-compliance.md), create CLAUDE.md from the template when none exists, record which GitHub Projects the repo plans in (CLAUDE.md `## Projects`), ask whether the repo should design in Figma (CLAUDE.md `## Design`), offer the `@behivetech` base packages to its React apps, ask whether it wants its own component registry (CLAUDE.md `## Component registry`), and ask whether it wants the QA agent (CLAUDE.md `## Release and QA`). Use once per repo, and with --refresh when the repo's scripts, branches or data change."
 argument-hint: <owner/repo> [<local path>] [--refresh]
 disable-model-invocation: true
-allowed-tools: Bash, Read, Edit, Write
 ---
 
 # Set up $ARGUMENTS for the agent team

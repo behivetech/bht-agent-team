@@ -2,7 +2,7 @@
 name: plan-feature
 description: Turn a feature idea into a Feature and its child issues the agent team can build, typed and linked as sub-issues. Use when the user describes new work ("I want to add...", "let's build...", "plan X"). Interviews the user, explores the repo, proposes the parent and issues with gates and dependencies, and creates them only after the user says yes.
 argument-hint: <idea in a sentence>
-allowed-tools: Bash(gh *), Bash(git *), Read, Grep, Glob, Agent, AskUserQuestion, mcp__plugin_bht-team_bht-cli__*
+allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 ---
 
 # Plan feature: $ARGUMENTS

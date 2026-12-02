@@ -4,9 +4,6 @@
   "private": true,
   "description": "The agent team's MCP server: typed GitHub REST, repo profile and Codex tools that work outside the Bash sandbox and through the cloud proxy.",
   "type": "module",
-  "bin": {
-    "bht-cli-mcp": "./dist/index.js"
-  },
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsup",

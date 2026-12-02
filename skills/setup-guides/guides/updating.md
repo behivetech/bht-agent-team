@@ -34,6 +34,8 @@ Releases fix mistakes the agents were making and add what people asked for. Noth
 
 **Why there's no auto-update:** the plugin is pinned to one release, so every computer and every repo runs the same agents until you choose to move. Turning on auto-update in `/plugin` does nothing for it. The update command is the one way to move.
 
+**If you installed the team from a plugin directory** (not with `npx @behivetech/agent-team init`): don't run the update command. It would add a second copy of the plugin, and every hook would run twice. Update the plugin in `/plugin` like any other; the daily notice stays silent for that copy.
+
 **To stop the daily notice:** set the environment variable `BHT_TEAM_NO_UPDATE_NOTICE=1` where you start Claude Code (the environment variables guide shows where).
 
 ## Check it worked
@@ -53,6 +55,6 @@ Then, in a new session, type `/bht-team:` and pause: the team's commands are lis
 - **`setup-project stopped: gh is not signed in to GitHub`**: the plugin is updated, but the repo's setup wasn't refreshed. Sign in (the GitHub guide, part A) and run the update again.
 - **The session still shows the old behaviour:** Claude Code loads plugins when it starts. Restart it, or run `/reload-plugins`.
 - **A cloud session still runs the old team:** the repo's own copy wasn't committed and pushed (step 6), or the cloud environment hasn't picked up the push yet.
-- **The daily notice never appears:** it's silent when you're offline, in cloud sessions, when the variable above is set, and when it already checked today.
+- **The daily notice never appears:** it's silent when you're offline, in cloud sessions, when the variable above is set, when it already checked today, and when the plugin came from a plugin directory.
 
 *Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

@@ -2,7 +2,7 @@
 name: audit-planning
 description: "Audit planned work against planning-breakdown and say what to fix - wrong types or sizes, orphan issues, phases used as Epics, shared-project work sitting in a module, leaves too big for one PR, first-phase scope creep. Use when the user asks \"audit the planning\", \"is the orders planning in shape\", \"check epic #N\", or before a phase starts. Read-only; proposes changes and makes them only on the user's yes."
 argument-hint: <epic number, milestone name, or project name>
-allowed-tools: Bash(gh *), Read, Grep, Glob, AskUserQuestion, mcp__plugin_bht-team_bht-cli__*
+allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 ---
 
 # Audit planning: $ARGUMENTS
