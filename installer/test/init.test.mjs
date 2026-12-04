@@ -1,179 +1,228 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { main } from "../lib/cli.mjs";
-import { recordAnswers } from "../lib/claude-md.mjs";
-import { QUESTIONS } from "../lib/questions.mjs";
-import { PACKAGE_ROOT } from "../lib/run.mjs";
-import { fakeSystem, READY, TEMPLATE } from "./helpers.mjs";
-import { readFileSync } from "node:fs";
+import { HOOK_FACTS, hookTable, prBody } from "../lib/packet.mjs";
+import { buildPlan, mergeSettings } from "../lib/plan.mjs";
+import { AGENTS_DIR, MANIFEST, NS, agentNames, hookGroups, hookList, labels, sha256, skillNames, teamFiles } from "../lib/team.mjs";
+import { fakeSystem, READY } from "./helpers.mjs";
 
-const VERSION = JSON.parse(readFileSync(`${PACKAGE_ROOT}/package.json`, "utf8")).version;
-const listed = (marketplace) => ({ stdout: JSON.stringify(marketplace ? [marketplace] : []) });
+/** A repo on GitHub, on its default branch, with nothing of the team in it yet. */
+const REPO = {
+  ...READY,
+  "claude --version": { stdout: "2.1.300 (Claude Code)\n" },
+  "git -C /repo rev-parse --verify --quiet HEAD": {},
+  "git -C /repo rev-parse --verify --quiet refs/heads/bht/agent-team": { status: 1 },
+  "git -C /repo check-ref-format": {},
+  "git -C /repo status --porcelain": {},
+  "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "main\n" },
+  "git -C /repo rev-parse --absolute-git-dir": { stdout: "/repo/.git\n" },
+  "gh api repos/acme/app --jq .default_branch": { stdout: "main\n" },
+  "gh api repos/acme/app/labels?per_page=100&page=1": { stdout: "bug\nready\n" },
+  "gh api repos/acme/app/labels -f": {},
+  "git -C /repo switch -c": {},
+  "git -C /repo commit": {},
+  "git -C /repo push": {},
+  "gh pr create": { stdout: "https://github.com/acme/app/pull/7\n" },
+};
+const PKG = { "/repo/package.json": JSON.stringify({ packageManager: "pnpm@11.0.0", dependencies: { next: "16", react: "19" } }) };
 
-const APP = { "/repo/package.json": JSON.stringify({ packageManager: "pnpm@11.0.0", dependencies: { next: "16", react: "19" } }) };
-const run = async (argv, options) => {
-  const system = fakeSystem({ programs: READY, files: APP, ...options });
-  const code = await main(argv, system);
+const run = async (args, options = {}) => {
+  const system = fakeSystem({ programs: REPO, files: PKG, ...options });
+  const code = await main(["init", ...args], system);
   return { code, system, text: system.out.join("\n"), errors: system.err.join("\n") };
 };
+const wrote = (system) => Object.keys(system.store).filter((path) => path.startsWith("/repo/.claude/"));
 
-test("a missing prerequisite stops init before anything is asked, installed or written", async () => {
-  const programs = Object.fromEntries(Object.entries(READY).filter(([key]) => !key.startsWith("claude")));
-  const { code, system, errors } = await run(["init"], { programs });
+test("outside a git repository, init stops and says how to start one", async () => {
+  const { code, errors } = await run(["--yes"], { programs: { ...REPO, "git -C /repo rev-parse --show-toplevel": { status: 128 } } });
   assert.equal(code, 1);
-  assert.match(errors, /Claude Code is not installed/);
-  assert.match(errors, /## Steps/);
-  assert.deepEqual(system.asked, []);
-  assert.equal(system.calls.some((call) => call.startsWith("bash") || call.includes("plugin")), false);
+  assert.match(errors, /isn't a git repository yet/);
+  assert.match(errors, /git init/);
+  assert.match(errors, /gh repo create/);
 });
 
-test("a non-GitHub remote stops init with an explanation", async () => {
-  const { code, system, errors } = await run(["init"], { programs: { ...READY, "git -C /repo remote get-url origin": { stdout: "https://bitbucket.org/acme/app.git\n" } } });
-  assert.equal(code, 1);
-  assert.match(errors, /not on github\.com/);
-  assert.match(errors, /Stuck\? BEhive Tech can help/);
-  assert.equal(system.calls.some((call) => call.includes("plugin")), false);
-});
-
-test("a ready computer: every question is explained before it is asked, then the plugin is installed and the repo set up", async () => {
-  const { code, system, text } = await run(["init"], { replies: ["n", "n", "n", "n"] });
+test("--dry-run prints the whole manifest and changes nothing", async () => {
+  const { code, system, text } = await run(["--dry-run"]);
   assert.equal(code, 0);
-  const existing = QUESTIONS.filter((question) => !question.onlyWhenNew);
-  assert.deepEqual(system.asked, existing.map((question) => question.prompt));
-  for (const question of existing) {
-    assert.ok(text.indexOf(question.explain[0]) !== -1, question.key);
-  }
-  const order = [`claude plugin marketplace add behivetech/bht-agent-team#v${VERSION}`, "claude plugin install bht-team@bht-agent-team", `bash ${PACKAGE_ROOT}/scripts/setup-project.sh acme/app /repo`];
-  const positions = order.map((call) => system.calls.indexOf(call));
-  assert.ok(positions.every((position) => position !== -1), system.calls.join("\n"));
+  assert.match(text, /Here is everything init would change in acme\/app/);
+  assert.match(text, new RegExp(`add  ${AGENTS_DIR}/bht-reviewer\\.md`));
+  assert.match(text, /add  \.claude\/skills\/bht-work-issue\/SKILL\.md/);
+  assert.match(text, /\.claude\/settings\.json: adds 5 hook entries/);
+  assert.match(text, /GitHub labels: creates .*in-progress.*; reuses 1 already there/);
+  assert.match(text, /Dry run: nothing was written/);
+  assert.deepEqual(wrote(system), []);
+  assert.equal(system.calls.some((call) => call.includes("switch -c") || call.includes(" commit") || call.startsWith("gh pr") || call.startsWith("gh api repos/acme/app/labels -f")), false);
+});
+
+test("without a yes nothing is written; a terminal asks, and a script without --yes is told how", async () => {
+  const asked = await run([], { replies: ["no"] });
+  assert.equal(asked.code, 0);
+  assert.match(asked.system.asked[0], /Make these changes\? Type "yes"/);
+  assert.deepEqual(wrote(asked.system), []);
+  const script = await run([], { interactive: false });
+  assert.equal(script.code, 1);
+  assert.match(script.text, /add --yes/);
+  assert.deepEqual(wrote(script.system), []);
+});
+
+test("on a yes, init writes on a new branch, commits, creates the missing labels and opens one pull request", async () => {
+  const { code, system, text } = await run([], { replies: ["yes"] });
+  assert.equal(code, 0, system.err.join("\n"));
+  const order = ["git -C /repo switch -c bht/agent-team", "git -C /repo add -A --", "git -C /repo commit -m chore: add the BEhive Tech agent team", "gh api repos/acme/app/labels -f name=in-progress", "git -C /repo push -u origin bht/agent-team", "gh pr create --repo acme/app --base main --head bht/agent-team"];
+  const positions = order.map((prefix) => system.calls.findIndex((call) => call.startsWith(prefix)));
+  assert.ok(positions.every((at) => at !== -1), system.calls.join("\n"));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
-  const written = system.store["/repo/CLAUDE.md"];
-  for (const line of ["- Figma: off", "- QA agent: off", "- Host: none yet", "- Component registry: off"]) {
-    assert.ok(written.includes(`\n${line}\n`), line);
+  assert.equal(system.calls.some((call) => call.startsWith("gh api repos/acme/app/labels -f name=ready")), false);
+  assert.ok(wrote(system).every((path) => path.startsWith("/repo/.claude/")));
+  assert.ok(system.store[`/repo/${MANIFEST}`]);
+  assert.match(system.store["/repo/.claude/CLAUDE.md"], /^@bht\/STANDARDS\.md\n$/);
+  assert.ok(system.calls.includes(`chmod 755 /repo/${NS}/scripts/run-hook.sh`));
+  assert.match(system.store["/repo/.git/BHT_PR_BODY.md"], /\| `guard-lint-config\.sh` \| PreToolUse/);
+  assert.match(text, /Opened the pull request: https:\/\/github\.com\/acme\/app\/pull\/7/);
+  assert.match(text, /\/bht-work-issue/);
+});
+
+test("a repo that uses npm gets the reason for pnpm as a note, never a stop", async () => {
+  const { code, text } = await run(["--dry-run"], { files: { "/repo/package.json": JSON.stringify({ dependencies: { react: "19" } }), "/repo/package-lock.json": "{}" } });
+  assert.equal(code, 0);
+  assert.match(text, /This repo uses npm\. pnpm is suggested, not required/);
+});
+
+test("init goes on the default branch only, and won't reuse a branch that exists", async () => {
+  const off = await run(["--yes"], { programs: { ...REPO, "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "feature\n" } } });
+  assert.equal(off.code, 1);
+  assert.match(off.errors, /You're on feature, and the team's pull request goes into main/);
+  const taken = await run(["--yes"], { programs: { ...REPO, "git -C /repo rev-parse --verify --quiet refs/heads/bht/agent-team": {} } });
+  assert.equal(taken.code, 1);
+  assert.match(taken.errors, /The branch bht\/agent-team already exists/);
+  assert.deepEqual(wrote(taken.system), []);
+});
+
+test("without GitHub, init commits on a branch and skips labels, push and pull request", async () => {
+  const { code, system, text } = await run(["--yes"], { programs: { ...REPO, "git -C /repo remote get-url origin": { status: 2 } } });
+  assert.equal(code, 0, system.err.join("\n"));
+  assert.ok(system.calls.some((call) => call.startsWith("git -C /repo commit")));
+  assert.equal(system.calls.some((call) => call.startsWith("gh api repos/") || call.startsWith("gh pr") || call.includes(" push")), false);
+  assert.match(text, /Committed on bht\/agent-team/);
+});
+
+test("the user's own files are never overwritten: a clash is skipped with a diff, even with --update", () => {
+  const mine = `/repo/${AGENTS_DIR}/bht-reviewer.md`;
+  const system = fakeSystem({ files: { [mine]: "my own reviewer\n" } });
+  for (const update of [false, true]) {
+    const entry = buildPlan(system, "/repo", { update, version: "1.0.0" }).entries.find((each) => each.path === `${AGENTS_DIR}/bht-reviewer.md`);
+    assert.equal(entry.action, "skip");
+    assert.match(entry.why, /not the team's own; never overwritten/);
+    assert.match(entry.diff, /^--- .*\(yours\)\n\+\+\+ .*\(agent-team\)/);
+    assert.match(entry.diff, /- my own reviewer/);
   }
-  assert.ok(written.includes("- Flow: <release train, or main only>"), "the flow lines above QA agent stay");
-  assert.equal(written.includes("QA account password variable"), false);
-  assert.match(text, /first session opens a short welcome/);
-  assert.match(text, /\/bht-team:setup-project acme\/app there/);
 });
 
-test("yes answers are left for the first session, which has the guides", async () => {
-  const { code, system, text } = await run(["init"], { replies: ["y", "y", "v", "y"] });
-  assert.equal(code, 0);
-  assert.equal(system.store["/repo/CLAUDE.md"], TEMPLATE);
-  assert.match(text, /to finish setup: the design step \(Figma\), the QA agent, hosting, your own component registry, and your GitHub Project/);
-  assert.match(text, /add the Vercel plugin to Claude Code/);
+test("--update replaces the team's own files, keeps yours, and removes what the release dropped", () => {
+  const file = teamFiles().find((each) => each.path === `${NS}/STANDARDS.md`);
+  const manifest = { package: "@behivetech/agent-team", version: "0.9.0", files: { [file.path]: sha256("old\n"), [`${NS}/scripts/gone.sh`]: sha256("x") } };
+  const system = fakeSystem({ files: { [`/repo/${file.path}`]: "old\n", [`/repo/${NS}/scripts/gone.sh`]: "x", [`/repo/${MANIFEST}`]: JSON.stringify(manifest) } });
+  const without = buildPlan(system, "/repo", { update: false, version: "1.0.0" }).entries;
+  assert.equal(without.find((each) => each.path === file.path).action, "skip");
+  assert.match(without.find((each) => each.path === file.path).why, /run with --update/);
+  assert.equal(without.some((each) => each.action === "remove"), false);
+  const withUpdate = buildPlan(system, "/repo", { update: true, version: "1.0.0" }).entries;
+  assert.equal(withUpdate.find((each) => each.path === file.path).action, "update");
+  assert.equal(withUpdate.find((each) => each.path === `${NS}/scripts/gone.sh`).action, "remove");
 });
 
-test("a new repo is asked about the stack first, and offered a starter", async () => {
-  const { code, system, text } = await run(["init"], { files: {}, replies: ["y", "l", "l", "o", "Netlify", "l"] });
-  assert.equal(code, 0);
-  assert.equal(system.asked[0], QUESTIONS[0].prompt);
-  assert.match(text, /We suggest Next\.js for the app and Turborepo/);
-  const written = system.store["/repo/CLAUDE.md"];
-  assert.ok(written.includes("- Next.js, TypeScript, pnpm, Turborepo (chosen at install; not scaffolded yet)"));
-  assert.ok(written.includes("\n- Host: Netlify\n"));
-  assert.equal(written.includes("- Vercel project:"), false);
-  assert.match(text, /pnpm dlx create-turbo@latest/);
-  assert.match(text, /npx create-bht-component-registry <folder>/);
-  const published = await run(["init", "--yes"], { files: {}, programs: { ...READY, "npm view create-bht-app version": { stdout: "1.0.0\n" } } });
-  assert.match(published.text, /npx create-bht-app <folder>/);
+test("shared files only get lines added: settings.json keeps every key and hook of yours, and isn't touched when it isn't valid JSON", () => {
+  const yours = { permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }] } };
+  const merged = mergeSettings(JSON.stringify(yours, null, 4), hookGroups());
+  const settings = JSON.parse(merged.text);
+  assert.deepEqual(settings.permissions, yours.permissions);
+  assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, "my-hook");
+  assert.equal(merged.added.length, hookList().length);
+  assert.match(merged.text, /^\{\n {4}"permissions"/);
+  assert.deepEqual(mergeSettings(merged.text, hookGroups()), { text: merged.text, added: [], dropped: [] });
+  const stale = JSON.parse(merged.text);
+  stale.hooks.Stop = [{ hooks: [{ type: "command", command: `bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh` }] }];
+  const cleaned = mergeSettings(JSON.stringify(stale), hookGroups());
+  assert.deepEqual(cleaned.dropped, ["Stop gone.sh"]);
+  assert.equal("Stop" in JSON.parse(cleaned.text).hooks, false);
+  assert.equal(cleaned.text.includes("gone.sh"), false);
+  assert.match(mergeSettings("{ not json", hookGroups()).error, /isn't valid JSON/);
+  const plan = buildPlan(fakeSystem({ files: { "/repo/.claude/CLAUDE.md": "# Mine\n", "/repo/.claude/settings.json": "{ not json" } }), "/repo", { version: "1.0.0" });
+  assert.equal(plan.entries.find((each) => each.path === ".claude/settings.json").action, "skip");
+  assert.equal(plan.entries.find((each) => each.path === ".claude/CLAUDE.md").content, "# Mine\n@bht/STANDARDS.md\n");
 });
 
-test("--yes and a session with no terminal ask nothing and record nothing", async () => {
-  for (const options of [{ argv: ["init", "--yes"] }, { argv: ["init"], interactive: false }]) {
-    const { code, system } = await run(options.argv, { interactive: options.interactive ?? true });
-    assert.equal(code, 0);
-    assert.deepEqual(system.asked, []);
-    assert.equal(system.store["/repo/CLAUDE.md"], TEMPLATE);
+test("every hook runs through run-hook.sh", () => {
+  const commands = Object.values(hookGroups()).flat().flatMap((group) => group.hooks);
+  assert.ok(commands.every((hook) => hook.command.startsWith(`bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" `)));
+  assert.equal(JSON.stringify(hookGroups()).includes("onFailure"), false);
+});
+
+test("a manifest can only name the team's own files: anything else in it is never updated or removed", () => {
+  const manifest = { package: "@behivetech/agent-team", version: "0.9.0", files: { "CLAUDE.md": sha256("# App\n"), "../victim.txt": sha256("x"), [`${NS}/../../CLAUDE.md`]: sha256("x"), [`${NS}/scripts/gone.sh`]: sha256("x") } };
+  const system = fakeSystem({ files: { "/repo/CLAUDE.md": "# App\n", "/victim.txt": "x", [`/repo/${NS}/scripts/gone.sh`]: "x", [`/repo/${MANIFEST}`]: JSON.stringify(manifest) } });
+  const entries = buildPlan(system, "/repo", { update: true, version: "1.0.0" }).entries;
+  assert.deepEqual(entries.filter((each) => each.action === "remove").map((each) => each.path), [`${NS}/scripts/gone.sh`]);
+  assert.equal(entries.some((each) => each.path === "CLAUDE.md" || each.path.includes("..")), false);
+});
+
+test("a symlink in a team path stops init before anything is written, even one that points nowhere yet", async () => {
+  for (const links of [{ "/repo/.claude": "/elsewhere" }, { [`/repo/${NS}/STANDARDS.md`]: "/home/me/new-file" }]) {
+    const { code, system, errors } = await run(["--yes"], { links });
+    assert.equal(code, 1);
+    assert.match(errors, /is a symlink or sits under one.*Nothing was changed/s);
+    assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
+    assert.deepEqual(wrote(system), []);
   }
 });
 
-test("--vendor copies the team into the repo and stages it", async () => {
-  const { code, system, text } = await run(["init", "--vendor", "--yes"]);
-  assert.equal(code, 0);
-  assert.ok(system.calls.includes(`bash ${PACKAGE_ROOT}/scripts/vendor-into-repo.sh /repo`));
-  assert.ok(system.calls.includes("git -C /repo add -- .claude .mcp.json"));
-  assert.match(text, /The copy is staged/);
-  assert.match(text, /from a session opened in another folder/);
-  const plain = await run(["init", "--yes"]);
-  assert.equal(plain.system.calls.some((call) => call.includes("vendor-into-repo.sh")), false);
-});
-
-test("a plugin that is already installed is not an error; one that can't be installed stops", async () => {
-  const pinnedHere = listed({ name: "bht-agent-team", source: "github", repo: "behivetech/bht-agent-team", ref: `v${VERSION}` });
-  const already = await run(["init", "--yes"], {
-    programs: { ...READY, "claude plugin marketplace list --json": pinnedHere, "claude plugin install": { status: 1 }, "claude plugin list": { stdout: "bht-team@bht-agent-team\n" } },
-  });
-  assert.equal(already.code, 0);
-  assert.equal(already.system.calls.some((call) => call.startsWith("claude plugin marketplace add") || call.startsWith("claude plugin marketplace remove")), false);
-  const broken = await run(["init", "--yes"], { programs: { ...READY, "claude plugin marketplace add": { status: 1 } } });
-  assert.equal(broken.code, 1);
-  assert.match(broken.errors, /could not add the behivetech\/bht-agent-team marketplace/);
-  assert.equal(broken.system.calls.some((call) => call.startsWith("bash")), false);
-});
-
-test("a setup-project failure stops init with its exit code and nothing is recorded", async () => {
-  const { code, system } = await run(["init"], { replies: ["n", "n", "n", "n"], programs: { ...READY, bash: { status: 1 } } });
+test("a failed commit puts every file back and returns to the base branch", async () => {
+  const programs = { ...REPO, "git -C /repo commit": { status: 1, stderr: "pre-commit hook failed" }, "git -C /repo reset": {}, "git -C /repo cat-file": { status: 1 }, "git -C /repo checkout": {}, "git -C /repo switch -q main": {}, "git -C /repo branch -q -D bht/agent-team": {} };
+  const { code, system, errors } = await run(["--yes"], { programs });
   assert.equal(code, 1);
-  assert.equal("/repo/CLAUDE.md" in system.store, false);
+  assert.match(errors, /the commit failed: pre-commit hook failed\nNothing was kept: the files are back as they were, and you're on main again/);
+  assert.deepEqual(wrote(system), []);
+  assert.ok(system.calls.includes("git -C /repo branch -q -D bht/agent-team"));
 });
 
-test("an answer already in CLAUDE.md is never overwritten", () => {
-  const chosen = TEMPLATE.replace("- Figma: <on or off>", "- Figma: on").replace("- Host: <Vercel, another host by name, or none yet>", "- Host: Vercel");
-  const { text, recorded } = recordAnswers(chosen, { figma: "no", hosting: "none", qa: "later", registry: "later" });
-  assert.equal(text, chosen);
-  assert.deepEqual(recorded, []);
+test("a bht-team plugin turned on beside the copy gets a note, so the hooks don't run twice", async () => {
+  const { text } = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true } }) } });
+  assert.match(text, /The bht-team plugin is turned on in this repo's \.claude\/settings\.json/);
+  const off = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": false } }) } });
+  assert.doesNotMatch(off.text, /plugin is turned on/);
 });
 
-test("an unreadable reply is asked once more and then counts as later", async () => {
-  const { system } = await run(["init"], { replies: ["maybe", "what", "n", "n", "n"] });
-  assert.equal(system.asked.length, 5);
-  assert.ok(system.store["/repo/CLAUDE.md"].includes("- Figma: <on or off>"));
-  assert.ok(system.store["/repo/CLAUDE.md"].includes("- QA agent: off"));
+test("a repo with an older copy of the team is pointed at --update, and an unknown option changes nothing", async () => {
+  const older = await run(["--yes"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "0.9.0", files: {} }) } });
+  assert.equal(older.code, 1);
+  assert.match(older.errors, /has the team at 0\.9\.0.*run this again with --update/s);
+  assert.deepEqual(wrote(older.system), [`/repo/${MANIFEST}`]);
+  const newer = await run(["--yes", "--update"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "99.0.0", files: {} }) } });
+  assert.equal(newer.code, 1);
+  assert.match(newer.errors, /newer than this copy of the command.*@latest init/s);
+  const typo = await run(["--dry-rnu", "--yes"]);
+  assert.equal(typo.code, 1);
+  assert.match(typo.errors, /unknown option --dry-rnu\. Nothing was changed/);
+  assert.deepEqual(typo.system.calls, []);
 });
 
-test("help, version and an unknown command", async () => {
-  assert.match((await run(["--help"])).text, /npx @behivetech\/agent-team init \[--vendor\] \[--yes\]/);
-  assert.match((await run(["--version"])).text, /^\d+\.\d+\.\d+$/);
-  const unknown = await run(["frobnicate"]);
-  assert.equal(unknown.code, 1);
-  assert.match(unknown.errors, /Unknown command "frobnicate"/);
+test("the copied team is renamed into its own namespace, and nothing plugin-only is left in it", () => {
+  const files = teamFiles();
+  assert.ok(files.every((file) => file.path.startsWith(`${AGENTS_DIR}/`) || file.path.startsWith(".claude/skills/bht-") || file.path.startsWith(`${NS}/`)));
+  const generated = files.filter((file) => !file.path.includes("/guides/") && !file.path.includes("/templates/"));
+  assert.deepEqual(generated.filter((file) => file.content.includes("${CLAUDE_PLUGIN_ROOT}") || file.content.includes("mcp__plugin_bht-team")).map((file) => file.path), []);
+  assert.ok(agentNames().length > 0 && skillNames().length > 0);
+  assert.equal(skillNames().includes("bht-setup-project"), false);
+  assert.ok(files.some((file) => file.path.startsWith(`${NS}/templates/.github/`)));
 });
 
-test("on Windows outside WSL, init stops before any check and points to WSL", async () => {
-  const system = fakeSystem({ programs: READY, files: APP });
-  system.platform = "win32";
-  const code = await main(["init"], system);
-  assert.equal(code, 1);
-  assert.match(system.err.join("\n"), /inside WSL/);
-  assert.deepEqual(system.calls, []);
-});
-
-test("init pins the plugin to this release, moving a marketplace that follows a branch or an older tag", async () => {
-  const unpinned = listed({ name: "bht-agent-team", source: "github", repo: "behivetech/bht-agent-team" });
-  const { code, system, text } = await run(["init", "--yes"], { programs: { ...READY, "claude plugin marketplace list --json": unpinned, "claude plugin marketplace remove": {} } });
-  assert.equal(code, 0);
-  const order = ["claude plugin marketplace remove bht-agent-team", `claude plugin marketplace add behivetech/bht-agent-team#v${VERSION}`, "claude plugin install bht-team@bht-agent-team"];
-  const positions = order.map((call) => system.calls.indexOf(call));
-  assert.ok(positions.every((position) => position !== -1), system.calls.join("\n"));
-  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
-  assert.match(text, new RegExp(`Moved the plugin from the default branch to release v${VERSION.replaceAll(".", "\\.")}`));
-});
-
-test("a marketplace added from a local checkout is left alone", async () => {
-  const local = listed({ name: "bht-agent-team", source: "directory", path: "/dev/bht-agent-team" });
-  const { code, system, text } = await run(["init", "--yes"], { programs: { ...READY, "claude plugin marketplace list --json": local } });
-  assert.equal(code, 0);
-  assert.equal(system.calls.some((call) => call.startsWith("claude plugin marketplace add") || call.startsWith("claude plugin marketplace remove")), false);
-  assert.match(text, /comes from a local folder, so it was left as it is/);
-});
-
-test("a repo run with npm stops before anything is asked or installed, with the steps to switch", async () => {
-  const { code, system, errors } = await run(["init"], { files: { "/repo/package.json": JSON.stringify({ dependencies: { next: "16", react: "19" } }), "/repo/package-lock.json": "{}" } });
-  assert.equal(code, 1);
-  assert.match(errors, /uses npm \(package-lock\.json\)\. The agent team works only in pnpm repos/);
-  assert.match(errors, /pnpm import/);
-  assert.equal(system.asked.length, 0);
-  assert.equal(system.calls.some((call) => call.startsWith("claude plugin")), false);
+test("the security packet describes every hook, and says how to uninstall", () => {
+  assert.deepEqual(Object.keys(HOOK_FACTS).sort(), [...new Set(hookList().map((hook) => hook.script))].sort());
+  assert.equal(hookTable().length, hookList().length + 2);
+  const plan = buildPlan(fakeSystem(), "/repo", { version: "1.0.0" });
+  const body = prBody({ plan, labelsCreated: ["in-progress"], labelsReused: ["ready"] });
+  assert.match(body, /### Uninstall\nRevert this commit/);
+  assert.match(body, /reverting it won't remove them\. Created by init: `in-progress`\. Already there and reused: `ready`\./);
+  assert.match(body, /No hook needs a secret/);
+  assert.ok(labels().length > 0);
 });
