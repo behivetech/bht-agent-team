@@ -1,6 +1,6 @@
 {
   "name": "@behivetech/agent-team",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Installer for the BEhive Tech agent team, a Claude Code plugin: checks your computer, asks the setup questions in plain words, installs the plugin and sets up the current repo.",
   "license": "MIT",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },

@@ -737,6 +737,56 @@ class ComponentsFirst(unittest.TestCase):
         self.assertIn("base packages", self.text("README.md"))
 
 
+class Leftovers(unittest.TestCase):
+    """A change is done when what it replaced is removed, what describes it is updated and its outside setup is accounted for."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def check(self):
+        lines = self.text("agents/reviewer.md").splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("13. **Leftovers**"))
+        end = next(i for i, l in enumerate(lines) if l.startswith("14. **Tests**"))
+        return "\n".join(lines[start:end])
+
+    def test_the_reviewer_holds_every_leftover_as_a_must_fix(self):
+        check = self.check()
+        self.assertIn("Every leftover below is must-fix", check)
+        self.assertIn('not "ready to merge" while one stands', check)
+        for part in ["**Replaced but not removed.**", "**Still described the old way.**", "**Outside setup.**",
+                     "**Deferrals.**", "**Redundant tests.**", "**The statement.**"]:
+            self.assertIn(part, check, part)
+        self.assertIn("git grep -n -F -e '<old name>' <head>", check)
+        self.assertIn("names the leftover and where it is", check)
+        self.assertNotIn("should-fix", check)
+
+    def test_the_leftovers_check_replaced_the_stale_docs_check(self):
+        reviewer = self.text("agents/reviewer.md")
+        self.assertNotIn("Stale docs", reviewer)
+        self.assertNotIn("stale docs", reviewer)
+        self.assertIn("12. **CI prediction**", reviewer)  # section 1 cites it by number
+        self.assertIn("Ready means 0 must-fix, leftovers (section 5, item 13) included", reviewer)
+
+    def test_the_builders_clear_leftovers_and_state_them_in_the_pr_body(self):
+        for rel in ["agents/frontend.md", "agents/backend.md"]:
+            t = self.text(rel)
+            self.assertIn("**Leave nothing behind.**", t, rel)
+            self.assertIn("`## Removed / Left behind` section", t, rel)
+            self.assertIn("the Removed / Left behind lines", t, rel)
+            self.assertIn("section 5, item 13", t, rel)
+
+    def test_work_issue_checks_the_statement_and_never_defers_a_leftover(self):
+        t = self.text("skills/work-issue/SKILL.md")
+        self.assertIn("`## Removed / Left behind` section", t)
+        self.assertIn("A leftover is a must-fix, never a deferred item", t)
+
+    def test_the_rule_has_one_list_and_the_others_point_at_it(self):
+        self.assertIn("The reviewer's Leftovers check (reviewer, section 5, item 13) is the one list",
+                      self.text("skills/coding-standards/SKILL.md"))
+        self.assertIn("Removed / Left behind", self.text("README.md"))
+        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/coding-standards/SKILL.md"]:
+            self.assertNotIn("**Replaced but not removed.**", self.text(rel), rel)
+
+
 class StackSkills(unittest.TestCase):
     """Issue #42: nextjs and turborepo skills exist, are preloaded, vendored, and setup suggests the stack."""
     def text(self, rel):
