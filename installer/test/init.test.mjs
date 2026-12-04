@@ -144,6 +144,7 @@ test("shared files only get lines added: settings.json keeps every key and hook 
   stale.hooks.Stop = [{ hooks: [{ type: "command", command: `bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh` }] }];
   const cleaned = mergeSettings(JSON.stringify(stale), hookGroups());
   assert.deepEqual(cleaned.dropped, ["Stop gone.sh"]);
+  assert.equal("Stop" in JSON.parse(cleaned.text).hooks, false);
   assert.equal(cleaned.text.includes("gone.sh"), false);
   assert.match(mergeSettings("{ not json", hookGroups()).error, /isn't valid JSON/);
   const plan = buildPlan(fakeSystem({ files: { "/repo/.claude/CLAUDE.md": "# Mine\n", "/repo/.claude/settings.json": "{ not json" } }), "/repo", { version: "1.0.0" });
@@ -165,12 +166,30 @@ test("a manifest can only name the team's own files: anything else in it is neve
   assert.equal(entries.some((each) => each.path === "CLAUDE.md" || each.path.includes("..")), false);
 });
 
-test("a .claude folder that links outside the repo stops init before anything is written", async () => {
-  const { code, system, errors } = await run(["--yes"], { links: { "/repo/.claude": "/elsewhere" }, dirs: { "/repo/.claude": [] } });
+test("a symlink in a team path stops init before anything is written, even one that points nowhere yet", async () => {
+  for (const links of [{ "/repo/.claude": "/elsewhere" }, { [`/repo/${NS}/STANDARDS.md`]: "/home/me/new-file" }]) {
+    const { code, system, errors } = await run(["--yes"], { links });
+    assert.equal(code, 1);
+    assert.match(errors, /is a symlink or sits under one.*Nothing was changed/s);
+    assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
+    assert.deepEqual(wrote(system), []);
+  }
+});
+
+test("a failed commit puts every file back and returns to the base branch", async () => {
+  const programs = { ...REPO, "git -C /repo commit": { status: 1, stderr: "pre-commit hook failed" }, "git -C /repo reset": {}, "git -C /repo cat-file": { status: 1 }, "git -C /repo checkout": {}, "git -C /repo switch -q main": {}, "git -C /repo branch -q -D bht/agent-team": {} };
+  const { code, system, errors } = await run(["--yes"], { programs });
   assert.equal(code, 1);
-  assert.match(errors, /would be written outside this repository/);
-  assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
+  assert.match(errors, /the commit failed: pre-commit hook failed\nNothing was kept: the files are back as they were, and you're on main again/);
   assert.deepEqual(wrote(system), []);
+  assert.ok(system.calls.includes("git -C /repo branch -q -D bht/agent-team"));
+});
+
+test("a bht-team plugin turned on beside the copy gets a note, so the hooks don't run twice", async () => {
+  const { text } = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true } }) } });
+  assert.match(text, /The bht-team plugin is turned on in this repo's \.claude\/settings\.json/);
+  const off = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": false } }) } });
+  assert.doesNotMatch(off.text, /plugin is turned on/);
 });
 
 test("a repo with an older copy of the team is pointed at --update, and an unknown option changes nothing", async () => {
@@ -178,6 +197,9 @@ test("a repo with an older copy of the team is pointed at --update, and an unkno
   assert.equal(older.code, 1);
   assert.match(older.errors, /has the team at 0\.9\.0.*run this again with --update/s);
   assert.deepEqual(wrote(older.system), [`/repo/${MANIFEST}`]);
+  const newer = await run(["--yes", "--update"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "99.0.0", files: {} }) } });
+  assert.equal(newer.code, 1);
+  assert.match(newer.errors, /newer than this copy of the command.*@latest init/s);
   const typo = await run(["--dry-rnu", "--yes"]);
   assert.equal(typo.code, 1);
   assert.match(typo.errors, /unknown option --dry-rnu\. Nothing was changed/);
@@ -191,6 +213,7 @@ test("the copied team is renamed into its own namespace, and nothing plugin-only
   assert.deepEqual(generated.filter((file) => file.content.includes("${CLAUDE_PLUGIN_ROOT}") || file.content.includes("mcp__plugin_bht-team")).map((file) => file.path), []);
   assert.ok(agentNames().length > 0 && skillNames().length > 0);
   assert.equal(skillNames().includes("bht-setup-project"), false);
+  assert.ok(files.some((file) => file.path.startsWith(`${NS}/templates/.github/`)));
 });
 
 test("the security packet describes every hook, and says how to uninstall", () => {

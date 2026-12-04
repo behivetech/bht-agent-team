@@ -81,6 +81,9 @@ export const mergeSettings = (existing, groups) => {
           return { ...group, hooks: keep };
         })
         .filter((group) => group.hooks.length > 0);
+      if (hooks[event].length === 0 && current.length > 0) {
+        delete hooks[event];
+      }
     }
   }
   for (const [event, newGroups] of Object.entries(groups)) {

@@ -1,6 +1,6 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +36,14 @@ export const system = {
   makeDir: (path) => mkdirSync(path, { recursive: true }),
   remove: (path) => rmSync(path, { force: true }),
   chmod: (path, mode) => chmodSync(path, mode),
-  real: (path) => realpathSync(path),
+  // A symlink, dangling or not (existsSync follows links, so it can't tell).
+  isLink: (path) => {
+    try {
+      return lstatSync(path).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  },
   list: (path) => (existsSync(path) ? readdirSync(path) : []),
   env: process.env,
   nodeVersion: process.versions.node,

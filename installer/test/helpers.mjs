@@ -42,11 +42,8 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
     chmod: (path, mode) => {
       calls.push(`chmod ${mode.toString(8)} ${path}`);
     },
-    // `links` maps a folder to where it really points, like a symlink.
-    real: (path) => {
-      const from = Object.keys(links).find((link) => path === link || path.startsWith(`${link}/`));
-      return from === undefined ? path : `${links[from]}${path.slice(from.length)}`;
-    },
+    // `links` maps a path to where it points, like a symlink (the target need not exist).
+    isLink: (path) => path in links,
     list: (path) => dirs[path] ?? [],
     env,
     nodeVersion,

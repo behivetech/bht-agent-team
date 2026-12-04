@@ -1,7 +1,7 @@
 // `npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--yes]`
 // Copies the team into the current repo's .claude/ folder through one branch, one commit and one pull
 // request. It shows the full manifest first and writes nothing without an explicit yes.
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { describeFailure, githubRepo, inspectStack, runChecks, CHECKS } from "./preflight.mjs";
 import { changes, buildPlan, readManifest } from "./plan.mjs";
 import { prBody } from "./packet.mjs";
@@ -75,6 +75,15 @@ export const detect = (system, flags) => {
     notes.push(`This repo uses ${manager}. ${WHY_PNPM}`);
   }
   notes.push(...inspectStack(system, root).warnings);
+  const config = system.env.CLAUDE_CONFIG_DIR || join(system.env.HOME ?? "~", ".claude");
+  const enabledIn = [
+    [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
+    [join(root, ".claude", "settings.local.json"), "this repo's .claude/settings.local.json"],
+    [join(config, "settings.json"), "this computer's Claude Code settings"],
+  ].filter(([path]) => pluginEnabled(system, path)).map(([, where]) => where);
+  if (enabledIn.length > 0) {
+    notes.push(`The bht-team plugin is turned on in ${enabledIn.join(" and ")}. With this copy too, the agents and hooks load twice: once init's pull request is merged, turn the plugin off for this repo (\`/plugin\`, or set its enabledPlugins entry to false).`);
+  }
   if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
     notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries.");
   }
@@ -101,6 +110,23 @@ const existingLabels = (system, repo) => {
   return names;
 };
 
+/** True when version a is newer than version b ("2.1.0" vs "2.0.3"). */
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => String(v).split(".").map((part) => Number.parseInt(part, 10) || 0));
+  const at = x.findIndex((part, i) => part !== (y[i] ?? 0));
+  return at !== -1 && x[at] > (y[at] ?? 0);
+};
+
+/** True when a Claude Code settings file turns the bht-team plugin on (enabledPlugins "bht-team@..."). */
+const pluginEnabled = (system, path) => {
+  try {
+    const enabled = system.exists(path) ? JSON.parse(system.read(path)).enabledPlugins : null;
+    return Boolean(enabled) && Object.entries(enabled).some(([name, on]) => name.split("@")[0] === "bht-team" && on === true);
+  } catch {
+    return false;
+  }
+};
+
 const group = (entries, test) => entries.filter((entry) => test(entry.path));
 
 /** The manifest, in full: every file and line init would change, what it skips and why, labels and git. */
@@ -122,7 +148,7 @@ export const describePlan = (found, plan, labelPlan) => {
   }
   const merged = pending.filter((entry) => entry.action === "merge");
   if (merged.length > 0) {
-    lines.push("Your files (lines added, nothing else changes):", ...merged.map((entry) => `  ${entry.path}: ${entry.why}`), "");
+    lines.push("Your files (only the team's own lines are added or removed; yours stay as they are):", ...merged.map((entry) => `  ${entry.path}: ${entry.why}`), "");
   }
   const skipped = plan.entries.filter((entry) => entry.action === "skip");
   if (skipped.length > 0) {
@@ -149,21 +175,16 @@ const confirmed = async (system, flags, question) => {
   return answer === "yes" || answer === "y";
 };
 
-/** Where a path really lands: its nearest existing folder resolved through symlinks, plus the rest. */
-const landing = (system, path) => {
-  let at = path;
-  while (!system.exists(at) && dirname(at) !== at) {
-    at = dirname(at);
-  }
-  const real = system.real ? system.real(at) : at;
-  return path === at ? real : join(real, path.slice(at.length));
-};
-
-/** The first planned path that would land outside the repo (a symlinked .claude/ folder, say), or null. */
-const escaping = (system, root, entries) => {
-  const top = system.real ? system.real(root) : root;
-  return entries.find((entry) => !landing(system, join(root, entry.path)).startsWith(`${top}${sep}`))?.path ?? null;
-};
+/**
+ * The first planned path that is a symlink or sits under one (a linked .claude/ folder, or a link left
+ * where a team file goes, even one pointing nowhere yet), or null. Writing through a link could create
+ * or change a file outside the repo, so init refuses every one below the repo's root.
+ */
+const escaping = (system, root, entries) =>
+  entries.find((entry) => {
+    const parts = entry.path.split("/");
+    return parts.some((_part, at) => system.isLink?.(join(root, ...parts.slice(0, at + 1))));
+  })?.path ?? null;
 
 /** Write the plan's files on the new branch and commit them. Returns null, or the reason it stopped. */
 const title = (flags, version) => (flags.update ? `chore: update the BEhive Tech agent team to ${PACKAGE_NAME} ${version}` : `chore: add the BEhive Tech agent team (${PACKAGE_NAME} ${version})`);
@@ -172,7 +193,7 @@ const writeAndCommit = (system, found, plan, version, flags) => {
   const { root } = found;
   const outside = escaping(system, root, changes(plan));
   if (outside) {
-    return `${outside} would be written outside this repository (a symlinked folder?), so nothing was changed.`;
+    return `${outside} is a symlink or sits under one, so writing it could change a file outside this repository. Nothing was changed. Replace the link with a real folder or file, then run this again.`;
   }
   if (git(system, root, ["switch", "-c", found.branch]).status !== 0) {
     return `could not create the branch ${found.branch}.`;
@@ -193,7 +214,20 @@ const writeAndCommit = (system, found, plan, version, flags) => {
   const paths = [...new Set(pending.map((entry) => entry.path))];
   const added = git(system, root, ["add", "-A", "--", ...paths]);
   const commit = added.status === 0 ? git(system, root, ["commit", "-m", title(flags, version), "--", ...paths]) : added;
-  return commit.status === 0 ? null : `the files are written on ${found.branch}, but the commit failed: ${(commit.stderr || commit.stdout).trim()}`;
+  if (commit.status === 0) {
+    return null;
+  }
+  // Put every file back as it was and return to the base branch, so a failed run leaves nothing behind.
+  git(system, root, ["reset", "-q", "--", ...paths]);
+  for (const path of paths) {
+    if (git(system, root, ["cat-file", "-e", `HEAD:${path}`]).status === 0) {
+      git(system, root, ["checkout", "-q", "HEAD", "--", path]);
+    } else {
+      system.remove(join(root, path));
+    }
+  }
+  const back = git(system, root, ["switch", "-q", found.base]).status === 0 && git(system, root, ["branch", "-q", "-D", found.branch]).status === 0;
+  return `the commit failed: ${(commit.stderr || commit.stdout).trim()}\n${back ? `Nothing was kept: the files are back as they were, and you're on ${found.base} again.` : `The files are back as they were, but switching back failed: run \`git switch ${found.base} && git branch -D ${found.branch}\`.`}`;
 };
 
 const createLabels = (system, repo, names) => {
@@ -222,6 +256,10 @@ export const init = async (flags, system) => {
   }
   const version = packageVersion(system);
   const recorded = readManifest(system, found.root);
+  if (recorded && recorded.version !== version && newer(recorded.version, version)) {
+    system.error(`agent-team stopped: this repo has the team at ${recorded.version}, newer than this copy of the command (${version}). Run \`npx ${PACKAGE_NAME}@latest init\` instead, so the repo isn't moved back.\n\n${CONTACT}`);
+    return 1;
+  }
   if (recorded && recorded.version !== version && !flags.update) {
     system.error(`agent-team stopped: this repo has the team at ${recorded.version}, and this is ${version}. To move it to ${version}, run this again with --update (it shows every change first).\n\n${CONTACT}`);
     return 1;

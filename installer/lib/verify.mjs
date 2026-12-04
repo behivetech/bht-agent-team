@@ -104,7 +104,7 @@ const checkLoads = (system, root) => {
 const walkOffline = (names) =>
   WALKS.map((walk) => {
     const unknown = [...new Set(walk.steps.flatMap((step) => step.labels))].filter((name) => !names.includes(name));
-    return { ok: unknown.length === 0, text: unknown.length === 0 ? `Sample issue walks "${walk.name}": ${walk.steps.map((step) => (step.closed ? "closed" : step.labels.join("+"))).join(" > ")}` : `"${walk.name}" needs labels the repo doesn't have: ${unknown.join(", ")}` };
+    return { ok: unknown.length === 0, text: unknown.length === 0 ? `Every label the "${walk.name}" path uses is defined (checked offline; --live moves a real issue): ${walk.steps.map((step) => (step.closed ? "closed" : step.labels.join("+"))).join(" > ")}` : `"${walk.name}" needs labels the repo doesn't have: ${unknown.join(", ")}` };
   });
 
 const walkLive = (system, repo) => {

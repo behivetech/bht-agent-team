@@ -32,13 +32,13 @@ export const isTeamPath = (path) =>
 
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-const walk = (dir, prefix = "") =>
+const walk = (dir, prefix = "", { hidden = false } = {}) =>
   readdirSync(join(dir, prefix))
-    .filter((name) => !name.startsWith("."))
+    .filter((name) => !name.startsWith(".") || (hidden && name !== ".DS_Store"))
     .sort()
     .flatMap((name) => {
       const rel = prefix ? `${prefix}/${name}` : name;
-      return statSync(join(dir, rel)).isDirectory() ? walk(dir, rel) : [rel];
+      return statSync(join(dir, rel)).isDirectory() ? walk(dir, rel, { hidden }) : [rel];
     });
 
 const own = (path) => readFileSync(join(PACKAGE_ROOT, path), "utf8");
@@ -240,7 +240,8 @@ export const teamFiles = () => {
   const scripts = walk(join(PACKAGE_ROOT, "scripts"))
     .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
     .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(own(`scripts/${file}`)), executable: true }));
-  const templates = walk(join(PACKAGE_ROOT, "templates")).map((rel) => ({ path: `${NS}/templates/${rel}`, content: own(`templates/${rel}`) }));
+  // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
+  const templates = walk(join(PACKAGE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: own(`templates/${rel}`) }));
   const docs = [
     { path: `${NS}/STANDARDS.md`, content: standards() },
     { path: `${NS}/ISSUE-WORKFLOW.md`, content: issueWorkflow() },
