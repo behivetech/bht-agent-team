@@ -199,14 +199,18 @@ const writeAndCommit = (system, found, plan, version, flags) => {
   const paths = [...new Set(pending.map((entry) => entry.path))];
   // git won't commit an ignored path (a .gitignore with .claude/, say); stop before anything is written.
   const ignored = git(system, root, ["check-ignore", "--", ...paths]);
+  if (typeof ignored.status === "number" && ignored.status > 1) {
+    return `could not check your .gitignore: ${(ignored.stderr || ignored.stdout).trim() || "git check-ignore failed"}. Nothing was changed.`;
+  }
   if (ignored.status === 0) {
     return `git ignores ${ignored.stdout.trim().split("\n")[0]}${ignored.stdout.trim().includes("\n") ? " and more" : ""} (see your .gitignore), so the team's files can't be committed. Nothing was changed. Stop ignoring .claude/ (your own entries such as .claude/settings.local.json can stay), then run this again.`;
   }
   if (git(system, root, ["switch", "-c", found.branch]).status !== 0) {
     return `could not create the branch ${found.branch}.`;
   }
-  // What each path held before (null: it wasn't there) and the folders init makes, so a failed commit can undo exactly this.
-  const before = new Map(paths.map((path) => [path, system.exists(join(root, path)) ? system.read(join(root, path)) : null]));
+  // What each path held before, with its mode (null: it wasn't there), and the folders init makes, so a failed commit
+  // can undo exactly this.
+  const before = new Map(paths.map((path) => [path, system.exists(join(root, path)) ? { text: system.read(join(root, path)), mode: system.mode?.(join(root, path)) } : null]));
   const madeDirs = [];
   for (const entry of pending) {
     const path = join(root, entry.path);
@@ -231,11 +235,14 @@ const writeAndCommit = (system, found, plan, version, flags) => {
   // Put every file back exactly as it was before this run (yours too, committed or not), remove only what
   // init created, and return to the base branch, so a failed run leaves nothing behind.
   git(system, root, ["reset", "-q", "--", ...paths]);
-  for (const [path, text] of before) {
-    if (text === null) {
+  for (const [path, was] of before) {
+    if (was === null) {
       system.remove(join(root, path));
     } else {
-      system.write(join(root, path), text);
+      system.write(join(root, path), was.text);
+      if (was.mode !== undefined) {
+        system.chmod(join(root, path), was.mode);
+      }
     }
   }
   [...new Set(madeDirs)].sort((a, b) => b.length - a.length).forEach((dir) => system.removeDir?.(dir));

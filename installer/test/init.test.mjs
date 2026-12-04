@@ -186,6 +186,13 @@ test("a failed commit puts every file back as it was, yours included, and return
   assert.equal(system.store["/repo/.claude/CLAUDE.md"], mine["/repo/.claude/CLAUDE.md"]);
   assert.equal(system.store["/repo/.claude/settings.json"], mine["/repo/.claude/settings.json"]);
   assert.ok(system.calls.includes("git -C /repo branch -q -D bht/agent-team"));
+  // On --update, a hook script the release dropped comes back with its executable bit.
+  const gone = `/repo/${NS}/scripts/gone.sh`;
+  const manifest = { package: "@behivetech/agent-team", version: "0.9.0", files: { [`${NS}/scripts/gone.sh`]: sha256("x") } };
+  const update = await run(["--yes", "--update"], { programs, files: { ...PKG, [gone]: "x", [`/repo/${MANIFEST}`]: JSON.stringify(manifest) }, modes: { [gone]: 0o755 } });
+  assert.equal(update.code, 1);
+  assert.equal(update.system.store[gone], "x");
+  assert.ok(update.system.calls.includes(`chmod 755 ${gone}`));
 });
 
 test("a .gitignore that hides the team's files stops init before anything is written", async () => {
@@ -194,6 +201,10 @@ test("a .gitignore that hides the team's files stops init before anything is wri
   assert.match(errors, /git ignores \.claude\/settings\.json and more.*Nothing was changed/s);
   assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
   assert.deepEqual(wrote(system), []);
+  const broken = await run(["--yes"], { programs: { ...REPO, "git -C /repo check-ignore": { status: 128, stderr: "fatal: bad .gitignore" } } });
+  assert.equal(broken.code, 1);
+  assert.match(broken.errors, /could not check your \.gitignore: fatal: bad \.gitignore\. Nothing was changed/);
+  assert.deepEqual(wrote(broken.system), []);
 });
 
 test("a bht-team plugin turned on beside the copy gets a note, so the hooks don't run twice", async () => {

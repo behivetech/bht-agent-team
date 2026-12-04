@@ -1,6 +1,6 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,6 +44,7 @@ export const system = {
     }
   },
   chmod: (path, mode) => chmodSync(path, mode),
+  mode: (path) => statSync(path).mode & 0o7777,
   // A symlink, dangling or not (existsSync follows links, so it can't tell).
   isLink: (path) => {
     try {
