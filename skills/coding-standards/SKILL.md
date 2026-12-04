@@ -75,3 +75,5 @@ A generator carries the conventions: the skeleton, the package config, the docs 
 ## Existing code
 
 Code written before these rules will not pass. Do not fix unrelated files in a feature PR. Note what you saw under Open questions; the human plans clean-up issues per area.
+
+What your own change replaced is not existing code: remove it, update everything that describes it and finish the outside setup it needs in the same PR. The reviewer's Leftovers check (reviewer, section 5, item 13) is the one list of what counts, and each item on it is a must-fix.

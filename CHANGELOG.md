@@ -4,6 +4,12 @@ What changed in each release of the BEhive Tech agent team, in plain words, and 
 
 To update: `npx @behivetech/agent-team@latest update`. It shows the entries below that are new to you before it changes anything.
 
+## 1.1.0
+
+- **Nothing left behind:** a change now counts as done only when what it replaced is removed, everything that describes it is updated, and the setup it needs outside the repo is accounted for. The reviewer searches for leftovers on every pull request (old code, scripts, workflows, settings and variables still in place; docs and agent instructions that still describe the old way; a "later" with no reason and no tracking issue; tests of what was removed) and none of them can pass review. The builders clear them before review, and each pull request says what was removed and what is left under **Removed / Left behind**.
+
+**After updating:** nothing to do. Expect pull requests to carry a short "Removed / Left behind" section, and reviews to hold a pull request until its leftovers are gone.
+
 ## 1.0.0
 
 The first public release.
