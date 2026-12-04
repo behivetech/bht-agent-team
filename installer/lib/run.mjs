@@ -1,6 +1,6 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,6 +35,14 @@ export const system = {
   write: (path, text) => writeFileSync(path, text),
   makeDir: (path) => mkdirSync(path, { recursive: true }),
   remove: (path) => rmSync(path, { force: true }),
+  // Removes a folder only while it's empty.
+  removeDir: (path) => {
+    try {
+      rmdirSync(path);
+    } catch {
+      // not empty, or already gone
+    }
+  },
   chmod: (path, mode) => chmodSync(path, mode),
   // A symlink, dangling or not (existsSync follows links, so it can't tell).
   isLink: (path) => {

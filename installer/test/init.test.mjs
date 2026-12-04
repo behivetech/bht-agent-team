@@ -176,13 +176,24 @@ test("a symlink in a team path stops init before anything is written, even one t
   }
 });
 
-test("a failed commit puts every file back and returns to the base branch", async () => {
-  const programs = { ...REPO, "git -C /repo commit": { status: 1, stderr: "pre-commit hook failed" }, "git -C /repo reset": {}, "git -C /repo cat-file": { status: 1 }, "git -C /repo checkout": {}, "git -C /repo switch -q main": {}, "git -C /repo branch -q -D bht/agent-team": {} };
-  const { code, system, errors } = await run(["--yes"], { programs });
+test("a failed commit puts every file back as it was, yours included, and returns to the base branch", async () => {
+  const programs = { ...REPO, "git -C /repo commit": { status: 1, stderr: "pre-commit hook failed" }, "git -C /repo reset": {}, "git -C /repo switch -q main": {}, "git -C /repo branch -q -D bht/agent-team": {} };
+  const mine = { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ permissions: { allow: ["Bash(ls)"] } }), "/repo/.claude/CLAUDE.md": "# Mine, never committed\n" };
+  const { code, system, errors } = await run(["--yes"], { programs, files: mine });
   assert.equal(code, 1);
   assert.match(errors, /the commit failed: pre-commit hook failed\nNothing was kept: the files are back as they were, and you're on main again/);
-  assert.deepEqual(wrote(system), []);
+  assert.deepEqual(wrote(system).sort(), ["/repo/.claude/CLAUDE.md", "/repo/.claude/settings.json"]);
+  assert.equal(system.store["/repo/.claude/CLAUDE.md"], mine["/repo/.claude/CLAUDE.md"]);
+  assert.equal(system.store["/repo/.claude/settings.json"], mine["/repo/.claude/settings.json"]);
   assert.ok(system.calls.includes("git -C /repo branch -q -D bht/agent-team"));
+});
+
+test("a .gitignore that hides the team's files stops init before anything is written", async () => {
+  const { code, system, errors } = await run(["--yes"], { programs: { ...REPO, "git -C /repo check-ignore": { stdout: ".claude/settings.json\n.claude/CLAUDE.md\n" } } });
+  assert.equal(code, 1);
+  assert.match(errors, /git ignores \.claude\/settings\.json and more.*Nothing was changed/s);
+  assert.equal(system.calls.some((call) => call.startsWith("git -C /repo switch")), false);
+  assert.deepEqual(wrote(system), []);
 });
 
 test("a bht-team plugin turned on beside the copy gets a note, so the hooks don't run twice", async () => {

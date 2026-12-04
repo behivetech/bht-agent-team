@@ -195,15 +195,27 @@ const writeAndCommit = (system, found, plan, version, flags) => {
   if (outside) {
     return `${outside} is a symlink or sits under one, so writing it could change a file outside this repository. Nothing was changed. Replace the link with a real folder or file, then run this again.`;
   }
+  const pending = changes(plan);
+  const paths = [...new Set(pending.map((entry) => entry.path))];
+  // git won't commit an ignored path (a .gitignore with .claude/, say); stop before anything is written.
+  const ignored = git(system, root, ["check-ignore", "--", ...paths]);
+  if (ignored.status === 0) {
+    return `git ignores ${ignored.stdout.trim().split("\n")[0]}${ignored.stdout.trim().includes("\n") ? " and more" : ""} (see your .gitignore), so the team's files can't be committed. Nothing was changed. Stop ignoring .claude/ (your own entries such as .claude/settings.local.json can stay), then run this again.`;
+  }
   if (git(system, root, ["switch", "-c", found.branch]).status !== 0) {
     return `could not create the branch ${found.branch}.`;
   }
-  const pending = changes(plan);
+  // What each path held before (null: it wasn't there) and the folders init makes, so a failed commit can undo exactly this.
+  const before = new Map(paths.map((path) => [path, system.exists(join(root, path)) ? system.read(join(root, path)) : null]));
+  const madeDirs = [];
   for (const entry of pending) {
     const path = join(root, entry.path);
     if (entry.action === "remove") {
       system.remove(path);
     } else {
+      for (let dir = dirname(path); dir.startsWith(`${root}/`) && !system.exists(dir); dir = dirname(dir)) {
+        madeDirs.push(dir);
+      }
       system.makeDir(dirname(path));
       system.write(path, entry.content);
       if (entry.executable) {
@@ -211,21 +223,22 @@ const writeAndCommit = (system, found, plan, version, flags) => {
       }
     }
   }
-  const paths = [...new Set(pending.map((entry) => entry.path))];
   const added = git(system, root, ["add", "-A", "--", ...paths]);
   const commit = added.status === 0 ? git(system, root, ["commit", "-m", title(flags, version), "--", ...paths]) : added;
   if (commit.status === 0) {
     return null;
   }
-  // Put every file back as it was and return to the base branch, so a failed run leaves nothing behind.
+  // Put every file back exactly as it was before this run (yours too, committed or not), remove only what
+  // init created, and return to the base branch, so a failed run leaves nothing behind.
   git(system, root, ["reset", "-q", "--", ...paths]);
-  for (const path of paths) {
-    if (git(system, root, ["cat-file", "-e", `HEAD:${path}`]).status === 0) {
-      git(system, root, ["checkout", "-q", "HEAD", "--", path]);
-    } else {
+  for (const [path, text] of before) {
+    if (text === null) {
       system.remove(join(root, path));
+    } else {
+      system.write(join(root, path), text);
     }
   }
+  [...new Set(madeDirs)].sort((a, b) => b.length - a.length).forEach((dir) => system.removeDir?.(dir));
   const back = git(system, root, ["switch", "-q", found.base]).status === 0 && git(system, root, ["branch", "-q", "-D", found.branch]).status === 0;
   return `the commit failed: ${(commit.stderr || commit.stdout).trim()}\n${back ? `Nothing was kept: the files are back as they were, and you're on ${found.base} again.` : `The files are back as they were, but switching back failed: run \`git switch ${found.base} && git branch -D ${found.branch}\`.`}`;
 };
