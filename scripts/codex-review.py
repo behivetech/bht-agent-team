@@ -20,8 +20,10 @@ NOISE = re.compile(
 SENSITIVE = re.compile(
     r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate)$|(^|/)id_(rsa|ed25519)"
     r"|(^|/)credentials\.json$"
-    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$")
-LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?:{SENSITIVE.pattern})")
+    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$",
+    # In any case: the export lands on a file system that may not tell .ENV from .env.
+    re.I)
+LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?i:{SENSITIVE.pattern})")
 # Files Codex loads as its own instructions when they are in its working directory. They stay in the
 # diff, as data to review, and never reach the exported tree, where they would be obeyed.
 # The same holds for a .codex/ or .agents/ directory at any depth: Codex loads the skills in it.
@@ -35,11 +37,12 @@ SECRET = re.compile(
     # AWS key ids: long-lived (AKIA) and temporary (ASIA).
     r"|A[KS]IA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
     # npm tokens, Neon passwords and API keys, Vercel's prefixed tokens (personal, integration, app,
-    # refresh, AI Gateway). A Neon password ends the word and holds a capital or a digit; a Vercel
-    # token holds both (within its first 200 characters). Identifiers such as npg_connectionpool or
-    # vcr_cassette_dir_for_tests hold neither, so they are not taken for one.
+    # refresh, AI Gateway). A Neon password ends the word and holds a capital or a digit. A Vercel
+    # token is 24 or more letters and digits, or, with "-" and "_" in it, holds a capital or a digit
+    # (within its first 200 characters). Identifiers such as npg_connectionpool or
+    # vcr_cassette_dir_for_tests are neither, so they are not taken for one.
     r"|npm_[A-Za-z0-9]{36,}|napi_[A-Za-z0-9]{40,}|npg_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12,}\b"
-    r"|vc[pciark]_(?=[A-Za-z0-9_-]{0,200}[0-9])(?=[A-Za-z0-9_-]{0,200}[A-Z])[A-Za-z0-9_-]{24,})"
+    r"|vc[pciark]_(?:[A-Za-z0-9]{24,}|(?=[a-z_-]{0,200}[A-Z0-9])[A-Za-z0-9_-]{24,}))"
     # A JWT, found from its second part (".eyJ" after ten or more characters of the first).
     r"|(?<=[A-Za-z0-9_-]{10})\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     # A password in a URL, found from the "://" that ends the scheme.
@@ -68,9 +71,12 @@ SECRET = re.compile(
     # (password: string) or an expression (password = os.environ[...]) is not one.
     r"|(?i:password|passwd)[\"']?\s*[:=]\s*(?=[A-Za-z0-9!#%^*_+~@-]{6})[A-Za-z!#%^*_+~@-]*[0-9]"
     r"[A-Za-z0-9!#%^*_+~@-]*(?![^\s,;])")
-# A longer line of the diff is not scanned: it counts as a hit, so the run refuses instead of
-# spending the time a pattern could take on it, and never passes unscanned.
+# A longer line of the diff is not scanned: the run refuses with a reason of its own
+# (unscanned_lines), instead of spending the time a pattern could take on it, and never passes it
+# unscanned.
 SCAN_LINE_MAX = 20000
+# How many locations a refusal lists; the scan stops there, since the first one already refuses.
+HITS_MAX = 10
 FAILURES = [
     ("usage limit", re.compile(r"usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached"
                                r"|spend control|purchase more|upgrade to|credits", re.I)),
@@ -380,9 +386,10 @@ def base_profile(repo, pr):
         return None, None
 
 
-def export_tree(pr, sha, tmp):
-    """The PR head's tracked files, minus LEFT_OUT paths, for Codex to read: never the working
-    tree, so no ignored .env file, key or local data is on its disk. None when it cannot be built."""
+def export_tree(pr, sha, tmp, dropped=()):
+    """The PR head's tracked files, minus LEFT_OUT paths and the `dropped` ones, for Codex to read:
+    never the working tree, so no ignored .env file, key or local data is on its disk. None when it
+    cannot be built."""
     if run(["git", "fetch", "-q", "origin", f"pull/{pr}/head"]).returncode != 0:
         return None
     try:
@@ -393,16 +400,19 @@ def export_tree(pr, sha, tmp):
         return None
     tree = os.path.join(tmp, "tree")
     os.makedirs(tree)
-    unpack_tree(archive.stdout, tree)
+    unpack_tree(archive.stdout, tree, dropped)
     return tree
 
 
-def unpack_tree(archive, tree):
-    """Unpack a tar of the PR head into `tree`: files and directories only, without LEFT_OUT paths and
-    without the instruction files and skill directories Codex would load from there (PROJECT_DOCS)."""
+def unpack_tree(archive, tree, dropped=()):
+    """Unpack a tar of the PR head into `tree`: files and directories only, without LEFT_OUT paths,
+    without the `dropped` paths (in any case) and without the instruction files and skill directories
+    Codex would load from there (PROJECT_DOCS)."""
+    dropped = {path.casefold() for path in dropped}
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         members = [m for m in tar.getmembers() if (m.isfile() or m.isdir())
-                   and not LEFT_OUT.search(m.name) and not PROJECT_DOCS.search(m.name)]
+                   and not LEFT_OUT.search(m.name) and not PROJECT_DOCS.search(m.name)
+                   and m.name.casefold() not in dropped]
         tar.extractall(tree, members=members, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
 
 
@@ -449,27 +459,54 @@ def sendable(chunk):
     return bool(paths) and not any(LEFT_OUT.search(p) for p in paths) and not BINARY.search(chunk)
 
 
-def secret_hits(chunks):
-    """file:line of every secret-looking string anywhere in the kept diff: hunk lines, the file
-    headers and the function context git puts after a hunk header all reach Codex, so all are
-    scanned; only hunk lines count toward the reported line numbers. A line longer than
-    SCAN_LINE_MAX is a hit without being scanned."""
+def dropped_paths(chunks):
+    """The paths of the file chunks that are not sent (binary, noise or sensitive): what the diff
+    leaves out, the exported tree leaves out too."""
+    return {path for chunk in chunks if not sendable(chunk) for path in file_paths(chunk)}
+
+
+def diff_lines(chunk):
+    """(line, where) for every line of a file chunk. `where` is "header" outside a hunk and on a
+    hunk header, else the line number in the new file, or "N (removed line)" for a removed line."""
+    line_no = -1
+    for line in chunk.splitlines():
+        header = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
+        if header:
+            line_no = int(header.group(1)) - 1
+        in_hunk = line_no >= 0 and not header
+        removed = in_hunk and line.startswith("-")
+        if in_hunk and not removed:
+            line_no += 1
+        yield line, "header" if not in_hunk else (f"{line_no + 1} (removed line)" if removed else str(line_no))
+
+
+def locations(chunks, found):
+    """file:where of the first HITS_MAX lines of the chunks for which found(line) holds. The path is
+    worked out once per chunk and printed through printable()."""
     hits = []
     for chunk in chunks:
-        line_no = -1
-        for line in chunk.splitlines():
-            header = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
-            if header:
-                line_no = int(header.group(1)) - 1
-            in_hunk = line_no >= 0 and not header
-            removed = in_hunk and line.startswith("-")
-            if in_hunk and not removed:
-                line_no += 1
-            too_long = len(line) > SCAN_LINE_MAX
-            if too_long or SECRET.search(line):
-                where = "header" if not in_hunk else (f"{line_no + 1} (removed line)" if removed else str(line_no))
-                hits.append(f"{file_path(chunk)}:{where}" + (" (line too long to scan)" if too_long else ""))
+        path = None
+        for line, where in diff_lines(chunk):
+            if not found(line):
+                continue
+            path = printable(file_path(chunk)) if path is None else path
+            hits.append(f"{path}:{where}")
+            if len(hits) >= HITS_MAX:
+                return hits
     return hits
+
+
+def secret_hits(chunks):
+    """file:line of the secret-looking strings anywhere in the kept diff, HITS_MAX at most: hunk
+    lines, the file headers and the function context git puts after a hunk header all reach Codex,
+    so all are scanned; only hunk lines count toward the reported line numbers. A line longer than
+    SCAN_LINE_MAX is not scanned here: unscanned_lines lists it."""
+    return locations(chunks, lambda line: len(line) <= SCAN_LINE_MAX and SECRET.search(line))
+
+
+def unscanned_lines(chunks):
+    """file:line of the lines longer than SCAN_LINE_MAX, which secret_hits does not scan, HITS_MAX at most."""
+    return locations(chunks, lambda line: len(line) > SCAN_LINE_MAX)
 
 
 def passes_line(findings):
@@ -487,6 +524,8 @@ def classify(text):
 
 DETAIL_MAX = 200
 DETAIL_SCAN = 1000
+DETAIL_CONTEXT = 4000
+LINE_BREAK = re.compile(r"[ \t]*[\r\n]+[ \t]*")
 ERROR_EVENTS = {"error", "turn.failed"}
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 ZWSP = "\u200b"
@@ -532,6 +571,20 @@ def unformatted(text):
     return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) not in ("Cc", "Cf"))
 
 
+def neutralized(text):
+    """Text in which nothing mentions, links or formats when it is posted in a review: "@", "<", "["
+    and "]" are followed by a zero-width space, a backtick becomes a quote."""
+    for char in "@<[]":
+        text = text.replace(char, char + ZWSP)
+    return text.replace("`", "'")
+
+
+def printable(path):
+    """A path from the diff, safe to print on an output line and to post: one line, no control or
+    format characters (a file name may hold a newline), neutralized()."""
+    return neutralized(unformatted(path))
+
+
 def local_paths():
     """(path, replacement) for the home and temp directories, as given and resolved, longest first."""
     pairs = set()
@@ -547,21 +600,26 @@ def failure_detail(out, err):
     the last error event on stdout, else the last line of stderr that is not noise (stderr_cause). At
     most DETAIL_SCAN characters are looked at, so no pattern runs on a long line. A secret-like string
     anywhere drops the detail whole. What is left has no control or format characters, local path, email address,
-    mention, backtick or opening "<", and is cut to DETAIL_MAX characters."""
+    mention, backtick, bracket or opening "<", and is cut to DETAIL_MAX characters. A secret-like
+    string in the last DETAIL_CONTEXT characters of stderr drops the detail too, also when a line
+    break splits it: the chosen line could be the tail of a wrapped token."""
     text = error_event_message(out)
+    context = None
     if text is None:
-        text = stderr_cause(err)
+        text, context = stderr_cause(err), err[-DETAIL_CONTEXT:]
     if text is None:
         return None
     raw = text[:DETAIL_SCAN]
     text = unformatted(raw)
-    # Both forms are scanned: a control character inside a token would hide it until it is removed.
-    if SECRET.search(raw) or SECRET.search(text):
+    context = raw if context is None else context
+    joined = "".join(c for c in LINE_BREAK.sub("", ANSI.sub("", context)) if unicodedata.category(c) not in ("Cc", "Cf"))
+    # Every form is scanned: a control character or a line break inside a token would hide it until it is removed.
+    if any(SECRET.search(form) for form in (raw, text, context, joined)):
         return None
     for path, name in local_paths():
         text = text.replace(path, name)
     text = EMAIL.sub("[email]", text)
-    text = text.replace("@", "@" + ZWSP).replace("`", "'").replace("<", "<" + ZWSP)
+    text = neutralized(text)
     if len(text) > DETAIL_MAX:
         text = text[:DETAIL_MAX].rstrip() + "…"
     return text or None
@@ -659,17 +717,23 @@ def main():
     kept = [c for c in chunks if sendable(c)]
     left_out = len(chunks) - len(kept)
     # The App and Copilot read the whole PR, so then every file is scanned and a sensitive path refuses.
-    hits = secret_hits(chunks if strict else kept)
+    scanned = chunks if strict else kept
+    hits, unscanned = secret_hits(scanned), unscanned_lines(scanned)
+    too_long = "LINE TOO LONG AT: " + ", ".join(unscanned)
     if hits:
         say("skipped: secret-like string in the diff, not sent to any reviewer", budget,
-            "SECRET-LIKE AT: " + ", ".join(hits[:10]))
+            "SECRET-LIKE AT: " + ", ".join(hits) + ("\n" + too_long if unscanned else ""))
+    # Not a secret finding: the line was not looked at, so the diff goes to no reviewer.
+    if unscanned:
+        say(f"skipped: a line longer than {SCAN_LINE_MAX} characters was not scanned, so the diff was not sent to any reviewer",
+            budget, too_long)
     if strict:
         if any(not file_paths(c) for c in chunks):
             say("skipped: a diff header could not be parsed, so its path could not be checked", budget)
         touched = sorted({p for c in chunks for p in file_paths(c) if SENSITIVE.search(p)})
         if touched:
             say("skipped: the PR touches a sensitive path a reviewer that reads the whole PR cannot be told to skip", budget,
-                "SENSITIVE PATHS: " + ", ".join(touched[:10]))
+                "SENSITIVE PATHS: " + ", ".join(printable(p) for p in touched[:10]))
     body = "".join(kept)
     if not body.strip():
         say("skipped: nothing reviewable left after leaving out lockfiles, build output, binaries, design files and sensitive paths", budget)
@@ -684,7 +748,7 @@ def main():
         sys.exit(0)
 
     with tempfile.TemporaryDirectory() as tmp:
-        tree = export_tree(a.pr, head, tmp) if tier == "full" else None
+        tree = export_tree(a.pr, head, tmp, dropped_paths(chunks)) if tier == "full" else None
         if tree is None:
             tier, tree = "lean", os.path.join(tmp, "empty")
             os.makedirs(tree)

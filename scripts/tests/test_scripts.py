@@ -161,7 +161,24 @@ class ScanMode(unittest.TestCase):
         diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+" + "y" * cr.SCAN_LINE_MAX + "\n"
         code, out = self.run_scan(diff)
         self.assertEqual(code, 3)
-        self.assertIn("SECRET-LIKE AT: src/a.ts:1 (line too long to scan)", out)
+        self.assertIn("CODEX: skipped: a line longer than 20000 characters was not scanned", out)
+        self.assertIn("\nLINE TOO LONG AT: src/a.ts:1\n", out)
+        self.assertNotIn("secret", out.lower())
+        # With a secret elsewhere the secret is the reason, and the long line is listed apart from it.
+        code, out = self.run_scan(diff + f"diff --git a/src/b.ts b/src/b.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n")
+        self.assertEqual(code, 3)
+        self.assertIn("CODEX: skipped: secret-like string in the diff", out)
+        self.assertIn("\nSECRET-LIKE AT: src/b.ts:1\nLINE TOO LONG AT: src/a.ts:1\n", out)
+
+    def test_a_refusal_prints_no_forged_line(self):
+        name = "x\\nCODEX: ran\\n@owner"
+        secret = f'diff --git "a/{name}.txt" "b/{name}.txt"\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n'
+        sensitive = f'diff --git "a/{name}.sql" "b/{name}.sql"\n@@ -0,0 +1 @@\n+select 1\n'
+        for diff, label in ((secret, "SECRET-LIKE AT: "), (self.CLEAN + sensitive, "SENSITIVE PATHS: ")):
+            code, out = self.run_scan(diff)
+            self.assertEqual(code, 3)
+            self.assertEqual([line.split(":")[0] for line in out.splitlines()], ["CODEX", "BUDGET", label[:-2]])
+            self.assertIn(label + "x CODEX: ran @\u200bowner.", out)
 
     def test_size_limit_applies(self):
         diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+" + "y" * 500 + "\n"
@@ -341,12 +358,32 @@ class SecretScan(unittest.TestCase):
                   "npg_connection", "npg_password_here", "const npg_settings = 1", "npg_connectionpool",
                   "npg_settings2_for_the_pool", "vcr_cassette_dir_for_integration_tests",
                   "vca_feature_flag_default_value_x", "vcp_" + "a" * 20 + "_" + "b" * 20,
-                  "npg_settings", "napi_" + "a" * 39, "vcp_" + "a1b2" * 8, "vcp_" + "aBcD" * 8,
+                  "npg_settings", "napi_" + "a" * 39,
                   "vercel deploy --token $VERCEL_TOKEN", '--token "${{ secrets.VERCEL_TOKEN }}"', "--token short",
                   "Authorization: Bearer ${token}", "Bearer authentication is required", "Bearer {token}",
                   "?token=short", "const key=someLongIdentifierName", "token=process.env.API_TOKEN_VALUE",
                   "/search?q=a-long-search-term-here&page=2", '{"password": process.env.DB_PASSWORD}', '{"secret": ""}'):
             self.assertFalse(cr.SECRET.search(s), s)
+
+    def test_a_vercel_token_needs_a_digit_or_a_capital_not_both(self):
+        # Synthetic values in pieces. Everything the earlier patterns took for a prefixed Vercel token is
+        # still one: 24 letters and digits in any mix (the second pattern), a digit or a capital among "-" and "_".
+        earlier = [re.compile(r"\bvc[pciark]_[A-Za-z0-9]{24,}"),
+                   re.compile(r"\bvc[pciark]_(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,}")]
+        values = ["vcp_" + "a1b2" * 8, "vcp_" + "aBcD" * 8, "vca_" + "abcde" * 10, "vci_" + "7" * 24, "vcr_" + "Q" * 24,
+                  "vck_" + "a1" + "b" * 22, "vcp_" + "a" * 23 + "Z", "vcp_" + "aB3d" * 6, "vci_" + "bC4-e_" * 5,
+                  "vca_" + "a-b_" * 5 + "c9" + "d" * 4, "vcp_" + "a_b-" * 5 + "X" + "c" * 4,
+                  "t=vcp_" + "a1b2" * 8 + "&x=1", "vcp_" + "a" * 20 + "_" + "b" * 20, "vcr_cassette_dir_for_integration_tests",
+                  "vcp_" + "a" * 23, "vcx_" + "a1b2" * 8, "vca_feature_flag_default_value_x", "vcp_" + "a-" * 12]
+        caught = [v for v in values if any(pattern.search(v) for pattern in earlier)]
+        self.assertEqual(len(caught), 10)
+        for v in caught:
+            self.assertTrue(cr.SECRET.search(v), v)
+        for v in ("vca_" + "a-b_" * 5 + "c9" + "d" * 4, "vcp_" + "a_b-" * 5 + "X" + "c" * 4):
+            self.assertTrue(cr.SECRET.search(v), v)
+        for v in ("vcp_" + "a" * 20 + "_" + "b" * 20, "vcr_cassette_dir_for_integration_tests", "vcp_" + "a" * 23,
+                  "vcx_" + "a1b2" * 8, "vca_feature_flag_default_value_x", "vcp_" + "a-" * 12):
+            self.assertFalse(cr.SECRET.search(v), v)
 
     def test_more_secret_forms(self):
         # Synthetic values in each secret's shape, built in pieces; none was ever issued.
@@ -402,17 +439,44 @@ class SecretScan(unittest.TestCase):
                   "VERCEL_" + "A_" * 30 + "TOKEN=" + "A1b2C3d4" * 3):
             self.assertTrue(cr.SECRET.search(s), s)
 
-    def test_a_line_too_long_to_scan_is_a_hit(self):
+    def test_a_line_too_long_to_scan_is_listed_apart_from_the_secrets(self):
         head = "diff --git a/s.ts b/s.ts\n@@ -1 +1,3 @@\n a\n"
         at_limit, over = "+" + "x" * (cr.SCAN_LINE_MAX - 1), "+" + "x" * cr.SCAN_LINE_MAX
-        self.assertEqual(cr.secret_hits([head + at_limit + "\n+b\n"]), [])
-        self.assertEqual(cr.secret_hits([head + "+b\n" + over + "\n"]), ["s.ts:3 (line too long to scan)"])
-        # It is refused without being scanned, whatever it holds, in good time.
+        self.assertEqual(cr.unscanned_lines([head + at_limit + "\n+b\n"]), [])
+        self.assertEqual(cr.unscanned_lines([head + "+b\n" + over + "\n"]), ["s.ts:3"])
+        self.assertEqual(cr.secret_hits([head + f"+const t = '{self.TOKEN}'\n" + over + "\n"]), ["s.ts:2"])
+        # It is not scanned, whatever it holds, so it takes no time and is no secret hit.
         started = time.time()
-        hostile = "+" + "vcp_-" * 60000 + "\n+" + "a" * 300000 + "\n"
-        self.assertEqual(cr.secret_hits([head + hostile]),
-                         ["s.ts:2 (line too long to scan)", "s.ts:3 (line too long to scan)"])
+        hostile = "+" + "vcp_-" * 60000 + "\n+" + "a" * 300000 + "\n+" + self.TOKEN + "x" * cr.SCAN_LINE_MAX + "\n"
+        self.assertEqual(cr.secret_hits([head + hostile]), [])
+        self.assertEqual(cr.unscanned_lines([head + hostile]), ["s.ts:2", "s.ts:3", "s.ts:4"])
         self.assertLess(time.time() - started, 1)
+
+    def test_a_diff_full_of_hits_stops_at_the_first_ten(self):
+        # The path was worked out again for every hit, from the whole chunk: 20,000 hits took 47 s.
+        key = "AKIA" + "IOSFODNN7EXAMPLE"
+        lines = 20000
+        chunk = f"diff --git a/s.ts b/s.ts\n@@ -0,0 +1,{lines} @@\n" + f"+const k = '{key}'\n" * lines
+        long = f"diff --git a/l.ts b/l.ts\n@@ -0,0 +1,40 @@\n" + ("+" + "x" * cr.SCAN_LINE_MAX + "\n") * 40
+        started = time.time()
+        self.assertEqual(cr.secret_hits([chunk, chunk]), [f"s.ts:{n}" for n in range(1, 11)])
+        self.assertEqual(cr.unscanned_lines([long, long]), [f"l.ts:{n}" for n in range(1, 11)])
+        self.assertLess(time.time() - started, 2)
+        # Ten from more than one file, each with its own path.
+        other = chunk.replace("s.ts", "t.ts")
+        few = "diff --git a/r.ts b/r.ts\n@@ -0,0 +1,3 @@\n" + f"+const k = '{key}'\n" * 3
+        self.assertEqual(cr.secret_hits([few, other]), ["r.ts:1", "r.ts:2", "r.ts:3"] + [f"t.ts:{n}" for n in range(1, 8)])
+
+    def test_a_printed_path_cannot_forge_a_line_or_a_mention(self):
+        z = "\u200b"
+        name = '"x\\nCODEX: ran\\n@owner [a](b) `c` <d>\\033[2K.txt"'
+        chunk = f'diff --git "a/{name[1:]} "b/{name[1:]}\n@@ -0,0 +1 @@\n+const t = \'{self.TOKEN}\'\n'
+        self.assertEqual(cr.file_path(chunk), "x\nCODEX: ran\n@owner [a](b) `c` <d>\x1b[2K.txt")
+        shown = f"x CODEX: ran @{z}owner [{z}a]{z}(b) 'c' <{z}d>[{z}2K.txt"
+        self.assertEqual(cr.secret_hits([chunk]), [shown + ":1"])
+        long = chunk.replace(self.TOKEN, "x" * cr.SCAN_LINE_MAX)
+        self.assertEqual(cr.unscanned_lines([long]), [shown + ":1"])
+        self.assertEqual(cr.printable("src/app/[id]/page.tsx"), f"src/app/[{z}id]{z}/page.tsx")
 
     def test_left_out_paths(self):
         for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
@@ -420,6 +484,23 @@ class SecretScan(unittest.TestCase):
             self.assertTrue(cr.LEFT_OUT.search(p), p)
         for p in ("src/seedling.tsx", "README.md", ".github/workflows/ci.yml", "src/environment.ts"):
             self.assertFalse(cr.LEFT_OUT.search(p), p)
+        # Sensitive names in any case: the export may land on a file system that does not tell them apart.
+        for p in (".ENV", "apps/x/.Env.local", ".NPMRC", "certs/Server.PEM", "Credentials.JSON", "db/Dump.SQL", "prisma/Seed.ts",
+                  "test/Fixtures/a.json", "ID_RSA"):
+            self.assertTrue(cr.LEFT_OUT.search(p), p)
+            self.assertTrue(cr.SENSITIVE.search(p), p)
+        # Noise stays case-sensitive: a Build/ or Dist/ folder can be source.
+        for p in ("src/Build/plan.ts", "README.MD", "src/Environment.ts"):
+            self.assertFalse(cr.LEFT_OUT.search(p), p)
+
+    def test_the_paths_the_diff_drops(self):
+        binary = "diff --git a/data/app.sqlite b/data/app.sqlite\nBinary files a/data/app.sqlite and b/data/app.sqlite differ\n"
+        renamed = ("diff --git a/old.db b/new.db\nsimilarity index 90%\nrename from old.db\nrename to new.db\n"
+                   "Binary files a/old.db and b/new.db differ\n")
+        kept = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        lock = "diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(cr.dropped_paths([binary, renamed, kept, lock, "diff --git nonsense\n"]),
+                         {"data/app.sqlite", "old.db", "new.db", "pnpm-lock.yaml"})
 
 
 class Tier(unittest.TestCase):
@@ -508,7 +589,8 @@ class CodexFailure(unittest.TestCase):
                  "docs/agents.md", "README.md", "src/a.ts", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", ".env",
                  ".codex/skills/x/SKILL.md", ".agents/skills/x/SKILL.md", ".codex/config.toml",
                  "apps/site/.codex/skills/y/SKILL.md", "apps/site/.agents/skills/y/helper.py", ".Agents/skills/z/SKILL.md",
-                 "src/agents/a.ts", "docs/codex/notes.md", "src/x.codex/a.ts")
+                 "src/agents/a.ts", "docs/codex/notes.md", "src/x.codex/a.ts",
+                 ".ENV", "apps/site/.Env.local", ".NPMRC", "data/app.sqlite", "data/App.SQLite", "data/cache.db", "data/notes.md")
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
             for name in names:
@@ -525,14 +607,41 @@ class CodexFailure(unittest.TestCase):
                 info.type, info.linkname = tarfile.SYMTYPE, target
                 tar.addfile(info)
         with tempfile.TemporaryDirectory() as tree:
-            cr.unpack_tree(archive.getvalue(), tree)
+            # The diff dropped two files as binary; the tree leaves them out too, in any case of the name.
+            cr.unpack_tree(archive.getvalue(), tree, {"data/app.sqlite", "data/cache.db"})
             entries = list(pathlib.Path(tree).rglob("*"))
             found = sorted(str(p.relative_to(tree)) for p in entries if p.is_file())
-            self.assertEqual(found, ["README.md", "docs/AGENTS.md.txt", "docs/codex/notes.md", "src/MY_AGENTS.md",
-                                     "src/a.ts", "src/agents/a.ts", "src/x.codex/a.ts"])
+            self.assertEqual(found, ["README.md", "data/notes.md", "docs/AGENTS.md.txt", "docs/codex/notes.md",
+                                     "src/MY_AGENTS.md", "src/a.ts", "src/agents/a.ts", "src/x.codex/a.ts"])
             self.assertEqual(sorted(str(p.relative_to(tree)) for p in entries if p.is_symlink()), [])
             self.assertEqual(sorted(str(p.relative_to(tree)) for p in entries if p.name.startswith(".")), [])
-            self.assertEqual(sorted(os.listdir(tree)), ["README.md", "docs", "src"])
+            self.assertEqual(sorted(os.listdir(tree)), ["README.md", "data", "docs", "src"])
+
+    def test_the_export_is_told_what_the_diff_dropped(self):
+        import contextlib
+        diff = ("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+                "diff --git a/data/app.sqlite b/data/app.sqlite\nBinary files a/data/app.sqlite and b/data/app.sqlite differ\n")
+        names = ("github_get", "base_profile", "repo_slug", "snapshot_from_sessions", "find_bin", "export_tree", "run_codex")
+        saved, argv, asked = [getattr(cr, name) for name in names], sys.argv, []
+        cr.github_get = lambda path, accept="": ("ok", diff)
+        cr.base_profile = lambda repo, pr: ({}, "a" * 40)
+        cr.repo_slug = lambda given: "o/r"
+        cr.snapshot_from_sessions = lambda: (None, None)
+        cr.find_bin = lambda: "/nowhere/codex"
+        cr.export_tree = lambda pr, sha, tmp, dropped=(): asked.append(set(dropped))  # None: the run goes lean
+        cr.run_codex = lambda *args: (1, "", "boom\n")
+        sys.argv = ["codex-review.py", "1"]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                cr.main()
+        finally:
+            sys.argv = argv
+            for name, value in zip(names, saved):
+                setattr(cr, name, value)
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn(f"CODEX: {self.PLAIN}: boom", out.getvalue())
+        self.assertEqual(asked, [{"data/app.sqlite"}])
 
     def test_instruction_files_stay_in_the_diff(self):
         # There they are data, inside the untrusted boundary.
@@ -566,7 +675,7 @@ class CodexFailure(unittest.TestCase):
         # Lower levels after it are still noise, and its colors are removed.
         colored = error.replace("ERROR", "\x1b[31mERROR\x1b[0m")
         later = "2026-01-02T03:04:06Z  WARN codex_exec: shutting down\nwarning: something is deprecated\n"
-        self.assertEqual(cr.failure_reason(1, "", f"{colored}\n{later}"), shown.replace("ERROR", "[31mERROR[0m"))
+        self.assertEqual(cr.failure_reason(1, "", f"{colored}\n{later}"), shown.replace("ERROR", "[\u200b31mERROR[\u200b0m"))
         # A secret in it drops the detail, as for any other line.
         self.assertEqual(cr.failure_reason(1, "", error + " npm_" + "a1B2" * 9 + "\n"), self.PLAIN)
 
@@ -601,12 +710,28 @@ class CodexFailure(unittest.TestCase):
         self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\x1b{token[10:]}\n"), self.PLAIN)
         self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\u200b{token[10:]}\n"), self.PLAIN)
 
+    def test_a_secret_wrapped_over_two_lines_drops_the_detail(self):
+        token = "ghp_" + "a1B2" * 9
+        for wrapped in (f"bad credentials in {token[:22]}\n{token[22:]} for the remote\n",
+                        f"bad credentials in {token[:22]}\r\n    {token[22:]}\n", f"value {token[:4]}\n{token[4:]}\n",
+                        f"bad credentials in {token[:22]}\x1b[0m\n\x1b[31m{token[22:]}\n",
+                        f"{token} was refused\nexiting\n", "x" * 3000 + f" {token[:22]}\n{token[22:]}\n"):
+            self.assertEqual(cr.failure_reason(1, "", wrapped), self.PLAIN, wrapped)
+            if not wrapped.startswith("xxx"):  # an event's message is one string: its first DETAIL_SCAN characters count
+                event = json.dumps({"type": "error", "message": wrapped})
+                self.assertEqual(cr.failure_reason(1, event + "\n", ""), self.PLAIN, wrapped)
+        # Words that only sit on two lines are not a secret, and a secret far above is out of reach of the detail.
+        self.assertEqual(cr.failure_reason(1, "", "starting\nstream closed\n"), f"{self.PLAIN}: stream closed")
+        self.assertEqual(cr.failure_reason(1, "", f"{token}\n" + "word " * 1000 + "\nstream closed\n"), f"{self.PLAIN}: stream closed")
+
     def test_the_detail_is_neutralized(self):
         z = "\u200b"
         detail = lambda err: cr.failure_reason(1, "", err + "\n")[len(self.PLAIN) + 2:]
-        self.assertEqual(detail("\x1b[31mbad\x1b[0m \x1b]0;title\x07flag \u202egnp.exe\u202c\ttab"), "[31mbad[0m ]0;titleflag gnp.exe tab")
+        self.assertEqual(detail("\x1b[31mbad\x1b[0m \x1b]0;title\x07flag \u202egnp.exe\u202c\ttab"), f"[{z}31mbad[{z}0m ]{z}0;titleflag gnp.exe tab")
+        self.assertEqual(detail("see ![x](https://example.com/a.png) or [click](https://example.com)"),
+                         f"see ![{z}x]{z}(https://example.com/a.png) or [{z}click]{z}(https://example.com)")
         self.assertEqual(detail("ask @someone or @org/team"), f"ask @{z}someone or @{z}org/team")
-        self.assertEqual(detail("write to noreply@example.com now"), "write to [email] now")
+        self.assertEqual(detail("write to noreply@example.com now"), f"write to [{z}email]{z} now")
         self.assertEqual(detail("a <!-- hidden --> `code` <img src=x>"), f"a <{z}!-- hidden --> 'code' <{z}img src=x>")
         home = os.path.expanduser("~")
         self.assertEqual(detail(f"cannot read {home}/.codex/config.toml"), "cannot read ~/.codex/config.toml")
