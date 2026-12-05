@@ -538,12 +538,15 @@ STDERR_NOISE = re.compile(r"warning:|.*Untrusted project-local configuration"
 
 
 def stderr_cause(err):
-    """The last non-empty line of stderr that is not STDERR_NOISE, or None."""
-    for line in reversed(err.splitlines()):
-        start = ANSI.sub("", line[:DETAIL_SCAN]).strip()
+    """(line, context): the last non-empty line of stderr that is not STDERR_NOISE, and the
+    DETAIL_CONTEXT characters of stderr that end with it (the noise after it is not part of them);
+    (None, None) when there is no such line."""
+    lines = err.splitlines(keepends=True)
+    for index in range(len(lines) - 1, -1, -1):
+        start = ANSI.sub("", lines[index][:DETAIL_SCAN]).strip()
         if start and not STDERR_NOISE.match(start):
-            return line
-    return None
+            return lines[index].rstrip("\r\n"), "".join(lines[:index + 1])[-DETAIL_CONTEXT:]
+    return None, None
 
 
 def error_event_message(out):
@@ -571,18 +574,19 @@ def unformatted(text):
     return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) not in ("Cc", "Cf"))
 
 
-def neutralized(text):
-    """Text in which nothing mentions, links or formats when it is posted in a review: "@", "<", "["
-    and "]" are followed by a zero-width space, a backtick becomes a quote."""
-    for char in "@<[]":
+def neutralized(text, chars="@<[]"):
+    """Text in which nothing mentions, links or formats when it is posted in a review: each of
+    `chars` ("@", "<", "[" and "]") is followed by a zero-width space, a backtick becomes a quote."""
+    for char in chars:
         text = text.replace(char, char + ZWSP)
     return text.replace("`", "'")
 
 
 def printable(path):
     """A path from the diff, safe to print on an output line and to post: one line, no control or
-    format characters (a file name may hold a newline), neutralized()."""
-    return neutralized(unformatted(path))
+    format characters (a file name may hold a newline), neutralized(). "[" and "]" stay as they are,
+    so a path such as app/[id]/page.tsx can be copied; only the "](" of a Markdown link is split."""
+    return neutralized(unformatted(path), "@<").replace("](", "]" + ZWSP + "(")
 
 
 def local_paths():
@@ -601,12 +605,12 @@ def failure_detail(out, err):
     most DETAIL_SCAN characters are looked at, so no pattern runs on a long line. A secret-like string
     anywhere drops the detail whole. What is left has no control or format characters, local path, email address,
     mention, backtick, bracket or opening "<", and is cut to DETAIL_MAX characters. A secret-like
-    string in the last DETAIL_CONTEXT characters of stderr drops the detail too, also when a line
-    break splits it: the chosen line could be the tail of a wrapped token."""
+    string in the DETAIL_CONTEXT characters of stderr that end with the chosen line drops the detail
+    too, also when a line break splits it: the chosen line could be the tail of a wrapped token."""
     text = error_event_message(out)
     context = None
     if text is None:
-        text, context = stderr_cause(err), err[-DETAIL_CONTEXT:]
+        text, context = stderr_cause(err)
     if text is None:
         return None
     raw = text[:DETAIL_SCAN]

@@ -472,11 +472,15 @@ class SecretScan(unittest.TestCase):
         name = '"x\\nCODEX: ran\\n@owner [a](b) `c` <d>\\033[2K.txt"'
         chunk = f'diff --git "a/{name[1:]} "b/{name[1:]}\n@@ -0,0 +1 @@\n+const t = \'{self.TOKEN}\'\n'
         self.assertEqual(cr.file_path(chunk), "x\nCODEX: ran\n@owner [a](b) `c` <d>\x1b[2K.txt")
-        shown = f"x CODEX: ran @{z}owner [{z}a]{z}(b) 'c' <{z}d>[{z}2K.txt"
+        shown = f"x CODEX: ran @{z}owner [a]{z}(b) 'c' <{z}d>[2K.txt"
         self.assertEqual(cr.secret_hits([chunk]), [shown + ":1"])
         long = chunk.replace(self.TOKEN, "x" * cr.SCAN_LINE_MAX)
         self.assertEqual(cr.unscanned_lines([long]), [shown + ":1"])
-        self.assertEqual(cr.printable("src/app/[id]/page.tsx"), f"src/app/[{z}id]{z}/page.tsx")
+        # A path with brackets is printed as it is on disk, so it can be copied; a Markdown link is still split.
+        for path in ("src/app/[id]/page.tsx", "apps/docs/src/app/[scope]/[category]/[name]/code/page.tsx", "a/[[...slug]]/b.ts"):
+            self.assertEqual(cr.printable(path), path)
+        self.assertEqual(cr.printable("docs/[click](https://example.com)/![x](y).md"),
+                         f"docs/[click]{z}(https://example.com)/![x]{z}(y).md")
 
     def test_left_out_paths(self):
         for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
@@ -720,6 +724,12 @@ class CodexFailure(unittest.TestCase):
             if not wrapped.startswith("xxx"):  # an event's message is one string: its first DETAIL_SCAN characters count
                 event = json.dumps({"type": "error", "message": wrapped})
                 self.assertEqual(cr.failure_reason(1, event + "\n", ""), self.PLAIN, wrapped)
+        # The context ends at the chosen line, not at the end of stderr: noise after it does not push the token's head out.
+        noise = "".join(f"2026-01-02T03:04:{n:02d}.000000Z  INFO codex_core::client: waiting for the stream to close, attempt {n}\n"
+                        for n in range(60))
+        self.assertGreater(len(noise), cr.DETAIL_CONTEXT)
+        self.assertEqual(cr.failure_reason(1, "", f"Error: refused Bearer {token[:24]}\n{token[24:]}\n{noise}"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"Error: refused\nstream closed\n{noise}"), f"{self.PLAIN}: stream closed")
         # Words that only sit on two lines are not a secret, and a secret far above is out of reach of the detail.
         self.assertEqual(cr.failure_reason(1, "", "starting\nstream closed\n"), f"{self.PLAIN}: stream closed")
         self.assertEqual(cr.failure_reason(1, "", f"{token}\n" + "word " * 1000 + "\nstream closed\n"), f"{self.PLAIN}: stream closed")
