@@ -26,8 +26,12 @@ SECRET = re.compile(
     r"|\b(sk-[A-Za-z0-9_-]{20,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"
     r"|gh[posur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
+    # npm tokens, Neon passwords, Vercel's prefixed tokens (personal, integration, app, refresh, AI Gateway).
+    r"|npm_[A-Za-z0-9]{36,}|npg_[A-Za-z0-9]{8,}|vc[pciark]_[A-Za-z0-9_-]{24,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:[^\s@/'\"]{6,}@"
+    # Vercel's older tokens have no prefix, so they are caught by the variable they are assigned to.
+    r"|\bVERCEL_[A-Z0-9_]*(?:TOKEN|SECRET)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
     r"|(?i:password|passwd|secret)\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
 FAILURES = [
     ("usage limit", re.compile(r"usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached"
@@ -434,11 +438,33 @@ def classify(text):
     return next((name for name, pattern in FAILURES if pattern.search(text)), "error")
 
 
+DETAIL_MAX = 200
+
+
+def failure_reason(code, out, err):
+    """Why a failed Codex run is skipped. A failure of no known class carries the last non-empty line
+    Codex printed (stderr, else stdout), with secret-like strings redacted before it is cut to
+    DETAIL_MAX characters, so the cause is not lost."""
+    kind = classify((err + chr(10) + out)[-4000:])
+    reason = f"skipped: {kind} (exit {code})"
+    if kind != "error":
+        return reason
+    lines = [l.strip() for l in err.splitlines() if l.strip()] or [l.strip() for l in out.splitlines() if l.strip()]
+    if not lines:
+        return reason
+    detail = SECRET.sub("[redacted]", " ".join(lines[-1].split()))
+    if len(detail) > DETAIL_MAX:
+        detail = detail[:DETAIL_MAX].rstrip() + "…"
+    return f"{reason}: {detail}"
+
+
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
     """Codex in its own process group, so a timeout kills it and not just the shell around it."""
     # --ignore-user-config: Codex gets none of the user's MCP servers, plugins or hooks, only
     # its login. It is an outside reviewer: it reads the diff and the exported tree, and touches nothing.
-    cmd = [binary, "exec", "--ignore-user-config", "--sandbox", "read-only", "--json",
+    # --skip-git-repo-check: the working directory is a temporary export, not a git repository, and
+    # Codex refuses to start in one without it ("Not inside a trusted directory").
+    cmd = [binary, "exec", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "--json",
            "--output-schema", schema_path, "-o", out_path, "-C", cwd]
     if tier == "lean":
         cmd += ["-c", 'model_reasoning_effort="medium"']
@@ -551,7 +577,7 @@ def main():
             say("skipped: Codex timed out", budget)
         result = open(out_path).read().strip() if os.path.exists(out_path) else ""
         if code != 0 or not result:
-            say(f"skipped: {classify((err + chr(10) + out)[-4000:])} (exit {code})", budget)
+            say(failure_reason(code, out, err), budget)
     try:
         findings = json.loads(result)
     except ValueError:

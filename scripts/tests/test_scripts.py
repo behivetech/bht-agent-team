@@ -311,6 +311,19 @@ class SecretScan(unittest.TestCase):
         for s in ("const password = process.env.DB_PASSWORD", "sk_test_short", "https://example.com/path"):
             self.assertFalse(cr.SECRET.search(s), s)
 
+    def test_npm_neon_and_vercel_tokens(self):
+        # Synthetic values in each token's shape; none was ever issued.
+        for s in ("npm_" + "a1B2" * 9, "//registry.npmjs.org/:_authToken=npm_" + "x" * 40,
+                  "npg_" + "Ab3dEf7hIj2k", "PGPASSWORD=npg_" + "z9" * 6,
+                  "vcp_" + "a" * 24, "vci_" + "b" * 30, "vca_" + "c" * 30, "vcr_" + "d" * 30, "vck_" + "e" * 30,
+                  "VERCEL_TOKEN=" + "A1b2C3d4" * 3, 'VERCEL_AUTOMATION_BYPASS_SECRET: "' + "q" * 32 + '"',
+                  '"VERCEL_TOKEN": "' + "A1b2C3d4" * 3 + '"'):
+            self.assertTrue(cr.SECRET.search(s), s)
+        for s in ("npm_" + "a" * 35, "npm_config_registry=https://registry.npmjs.org", "npm_package_version",
+                  "npg_short", "vcp_short", "VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}",
+                  "VERCEL_TOKEN=process.env.VERCEL_TOKEN", "const token = process.env.VERCEL_TOKEN"):
+            self.assertFalse(cr.SECRET.search(s), s)
+
     def test_left_out_paths(self):
         for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
                   "test/fixtures/a.json", "pnpm-lock.yaml", ".claude/bht-team/mcp/bundle/index.js"):
@@ -371,6 +384,54 @@ class CodexProcess(unittest.TestCase):
                 time.sleep(0.1)
             with self.assertRaises(ProcessLookupError):
                 os.killpg(group, 0)
+
+
+class CodexFailure(unittest.TestCase):
+    UNTRUSTED = "Not inside a trusted directory and --skip-git-repo-check was not specified."
+
+    def test_the_command_skips_the_git_repo_check(self):
+        # The fake Codex records its arguments and fails the way Codex 0.172.0 does outside a repository.
+        with tempfile.TemporaryDirectory() as tmp:
+            binary, args_file = os.path.join(tmp, "codex"), os.path.join(tmp, "args")
+            with open(binary, "w") as f:
+                f.write(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {args_file}\ncat > /dev/null\n"
+                        f"echo 'reading the prompt' >&2\necho '{self.UNTRUSTED}' >&2\nexit 1\n")
+            os.chmod(binary, 0o755)
+            tree = os.path.join(tmp, "tree")
+            os.makedirs(tree)
+            code, out, err = cr.run_codex(binary, "full", tree, "p", os.path.join(tmp, "s"), os.path.join(tmp, "o"), "b")
+            with open(args_file) as f:
+                args = f.read().split("\n")[:-1]
+            self.assertEqual(args[0], "exec")
+            self.assertIn("--skip-git-repo-check", args)
+            self.assertIn("--ignore-user-config", args)
+            self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
+            self.assertEqual(args[args.index("-C") + 1], tree)
+            self.assertEqual(args[-1], "-")
+            self.assertEqual(code, 1)
+            self.assertEqual(cr.failure_reason(code, out, err), f"skipped: error (exit 1): {self.UNTRUSTED}")
+
+    def test_an_unknown_failure_shows_the_last_line_codex_printed(self):
+        self.assertEqual(cr.failure_reason(1, "", f"first\n\n  {self.UNTRUSTED}  \n\n"),
+                         f"skipped: error (exit 1): {self.UNTRUSTED}")
+        self.assertEqual(cr.failure_reason(2, '{"type":"a"}\n{"type":"b"}\n', " \n"),
+                         'skipped: error (exit 2): {"type":"b"}')
+        self.assertEqual(cr.failure_reason(1, "", ""), "skipped: error (exit 1)")
+
+    def test_a_known_failure_keeps_its_class_and_no_detail(self):
+        self.assertEqual(cr.failure_reason(1, "", "You have hit your usage limit.\n"), "skipped: usage limit (exit 1)")
+        self.assertEqual(cr.failure_reason(1, "", "401 Unauthorized\n"), "skipped: not signed in (exit 1)")
+        self.assertEqual(cr.failure_reason(1, "", "stream error: connection reset\n"), "skipped: network (exit 1)")
+
+    def test_the_detail_is_redacted_and_cut(self):
+        token = "npm_" + "a1B2" * 9
+        reason = cr.failure_reason(1, "", f"bad value {token} in the registry file\n")
+        self.assertEqual(reason, "skipped: error (exit 1): bad value [redacted] in the registry file")
+        # A secret that straddles the cut is redacted whole, never left as a prefix.
+        late = cr.failure_reason(1, "", "x" * 190 + " " + token + "\n")
+        self.assertNotIn("npm_", late)
+        long = cr.failure_reason(1, "", "y" * 500 + "\n")
+        self.assertEqual(long, "skipped: error (exit 1): " + "y" * cr.DETAIL_MAX + "…")
 
 
 class Profile(unittest.TestCase):
