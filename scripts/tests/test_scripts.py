@@ -1,6 +1,6 @@
 """Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
-import importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time, unittest
+import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
 
@@ -317,11 +317,17 @@ class SecretScan(unittest.TestCase):
                   "npg_" + "Ab3dEf7hIj2k", "PGPASSWORD=npg_" + "z9" * 6,
                   "vcp_" + "a" * 24, "vci_" + "b" * 30, "vca_" + "c" * 30, "vcr_" + "d" * 30, "vck_" + "e" * 30,
                   "VERCEL_TOKEN=" + "A1b2C3d4" * 3, 'VERCEL_AUTOMATION_BYPASS_SECRET: "' + "q" * 32 + '"',
-                  '"VERCEL_TOKEN": "' + "A1b2C3d4" * 3 + '"'):
+                  '"VERCEL_TOKEN": "' + "A1b2C3d4" * 3 + '"',
+                  "postgres://app:npg_" + "Ab3dEf7hIj2k" + "@ep-x.neon.tech/db",
+                  "NEXT_PUBLIC_VERCEL_TOKEN=" + "A1b2C3d4" * 3, "APP_VERCEL_TOKEN=" + "A1b2C3d4" * 3):
             self.assertTrue(cr.SECRET.search(s), s)
         for s in ("npm_" + "a" * 35, "npm_config_registry=https://registry.npmjs.org", "npm_package_version",
                   "npg_short", "vcp_short", "VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}",
-                  "VERCEL_TOKEN=process.env.VERCEL_TOKEN", "const token = process.env.VERCEL_TOKEN"):
+                  "VERCEL_TOKEN=process.env.VERCEL_TOKEN", "const token = process.env.VERCEL_TOKEN",
+                  # Ordinary identifiers that start like a token.
+                  "npg_connection", "npg_password_here", "const npg_settings = 1", "npg_connectionpool",
+                  "npg_settings2_for_the_pool", "vcr_cassette_dir_for_integration_tests",
+                  "vca_feature_flag_default_value_x", "vcp_" + "a" * 20 + "_" + "b" * 20):
             self.assertFalse(cr.SECRET.search(s), s)
 
     def test_left_out_paths(self):
@@ -388,13 +394,14 @@ class CodexProcess(unittest.TestCase):
 
 class CodexFailure(unittest.TestCase):
     UNTRUSTED = "Not inside a trusted directory and --skip-git-repo-check was not specified."
+    PLAIN = "skipped: error (exit 1)"
 
-    def test_the_command_skips_the_git_repo_check(self):
+    def test_the_command_skips_the_git_repo_check_and_loads_no_project_instructions(self):
         # The fake Codex records its arguments and fails the way Codex 0.172.0 does outside a repository.
         with tempfile.TemporaryDirectory() as tmp:
             binary, args_file = os.path.join(tmp, "codex"), os.path.join(tmp, "args")
             with open(binary, "w") as f:
-                f.write(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {args_file}\ncat > /dev/null\n"
+                f.write(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args_file}'\ncat > /dev/null\n"
                         f"echo 'reading the prompt' >&2\necho '{self.UNTRUSTED}' >&2\nexit 1\n")
             os.chmod(binary, 0o755)
             tree = os.path.join(tmp, "tree")
@@ -405,33 +412,86 @@ class CodexFailure(unittest.TestCase):
             self.assertEqual(args[0], "exec")
             self.assertIn("--skip-git-repo-check", args)
             self.assertIn("--ignore-user-config", args)
+            self.assertEqual(args[args.index("project_doc_max_bytes=0") - 1], "-c")
             self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
             self.assertEqual(args[args.index("-C") + 1], tree)
             self.assertEqual(args[-1], "-")
             self.assertEqual(code, 1)
-            self.assertEqual(cr.failure_reason(code, out, err), f"skipped: error (exit 1): {self.UNTRUSTED}")
+            self.assertEqual(cr.failure_reason(code, out, err), f"{self.PLAIN}: {self.UNTRUSTED}")
 
-    def test_an_unknown_failure_shows_the_last_line_codex_printed(self):
-        self.assertEqual(cr.failure_reason(1, "", f"first\n\n  {self.UNTRUSTED}  \n\n"),
-                         f"skipped: error (exit 1): {self.UNTRUSTED}")
-        self.assertEqual(cr.failure_reason(2, '{"type":"a"}\n{"type":"b"}\n', " \n"),
-                         'skipped: error (exit 2): {"type":"b"}')
-        self.assertEqual(cr.failure_reason(1, "", ""), "skipped: error (exit 1)")
+    def test_the_exported_tree_has_no_instruction_files(self):
+        names = ("AGENTS.md", "AGENTS.override.md", "apps/site/AGENTS.md", "apps/site/AGENTS.override.md",
+                 "docs/agents.md", "README.md", "src/a.ts", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", ".env")
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+        with tempfile.TemporaryDirectory() as tree:
+            cr.unpack_tree(archive.getvalue(), tree)
+            found = sorted(str(p.relative_to(tree)) for p in pathlib.Path(tree).rglob("*") if p.is_file())
+        self.assertEqual(found, ["README.md", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", "src/a.ts"])
+        # The files stay in the diff: there they are data, inside the untrusted boundary.
+        self.assertTrue(cr.sendable("diff --git a/AGENTS.md b/AGENTS.md\n@@ -1 +1 @@\n-x\n+y\n"))
+
+    def test_an_unknown_failure_shows_the_last_line_of_stderr(self):
+        self.assertEqual(cr.failure_reason(1, "", f"first\n\n  {self.UNTRUSTED}  \n\n"), f"{self.PLAIN}: {self.UNTRUSTED}")
+        self.assertEqual(cr.failure_reason(1, "", ""), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", " \n"), self.PLAIN)
+
+    def test_stdout_gives_only_an_error_event(self):
+        item = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "model words"}})
+        # Model text is never surfaced, as the last line or with a "message" of its own.
+        self.assertEqual(cr.failure_reason(1, item + "\n", ""), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, json.dumps({"type": "item.completed", "message": "model words"}) + "\n", ""),
+                         self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "plain words, not an event\n", ""), self.PLAIN)
+        error = json.dumps({"type": "error", "message": "unexpected status 500"})
+        self.assertEqual(cr.failure_reason(1, f"{error}\n{item}\n", ""), f"{self.PLAIN}: unexpected status 500")
+        failed = json.dumps({"type": "turn.failed", "error": {"message": "the model stopped"}})
+        self.assertEqual(cr.failure_reason(1, f"{error}\n{failed}\n", ""), f"{self.PLAIN}: the model stopped")
+        # The error event wins over a warning on stderr.
+        self.assertEqual(cr.failure_reason(1, error + "\n", "warning: ignoring the .codex folder\n"),
+                         f"{self.PLAIN}: unexpected status 500")
+        for odd in ('{"type":"error","message":7}', '{"type":"error","error":"text"}', '["error"]', '{"type":"error"'):
+            self.assertEqual(cr.failure_reason(1, odd + "\n", "from stderr\n"), f"{self.PLAIN}: from stderr")
 
     def test_a_known_failure_keeps_its_class_and_no_detail(self):
         self.assertEqual(cr.failure_reason(1, "", "You have hit your usage limit.\n"), "skipped: usage limit (exit 1)")
         self.assertEqual(cr.failure_reason(1, "", "401 Unauthorized\n"), "skipped: not signed in (exit 1)")
         self.assertEqual(cr.failure_reason(1, "", "stream error: connection reset\n"), "skipped: network (exit 1)")
 
-    def test_the_detail_is_redacted_and_cut(self):
+    def test_a_secret_anywhere_drops_the_detail(self):
         token = "npm_" + "a1B2" * 9
-        reason = cr.failure_reason(1, "", f"bad value {token} in the registry file\n")
-        self.assertEqual(reason, "skipped: error (exit 1): bad value [redacted] in the registry file")
-        # A secret that straddles the cut is redacted whole, never left as a prefix.
-        late = cr.failure_reason(1, "", "x" * 190 + " " + token + "\n")
-        self.assertNotIn("npm_", late)
-        long = cr.failure_reason(1, "", "y" * 500 + "\n")
-        self.assertEqual(long, "skipped: error (exit 1): " + "y" * cr.DETAIL_MAX + "…")
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token} in the registry file\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, json.dumps({"type": "error", "message": f"bad {token}"}) + "\n", ""), self.PLAIN)
+        # Past the cut but inside what is scanned, and split by a character that is then removed.
+        self.assertEqual(cr.failure_reason(1, "", "x" * 300 + " " + token + "\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\x1b{token[10:]}\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\u200b{token[10:]}\n"), self.PLAIN)
+
+    def test_the_detail_is_neutralized(self):
+        z = "\u200b"
+        detail = lambda err: cr.failure_reason(1, "", err + "\n")[len(self.PLAIN) + 2:]
+        self.assertEqual(detail("\x1b[31mbad\x1b[0m \x1b]0;title\x07flag \u202egnp.exe\u202c\ttab"), "[31mbad[0m ]0;titleflag gnp.exe tab")
+        self.assertEqual(detail("ask @someone or @org/team"), f"ask @{z}someone or @{z}org/team")
+        self.assertEqual(detail("write to noreply@example.com now"), "write to [email] now")
+        self.assertEqual(detail("a <!-- hidden --> `code` <img src=x>"), f"a <{z}!-- hidden --> 'code' <{z}img src=x>")
+        home = os.path.expanduser("~")
+        self.assertEqual(detail(f"cannot read {home}/.codex/config.toml"), "cannot read ~/.codex/config.toml")
+        for tmp in {tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())}:
+            self.assertEqual(detail(f"no such file {tmp}/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
+
+    def test_the_detail_is_cut_and_a_long_line_is_fast(self):
+        self.assertEqual(cr.failure_reason(1, "", "y" * 500 + "\n"), f"{self.PLAIN}: " + "y" * cr.DETAIL_MAX + "…")
+        # The URL-credential pattern is quadratic on a long unbroken line; only the start is scanned.
+        started = time.time()
+        for line in ("a" * 40000, "a://" + "b" * 40000, "a+" * 20000 + "://x"):
+            reason = cr.failure_reason(1, "", line + "\n")
+            self.assertLessEqual(len(reason), len(self.PLAIN) + 2 + cr.DETAIL_MAX + 1)
+            self.assertEqual(cr.failure_reason(1, json.dumps({"type": "error", "message": line}) + "\n", ""), reason)
+        self.assertLess(time.time() - started, 2)
 
 
 class Profile(unittest.TestCase):
