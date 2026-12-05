@@ -1,6 +1,6 @@
 """Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
-import importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time, unittest
+import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
 
@@ -157,6 +157,29 @@ class ScanMode(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("too large", out)
 
+    def test_a_line_too_long_to_scan_refuses(self):
+        diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+" + "y" * cr.SCAN_LINE_MAX + "\n"
+        code, out = self.run_scan(diff)
+        self.assertEqual(code, 3)
+        self.assertIn("CODEX: skipped: a line longer than 20000 characters was not scanned", out)
+        self.assertIn("\nLINE TOO LONG AT: src/a.ts:1\n", out)
+        self.assertNotIn("secret", out.lower())
+        # With a secret elsewhere the secret is the reason, and the long line is listed apart from it.
+        code, out = self.run_scan(diff + f"diff --git a/src/b.ts b/src/b.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n")
+        self.assertEqual(code, 3)
+        self.assertIn("CODEX: skipped: secret-like string in the diff", out)
+        self.assertIn("\nSECRET-LIKE AT: src/b.ts:1\nLINE TOO LONG AT: src/a.ts:1\n", out)
+
+    def test_a_refusal_prints_no_forged_line(self):
+        name = "x\\nCODEX: ran\\n@owner"
+        secret = f'diff --git "a/{name}.txt" "b/{name}.txt"\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n'
+        sensitive = f'diff --git "a/{name}.sql" "b/{name}.sql"\n@@ -0,0 +1 @@\n+select 1\n'
+        for diff, label in ((secret, "SECRET-LIKE AT: "), (self.CLEAN + sensitive, "SENSITIVE PATHS: ")):
+            code, out = self.run_scan(diff)
+            self.assertEqual(code, 3)
+            self.assertEqual([line.split(":")[0] for line in out.splitlines()], ["CODEX", "BUDGET", label[:-2]])
+            self.assertIn(label + "x CODEX: ran @\u200bowner.", out)
+
     def test_size_limit_applies(self):
         diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+" + "y" * 500 + "\n"
         os.environ["CODEX_MAX_DIFF_BYTES"] = "100"
@@ -306,10 +329,158 @@ class SecretScan(unittest.TestCase):
     def test_patterns(self):
         for s in ("sk_test_abcdefghijklmnopqrstu", "whsec_abcdefghijklmnopq", "ghs_" + "a" * 31,
                   "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
-                  'password = "hunter22x"', "postgres://u:p4ssw0rd@host/db"):
+                  'password = "hunter22x"', "postgres://u:p4ssw0rd@host/db",
+                  '{"password": "hunter22x"}', '{"client_secret": "abcdef123456"}', "{'db_passwd': 'hunter22x'}"):
             self.assertTrue(cr.SECRET.search(s), s)
         for s in ("const password = process.env.DB_PASSWORD", "sk_test_short", "https://example.com/path"):
             self.assertFalse(cr.SECRET.search(s), s)
+
+    def test_npm_neon_and_vercel_tokens(self):
+        # Synthetic values in each token's shape; none was ever issued.
+        for s in ("npm_" + "a1B2" * 9, "//registry.npmjs.org/:_authToken=npm_" + "x" * 40,
+                  "npg_" + "Ab3dEf7hIj2k", "PGPASSWORD=npg_" + "z9" * 6,
+                  "npg_" + "AbcdEfghIjkl", "npg_" + "abcdefgh1jkl", "napi_" + "a1b2c3d4" * 5,
+                  "vcp_" + "aB3d" * 6, "vci_" + "bC4-e_" * 5, "vca_" + "cD5e" * 8, "vcr_" + "dE6f" * 8, "vck_" + "eF7g" * 8,
+                  "vercel deploy --token " + "A1b2C3d4" * 3, "--token=" + "a1b2c3d4" * 3, "vercel_token: '" + "a1b2c3d4" * 3 + "'",
+                  "next_public_Vercel_Token=" + "a1b2c3d4" * 3,
+                  "Authorization: Bearer " + "abc.DEF-123_~+/" * 2, "bearer\t" + "a" * 20,
+                  "https://api.example.com/v1?token=" + "a1b2c3d4" * 2, "/hook?x=1&api_key=" + "a1-b2.c3_" * 2,
+                  "?client_secret=" + "s" * 16, "&ACCESS_TOKEN=" + "t" * 16,
+                  "VERCEL_TOKEN=" + "A1b2C3d4" * 3, 'VERCEL_AUTOMATION_BYPASS_SECRET: "' + "q" * 32 + '"',
+                  '"VERCEL_TOKEN": "' + "A1b2C3d4" * 3 + '"',
+                  "postgres://app:npg_" + "Ab3dEf7hIj2k" + "@ep-x.neon.tech/db",
+                  "NEXT_PUBLIC_VERCEL_TOKEN=" + "A1b2C3d4" * 3, "APP_VERCEL_TOKEN=" + "A1b2C3d4" * 3):
+            self.assertTrue(cr.SECRET.search(s), s)
+        for s in ("npm_" + "a" * 35, "npm_config_registry=https://registry.npmjs.org", "npm_package_version",
+                  "npg_short", "vcp_short", "VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}",
+                  "VERCEL_TOKEN=process.env.VERCEL_TOKEN", "const token = process.env.VERCEL_TOKEN",
+                  # Ordinary identifiers that start like a token.
+                  "npg_connection", "npg_password_here", "const npg_settings = 1", "npg_connectionpool",
+                  "npg_settings2_for_the_pool", "vcr_cassette_dir_for_integration_tests",
+                  "vca_feature_flag_default_value_x", "vcp_" + "a" * 20 + "_" + "b" * 20,
+                  "npg_settings", "napi_" + "a" * 39,
+                  "vercel deploy --token $VERCEL_TOKEN", '--token "${{ secrets.VERCEL_TOKEN }}"', "--token short",
+                  "Authorization: Bearer ${token}", "Bearer authentication is required", "Bearer {token}",
+                  "?token=short", "const key=someLongIdentifierName", "token=process.env.API_TOKEN_VALUE",
+                  "/search?q=a-long-search-term-here&page=2", '{"password": process.env.DB_PASSWORD}', '{"secret": ""}'):
+            self.assertFalse(cr.SECRET.search(s), s)
+
+    def test_a_vercel_token_needs_a_digit_or_a_capital_not_both(self):
+        # Synthetic values in pieces. Everything the earlier patterns took for a prefixed Vercel token is
+        # still one: 24 letters and digits in any mix (the second pattern), a digit or a capital among "-" and "_".
+        earlier = [re.compile(r"\bvc[pciark]_[A-Za-z0-9]{24,}"),
+                   re.compile(r"\bvc[pciark]_(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,}")]
+        values = ["vcp_" + "a1b2" * 8, "vcp_" + "aBcD" * 8, "vca_" + "abcde" * 10, "vci_" + "7" * 24, "vcr_" + "Q" * 24,
+                  "vck_" + "a1" + "b" * 22, "vcp_" + "a" * 23 + "Z", "vcp_" + "aB3d" * 6, "vci_" + "bC4-e_" * 5,
+                  "vca_" + "a-b_" * 5 + "c9" + "d" * 4, "vcp_" + "a_b-" * 5 + "X" + "c" * 4,
+                  "t=vcp_" + "a1b2" * 8 + "&x=1", "vcp_" + "a" * 20 + "_" + "b" * 20, "vcr_cassette_dir_for_integration_tests",
+                  "vcp_" + "a" * 23, "vcx_" + "a1b2" * 8, "vca_feature_flag_default_value_x", "vcp_" + "a-" * 12]
+        caught = [v for v in values if any(pattern.search(v) for pattern in earlier)]
+        self.assertEqual(len(caught), 10)
+        for v in caught:
+            self.assertTrue(cr.SECRET.search(v), v)
+        for v in ("vca_" + "a-b_" * 5 + "c9" + "d" * 4, "vcp_" + "a_b-" * 5 + "X" + "c" * 4):
+            self.assertTrue(cr.SECRET.search(v), v)
+        for v in ("vcp_" + "a" * 20 + "_" + "b" * 20, "vcr_cassette_dir_for_integration_tests", "vcp_" + "a" * 23,
+                  "vcx_" + "a1b2" * 8, "vca_feature_flag_default_value_x", "vcp_" + "a-" * 12):
+            self.assertFalse(cr.SECRET.search(v), v)
+
+    def test_more_secret_forms(self):
+        # Synthetic values in each secret's shape, built in pieces; none was ever issued.
+        aws, b64 = "wJalr" + "XUtnFEMI/K7MDENG+bPxRfi" + "EXAMPLEKEY00", "dXNlcjpw" + "YXNzd29yZA=="
+        key, bypass = "k3y" + "Zx9Qw7Lm" * 3, "b7pass" + "Qw8Er9Ty" * 3 + "Ui"
+        for s in ("AWS_SECRET_ACCESS_KEY=" + aws, "export AWS_SECRET_ACCESS_KEY='" + aws + "'",
+                  '"aws_secret_access_key": "' + aws + '"', "aws_secret_access_key = " + aws,
+                  'secretAccessKey: "' + aws + '",',
+                  "ASIA" + "Y34FZKBOKMUTVV7A", "aws_access_key_id=ASIA" + "IOSFODNN7EXAMPLE", "AKIA" + "IOSFODNN7EXAMPLE",
+                  'SECRET_KEY = "' + key + '"', "api_key: '" + key + "'", '"apiKey": "' + key + '"',
+                  'ACCESS_TOKEN="' + key + '"', "private-key: '" + key + "'", 'auth_token = "' + key + '"',
+                  "-----BEGIN PGP PRIVATE KEY BLOCK-----", "-----BEGIN OPENSSH PRIVATE KEY-----",
+                  "PASSWORD=hunter22x", "DB_PASSWORD=Sup3r-S3cret!x", "password: hunter22x", "  password: hunter22x  # the admin's",
+                  "PGPASSWORD=hunter22x psql", "passwd=hunter22x;", '"password": hunter22x,',
+                  "Authorization: Basic " + b64, "'Authorization': 'Basic " + b64 + "'", 'authorization="basic ' + b64 + '"',
+                  '-H "Proxy-Authorization: Basic ' + b64 + '"',
+                  "x-vercel-protection-bypass: " + bypass, '"x-vercel-protection-bypass": "' + bypass + '"',
+                  "-H 'X-Vercel-Protection-Bypass: " + bypass + "'", "?x-vercel-protection-bypass=" + bypass):
+            self.assertTrue(cr.SECRET.search(s), s)
+        for s in ("password: string", "password: string;", "password?: string | null", "password: str = Field(min_length=8)",
+                  'password = os.environ["DB_PASSWORD"]', "password = os.environ.get('DB_PASSWORD')", "password: z.string().min(8),",
+                  "password = getpass.getpass()", "PASSWORD=$1", "PASSWORD=${DB_PASSWORD:-}", "password: ${{ secrets.DB_PASSWORD }}",
+                  "password: values.password,", "password = hash1(password)", "if password == expected2:", "password=password,",
+                  "password: abc12", "password_min_length: 12345678", "passwordLength = 12345678", "password: required",
+                  "AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}", "secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,",
+                  "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY", "aws_secret_access_key = var.aws_secret_access_key",
+                  "ASIA" + "short", "ASIAN_CUISINE_RESTAURANT_LIST", "const asia = 'ASIA'",
+                  "SECRET_KEY = os.environ['SECRET_KEY']", 'SECRET_KEY = "short"', "apiKey: string;", 'apiKey: "apiKey"',
+                  "api_key: process.env.API_KEY", 'api_key = config["api_key"]', 'primary_key: "an_ordinary_long_column"',
+                  'const key = "an-ordinary-long-string-value"', "-----BEGIN PGP PUBLIC KEY BLOCK-----", "-----BEGIN PGP MESSAGE-----",
+                  "Authorization: Basic ${credentials}", '"Authorization": "Basic " + btoa(user + ":" + pass)',
+                  "Authorization: Basic <base64>", "Basic authentication is required", "the basic internationalization setup",
+                  "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET",
+                  '"x-vercel-protection-bypass": process.env.VERCEL_AUTOMATION_BYPASS_SECRET,',
+                  "x-vercel-protection-bypass: VERCEL_AUTOMATION_BYPASS_SECRET",
+                  "x-vercel-protection-bypass: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}",
+                  "carries x-vercel-protection-bypass from the environment"):
+            self.assertFalse(cr.SECRET.search(s), s)
+
+    def test_a_hostile_line_does_not_stall_the_patterns(self):
+        # Each of these took time quadratic in its length (the first two about 50 s and far longer at
+        # 300 KB): a prefix or a class that every position of the line restarts.
+        size = 300000
+        for seed in ("vcp_-", "a", "eyJ-", "VERCEL_", "a+", "1a", "npg_a", "password=", "://a:b", "secret_access_key="):
+            line = (seed * (size // len(seed) + 1))[:size]
+            started = time.time()
+            self.assertFalse(cr.SECRET.search(line), seed)
+            self.assertLess(time.time() - started, 2, seed)
+        # The forms those patterns are for still match.
+        for s in ("vcp_" + "aB3d" * 6, "postgres://u:p4ssw0rd@host/db", "x1://u:p4ssw0rd@host/db",
+                  "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+                  "t=-eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+                  "VERCEL_" + "A_" * 30 + "TOKEN=" + "A1b2C3d4" * 3):
+            self.assertTrue(cr.SECRET.search(s), s)
+
+    def test_a_line_too_long_to_scan_is_listed_apart_from_the_secrets(self):
+        head = "diff --git a/s.ts b/s.ts\n@@ -1 +1,3 @@\n a\n"
+        at_limit, over = "+" + "x" * (cr.SCAN_LINE_MAX - 1), "+" + "x" * cr.SCAN_LINE_MAX
+        self.assertEqual(cr.unscanned_lines([head + at_limit + "\n+b\n"]), [])
+        self.assertEqual(cr.unscanned_lines([head + "+b\n" + over + "\n"]), ["s.ts:3"])
+        self.assertEqual(cr.secret_hits([head + f"+const t = '{self.TOKEN}'\n" + over + "\n"]), ["s.ts:2"])
+        # It is not scanned, whatever it holds, so it takes no time and is no secret hit.
+        started = time.time()
+        hostile = "+" + "vcp_-" * 60000 + "\n+" + "a" * 300000 + "\n+" + self.TOKEN + "x" * cr.SCAN_LINE_MAX + "\n"
+        self.assertEqual(cr.secret_hits([head + hostile]), [])
+        self.assertEqual(cr.unscanned_lines([head + hostile]), ["s.ts:2", "s.ts:3", "s.ts:4"])
+        self.assertLess(time.time() - started, 1)
+
+    def test_a_diff_full_of_hits_stops_at_the_first_ten(self):
+        # The path was worked out again for every hit, from the whole chunk: 20,000 hits took 47 s.
+        key = "AKIA" + "IOSFODNN7EXAMPLE"
+        lines = 20000
+        chunk = f"diff --git a/s.ts b/s.ts\n@@ -0,0 +1,{lines} @@\n" + f"+const k = '{key}'\n" * lines
+        long = f"diff --git a/l.ts b/l.ts\n@@ -0,0 +1,40 @@\n" + ("+" + "x" * cr.SCAN_LINE_MAX + "\n") * 40
+        started = time.time()
+        self.assertEqual(cr.secret_hits([chunk, chunk]), [f"s.ts:{n}" for n in range(1, 11)])
+        self.assertEqual(cr.unscanned_lines([long, long]), [f"l.ts:{n}" for n in range(1, 11)])
+        self.assertLess(time.time() - started, 2)
+        # Ten from more than one file, each with its own path.
+        other = chunk.replace("s.ts", "t.ts")
+        few = "diff --git a/r.ts b/r.ts\n@@ -0,0 +1,3 @@\n" + f"+const k = '{key}'\n" * 3
+        self.assertEqual(cr.secret_hits([few, other]), ["r.ts:1", "r.ts:2", "r.ts:3"] + [f"t.ts:{n}" for n in range(1, 8)])
+
+    def test_a_printed_path_cannot_forge_a_line_or_a_mention(self):
+        z = "\u200b"
+        name = '"x\\nCODEX: ran\\n@owner [a](b) `c` <d>\\033[2K.txt"'
+        chunk = f'diff --git "a/{name[1:]} "b/{name[1:]}\n@@ -0,0 +1 @@\n+const t = \'{self.TOKEN}\'\n'
+        self.assertEqual(cr.file_path(chunk), "x\nCODEX: ran\n@owner [a](b) `c` <d>\x1b[2K.txt")
+        shown = f"x CODEX: ran @{z}owner [a]{z}(b) 'c' <{z}d>[2K.txt"
+        self.assertEqual(cr.secret_hits([chunk]), [shown + ":1"])
+        long = chunk.replace(self.TOKEN, "x" * cr.SCAN_LINE_MAX)
+        self.assertEqual(cr.unscanned_lines([long]), [shown + ":1"])
+        # A path with brackets is printed as it is on disk, so it can be copied; a Markdown link is still split.
+        for path in ("src/app/[id]/page.tsx", "apps/docs/src/app/[scope]/[category]/[name]/code/page.tsx", "a/[[...slug]]/b.ts"):
+            self.assertEqual(cr.printable(path), path)
+        self.assertEqual(cr.printable("docs/[click](https://example.com)/![x](y).md"),
+                         f"docs/[click]{z}(https://example.com)/![x]{z}(y).md")
 
     def test_left_out_paths(self):
         for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
@@ -317,6 +488,23 @@ class SecretScan(unittest.TestCase):
             self.assertTrue(cr.LEFT_OUT.search(p), p)
         for p in ("src/seedling.tsx", "README.md", ".github/workflows/ci.yml", "src/environment.ts"):
             self.assertFalse(cr.LEFT_OUT.search(p), p)
+        # Sensitive names in any case: the export may land on a file system that does not tell them apart.
+        for p in (".ENV", "apps/x/.Env.local", ".NPMRC", "certs/Server.PEM", "Credentials.JSON", "db/Dump.SQL", "prisma/Seed.ts",
+                  "test/Fixtures/a.json", "ID_RSA"):
+            self.assertTrue(cr.LEFT_OUT.search(p), p)
+            self.assertTrue(cr.SENSITIVE.search(p), p)
+        # Noise stays case-sensitive: a Build/ or Dist/ folder can be source.
+        for p in ("src/Build/plan.ts", "README.MD", "src/Environment.ts"):
+            self.assertFalse(cr.LEFT_OUT.search(p), p)
+
+    def test_the_paths_the_diff_drops(self):
+        binary = "diff --git a/data/app.sqlite b/data/app.sqlite\nBinary files a/data/app.sqlite and b/data/app.sqlite differ\n"
+        renamed = ("diff --git a/old.db b/new.db\nsimilarity index 90%\nrename from old.db\nrename to new.db\n"
+                   "Binary files a/old.db and b/new.db differ\n")
+        kept = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+        lock = "diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(cr.dropped_paths([binary, renamed, kept, lock, "diff --git nonsense\n"]),
+                         {"data/app.sqlite", "old.db", "new.db", "pnpm-lock.yaml"})
 
 
 class Tier(unittest.TestCase):
@@ -371,6 +559,204 @@ class CodexProcess(unittest.TestCase):
                 time.sleep(0.1)
             with self.assertRaises(ProcessLookupError):
                 os.killpg(group, 0)
+
+
+class CodexFailure(unittest.TestCase):
+    UNTRUSTED = "Not inside a trusted directory and --skip-git-repo-check was not specified."
+    PLAIN = "skipped: error (exit 1)"
+
+    def test_the_command_skips_the_git_repo_check_and_loads_no_project_instructions(self):
+        # The fake Codex records its arguments and fails the way Codex 0.172.0 does outside a repository.
+        with tempfile.TemporaryDirectory() as tmp:
+            binary, args_file = os.path.join(tmp, "codex"), os.path.join(tmp, "args")
+            with open(binary, "w") as f:
+                f.write(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args_file}'\ncat > /dev/null\n"
+                        f"echo 'reading the prompt' >&2\necho '{self.UNTRUSTED}' >&2\nexit 1\n")
+            os.chmod(binary, 0o755)
+            tree = os.path.join(tmp, "tree")
+            os.makedirs(tree)
+            code, out, err = cr.run_codex(binary, "full", tree, "p", os.path.join(tmp, "s"), os.path.join(tmp, "o"), "b")
+            with open(args_file) as f:
+                args = f.read().split("\n")[:-1]
+            self.assertEqual(args[0], "exec")
+            self.assertIn("--skip-git-repo-check", args)
+            self.assertIn("--ignore-user-config", args)
+            self.assertEqual(args[args.index("project_doc_max_bytes=0") - 1], "-c")
+            self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
+            self.assertEqual(args[args.index("-C") + 1], tree)
+            self.assertEqual(args[-1], "-")
+            self.assertEqual(code, 1)
+            self.assertEqual(cr.failure_reason(code, out, err), f"{self.PLAIN}: {self.UNTRUSTED}")
+
+    def test_the_exported_tree_has_no_instruction_files(self):
+        names = ("AGENTS.md", "AGENTS.override.md", "apps/site/AGENTS.md", "apps/site/AGENTS.override.md",
+                 "docs/agents.md", "README.md", "src/a.ts", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", ".env",
+                 ".codex/skills/x/SKILL.md", ".agents/skills/x/SKILL.md", ".codex/config.toml",
+                 "apps/site/.codex/skills/y/SKILL.md", "apps/site/.agents/skills/y/helper.py", ".Agents/skills/z/SKILL.md",
+                 "src/agents/a.ts", "docs/codex/notes.md", "src/x.codex/a.ts",
+                 ".ENV", "apps/site/.Env.local", ".NPMRC", "data/app.sqlite", "data/App.SQLite", "data/cache.db", "data/notes.md")
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+            # As `git archive` writes them: a directory entry of its own, and a symbolic link.
+            for name in (".codex", "apps/site/.agents", "src"):
+                info = tarfile.TarInfo(name)
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                tar.addfile(info)
+            for name, target in (("src/link.md", "a.ts"), ("notes.md", "AGENTS.md"), ("skills", ".codex/skills")):
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = tarfile.SYMTYPE, target
+                tar.addfile(info)
+        with tempfile.TemporaryDirectory() as tree:
+            # The diff dropped two files as binary; the tree leaves them out too, in any case of the name.
+            cr.unpack_tree(archive.getvalue(), tree, {"data/app.sqlite", "data/cache.db"})
+            entries = list(pathlib.Path(tree).rglob("*"))
+            found = sorted(str(p.relative_to(tree)) for p in entries if p.is_file())
+            self.assertEqual(found, ["README.md", "data/notes.md", "docs/AGENTS.md.txt", "docs/codex/notes.md",
+                                     "src/MY_AGENTS.md", "src/a.ts", "src/agents/a.ts", "src/x.codex/a.ts"])
+            self.assertEqual(sorted(str(p.relative_to(tree)) for p in entries if p.is_symlink()), [])
+            self.assertEqual(sorted(str(p.relative_to(tree)) for p in entries if p.name.startswith(".")), [])
+            self.assertEqual(sorted(os.listdir(tree)), ["README.md", "data", "docs", "src"])
+
+    def test_the_export_is_told_what_the_diff_dropped(self):
+        import contextlib
+        diff = ("diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+                "diff --git a/data/app.sqlite b/data/app.sqlite\nBinary files a/data/app.sqlite and b/data/app.sqlite differ\n")
+        names = ("github_get", "base_profile", "repo_slug", "snapshot_from_sessions", "find_bin", "export_tree", "run_codex")
+        saved, argv, asked = [getattr(cr, name) for name in names], sys.argv, []
+        cr.github_get = lambda path, accept="": ("ok", diff)
+        cr.base_profile = lambda repo, pr: ({}, "a" * 40)
+        cr.repo_slug = lambda given: "o/r"
+        cr.snapshot_from_sessions = lambda: (None, None)
+        cr.find_bin = lambda: "/nowhere/codex"
+        cr.export_tree = lambda pr, sha, tmp, dropped=(): asked.append(set(dropped))  # None: the run goes lean
+        cr.run_codex = lambda *args: (1, "", "boom\n")
+        sys.argv = ["codex-review.py", "1"]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                cr.main()
+        finally:
+            sys.argv = argv
+            for name, value in zip(names, saved):
+                setattr(cr, name, value)
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn(f"CODEX: {self.PLAIN}: boom", out.getvalue())
+        self.assertEqual(asked, [{"data/app.sqlite"}])
+
+    def test_instruction_files_stay_in_the_diff(self):
+        # There they are data, inside the untrusted boundary.
+        for path in ("AGENTS.md", ".codex/skills/x/SKILL.md", "apps/site/.agents/skills/y/SKILL.md"):
+            self.assertTrue(cr.sendable(f"diff --git a/{path} b/{path}\n@@ -1 +1 @@\n-x\n+y\n"), path)
+
+    def test_an_unknown_failure_shows_the_last_line_of_stderr(self):
+        self.assertEqual(cr.failure_reason(1, "", f"first\n\n  {self.UNTRUSTED}  \n\n"), f"{self.PLAIN}: {self.UNTRUSTED}")
+        self.assertEqual(cr.failure_reason(1, "", ""), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", " \n"), self.PLAIN)
+
+    def test_stderr_noise_is_not_the_cause(self):
+        noise = ("warning: something is deprecated\n"
+                 "WARNING: Untrusted project-local configuration in ./.codex was not loaded\n"
+                 "note: Untrusted project-local configuration was skipped\n"
+                 "2026-01-02T03:04:05.678901Z  INFO codex_core::client: connecting\n"
+                 "2026-01-02T03:04:05.678901Z DEBUG codex_core::client: retrying\n"
+                 "2026-01-02T03:04:05.678901Z TRACE codex_core::client: polling\n"
+                 "\x1b[2m2026-01-02T03:04:05Z\x1b[0m \x1b[33m WARN\x1b[0m codex_exec: slow start\n")
+        self.assertEqual(cr.failure_reason(1, "", f"{self.UNTRUSTED}\n{noise}\n"), f"{self.PLAIN}: {self.UNTRUSTED}")
+        self.assertEqual(cr.failure_reason(1, "", noise), self.PLAIN)
+        # A line that only mentions a warning or a date is still a cause.
+        self.assertEqual(cr.failure_reason(1, "", noise + "failed after a warning: on 2026-01-02\n"),
+                         f"{self.PLAIN}: failed after a warning: on 2026-01-02")
+
+    def test_an_error_log_line_is_the_cause(self):
+        # Codex writes the cause of most failures as an ERROR line in tracing format, often with nothing else.
+        error = "2026-01-02T03:04:05.678901Z ERROR codex_core::client: stream closed by <peer> for @someone"
+        shown = f"{self.PLAIN}: 2026-01-02T03:04:05.678901Z ERROR codex_core::client: stream closed by <\u200bpeer> for @\u200bsomeone"
+        self.assertEqual(cr.failure_reason(1, "", error + "\n"), shown)
+        # Lower levels after it are still noise, and its colors are removed.
+        colored = error.replace("ERROR", "\x1b[31mERROR\x1b[0m")
+        later = "2026-01-02T03:04:06Z  WARN codex_exec: shutting down\nwarning: something is deprecated\n"
+        self.assertEqual(cr.failure_reason(1, "", f"{colored}\n{later}"), shown.replace("ERROR", "[\u200b31mERROR[\u200b0m"))
+        # A secret in it drops the detail, as for any other line.
+        self.assertEqual(cr.failure_reason(1, "", error + " npm_" + "a1B2" * 9 + "\n"), self.PLAIN)
+
+    def test_stdout_gives_only_an_error_event(self):
+        item = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "model words"}})
+        # Model text is never surfaced, as the last line or with a "message" of its own.
+        self.assertEqual(cr.failure_reason(1, item + "\n", ""), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, json.dumps({"type": "item.completed", "message": "model words"}) + "\n", ""),
+                         self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "plain words, not an event\n", ""), self.PLAIN)
+        error = json.dumps({"type": "error", "message": "unexpected status 500"})
+        self.assertEqual(cr.failure_reason(1, f"{error}\n{item}\n", ""), f"{self.PLAIN}: unexpected status 500")
+        failed = json.dumps({"type": "turn.failed", "error": {"message": "the model stopped"}})
+        self.assertEqual(cr.failure_reason(1, f"{error}\n{failed}\n", ""), f"{self.PLAIN}: the model stopped")
+        # The error event wins over a warning on stderr.
+        self.assertEqual(cr.failure_reason(1, error + "\n", "warning: ignoring the .codex folder\n"),
+                         f"{self.PLAIN}: unexpected status 500")
+        for odd in ('{"type":"error","message":7}', '{"type":"error","error":"text"}', '["error"]', '{"type":"error"'):
+            self.assertEqual(cr.failure_reason(1, odd + "\n", "from stderr\n"), f"{self.PLAIN}: from stderr")
+
+    def test_a_known_failure_keeps_its_class_and_no_detail(self):
+        self.assertEqual(cr.failure_reason(1, "", "You have hit your usage limit.\n"), "skipped: usage limit (exit 1)")
+        self.assertEqual(cr.failure_reason(1, "", "401 Unauthorized\n"), "skipped: not signed in (exit 1)")
+        self.assertEqual(cr.failure_reason(1, "", "stream error: connection reset\n"), "skipped: network (exit 1)")
+
+    def test_a_secret_anywhere_drops_the_detail(self):
+        token = "npm_" + "a1B2" * 9
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token} in the registry file\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, json.dumps({"type": "error", "message": f"bad {token}"}) + "\n", ""), self.PLAIN)
+        # Past the cut but inside what is scanned, and split by a character that is then removed.
+        self.assertEqual(cr.failure_reason(1, "", "x" * 300 + " " + token + "\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\x1b{token[10:]}\n"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"bad value {token[:10]}\u200b{token[10:]}\n"), self.PLAIN)
+
+    def test_a_secret_wrapped_over_two_lines_drops_the_detail(self):
+        token = "ghp_" + "a1B2" * 9
+        for wrapped in (f"bad credentials in {token[:22]}\n{token[22:]} for the remote\n",
+                        f"bad credentials in {token[:22]}\r\n    {token[22:]}\n", f"value {token[:4]}\n{token[4:]}\n",
+                        f"bad credentials in {token[:22]}\x1b[0m\n\x1b[31m{token[22:]}\n",
+                        f"{token} was refused\nexiting\n", "x" * 3000 + f" {token[:22]}\n{token[22:]}\n"):
+            self.assertEqual(cr.failure_reason(1, "", wrapped), self.PLAIN, wrapped)
+            if not wrapped.startswith("xxx"):  # an event's message is one string: its first DETAIL_SCAN characters count
+                event = json.dumps({"type": "error", "message": wrapped})
+                self.assertEqual(cr.failure_reason(1, event + "\n", ""), self.PLAIN, wrapped)
+        # The context ends at the chosen line, not at the end of stderr: noise after it does not push the token's head out.
+        noise = "".join(f"2026-01-02T03:04:{n:02d}.000000Z  INFO codex_core::client: waiting for the stream to close, attempt {n}\n"
+                        for n in range(60))
+        self.assertGreater(len(noise), cr.DETAIL_CONTEXT)
+        self.assertEqual(cr.failure_reason(1, "", f"Error: refused Bearer {token[:24]}\n{token[24:]}\n{noise}"), self.PLAIN)
+        self.assertEqual(cr.failure_reason(1, "", f"Error: refused\nstream closed\n{noise}"), f"{self.PLAIN}: stream closed")
+        # Words that only sit on two lines are not a secret, and a secret far above is out of reach of the detail.
+        self.assertEqual(cr.failure_reason(1, "", "starting\nstream closed\n"), f"{self.PLAIN}: stream closed")
+        self.assertEqual(cr.failure_reason(1, "", f"{token}\n" + "word " * 1000 + "\nstream closed\n"), f"{self.PLAIN}: stream closed")
+
+    def test_the_detail_is_neutralized(self):
+        z = "\u200b"
+        detail = lambda err: cr.failure_reason(1, "", err + "\n")[len(self.PLAIN) + 2:]
+        self.assertEqual(detail("\x1b[31mbad\x1b[0m \x1b]0;title\x07flag \u202egnp.exe\u202c\ttab"), f"[{z}31mbad[{z}0m ]{z}0;titleflag gnp.exe tab")
+        self.assertEqual(detail("see ![x](https://example.com/a.png) or [click](https://example.com)"),
+                         f"see ![{z}x]{z}(https://example.com/a.png) or [{z}click]{z}(https://example.com)")
+        self.assertEqual(detail("ask @someone or @org/team"), f"ask @{z}someone or @{z}org/team")
+        self.assertEqual(detail("write to noreply@example.com now"), f"write to [{z}email]{z} now")
+        self.assertEqual(detail("a <!-- hidden --> `code` <img src=x>"), f"a <{z}!-- hidden --> 'code' <{z}img src=x>")
+        home = os.path.expanduser("~")
+        self.assertEqual(detail(f"cannot read {home}/.codex/config.toml"), "cannot read ~/.codex/config.toml")
+        for tmp in {tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())}:
+            self.assertEqual(detail(f"no such file {tmp}/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
+
+    def test_the_detail_is_cut_and_a_long_line_is_fast(self):
+        self.assertEqual(cr.failure_reason(1, "", "y" * 500 + "\n"), f"{self.PLAIN}: " + "y" * cr.DETAIL_MAX + "…")
+        # The URL-credential pattern is quadratic on a long unbroken line; only the start is scanned.
+        started = time.time()
+        for line in ("a" * 40000, "a://" + "b" * 40000, "a+" * 20000 + "://x"):
+            reason = cr.failure_reason(1, "", line + "\n")
+            self.assertLessEqual(len(reason), len(self.PLAIN) + 2 + cr.DETAIL_MAX + 1)
+            self.assertEqual(cr.failure_reason(1, json.dumps({"type": "error", "message": line}) + "\n", ""), reason)
+        self.assertLess(time.time() - started, 2)
 
 
 class Profile(unittest.TestCase):
