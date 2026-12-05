@@ -1,4 +1,5 @@
 import argparse, codecs, glob, io, json, os, re, secrets, shutil, signal, subprocess, sys, tarfile, tempfile, time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -21,14 +22,32 @@ SENSITIVE = re.compile(
     r"|(^|/)credentials\.json$"
     r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$")
 LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?:{SENSITIVE.pattern})")
+# Files Codex loads as its own instructions when they are in its working directory. They stay in the
+# diff, as data to review, and never reach the exported tree, where they would be obeyed.
+# The same holds for a .codex/ or .agents/ directory at any depth: Codex loads the skills in it.
+PROJECT_DOCS = re.compile(r"(^|/)AGENTS(\.override)?\.md$|(^|/)\.(codex|agents)(/|$)", re.I)
 SECRET = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\b(sk-[A-Za-z0-9_-]{20,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"
     r"|gh[posur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
+    # npm tokens, Neon passwords and API keys, Vercel's prefixed tokens (personal, integration, app,
+    # refresh, AI Gateway). A Neon password ends the word and holds a capital or a digit; a Vercel
+    # token holds both. Identifiers such as npg_connectionpool or vcr_cassette_dir_for_tests hold
+    # neither, so they are not taken for one.
+    r"|npm_[A-Za-z0-9]{36,}|napi_[A-Za-z0-9]{40,}|npg_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12,}\b"
+    r"|vc[pciark]_(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:[^\s@/'\"]{6,}@"
-    r"|(?i:password|passwd|secret)\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
+    # Vercel's older tokens have no prefix, so they are caught by the variable they are assigned to
+    # (a prefixed name too: NEXT_PUBLIC_VERCEL_TOKEN, app_vercel_token) or the --token flag they follow.
+    r"|(?<![A-Za-z0-9])(?i:VERCEL_[A-Z0-9_]*(?:TOKEN|SECRET))[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
+    r"|--token[=\s]\s*[\"']?[A-Za-z0-9_-]{24,}"
+    # A bearer token in a header, and a credential in a query string (?token=, &api_key=, &client_secret=).
+    r"|\b(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,}"
+    r"|[?&][A-Za-z0-9_.-]{0,40}(?i:token|key|secret)=[A-Za-z0-9._-]{16,}"
+    # The quote before the colon is JSON's: {"password": "…"}, {"client_secret": "…"}.
+    r"|(?i:password|passwd|secret)[\"']?\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
 FAILURES = [
     ("usage limit", re.compile(r"usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached"
                                r"|spend control|purchase more|upgrade to|credits", re.I)),
@@ -351,10 +370,17 @@ def export_tree(pr, sha, tmp):
         return None
     tree = os.path.join(tmp, "tree")
     os.makedirs(tree)
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        members = [m for m in tar.getmembers() if (m.isfile() or m.isdir()) and not LEFT_OUT.search(m.name)]
-        tar.extractall(tree, members=members, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    unpack_tree(archive.stdout, tree)
     return tree
+
+
+def unpack_tree(archive, tree):
+    """Unpack a tar of the PR head into `tree`: files and directories only, without LEFT_OUT paths and
+    without the instruction files and skill directories Codex would load from there (PROJECT_DOCS)."""
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = [m for m in tar.getmembers() if (m.isfile() or m.isdir())
+                   and not LEFT_OUT.search(m.name) and not PROJECT_DOCS.search(m.name)]
+        tar.extractall(tree, members=members, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
 
 
 def split_files(diff):
@@ -434,12 +460,109 @@ def classify(text):
     return next((name for name, pattern in FAILURES if pattern.search(text)), "error")
 
 
+DETAIL_MAX = 200
+DETAIL_SCAN = 1000
+ERROR_EVENTS = {"error", "turn.failed"}
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+ZWSP = "\u200b"
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# Lines of stderr that are not the cause of a failure: warnings, the notice about a project's own
+# configuration, and log lines in tracing format (a timestamp, then a level).
+STDERR_NOISE = re.compile(r"warning:|.*Untrusted project-local configuration"
+                          r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+(TRACE|DEBUG|INFO|WARN|ERROR)\b", re.I)
+
+
+def stderr_cause(err):
+    """The last non-empty line of stderr that is not STDERR_NOISE, or None."""
+    for line in reversed(err.splitlines()):
+        start = ANSI.sub("", line[:DETAIL_SCAN]).strip()
+        if start and not STDERR_NOISE.match(start):
+            return line
+    return None
+
+
+def error_event_message(out):
+    """The message of the last error event in Codex's --json output (stdout, one event per line), or
+    None. Any other line is ignored: an item event carries model text, which is never surfaced."""
+    for line in reversed(out.splitlines()[-200:]):
+        if '"error"' not in line and '"turn.failed"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("type") not in ERROR_EVENTS:
+            continue
+        nested = event.get("error")
+        message = event.get("message") or (nested.get("message") if isinstance(nested, dict) else None)
+        if isinstance(message, str) and message.strip():
+            return message
+    return None
+
+
+def unformatted(text):
+    """Text without control and format characters (categories Cc and Cf: ESC and the sequences it
+    starts, bidi overrides, zero-width characters), with each run of white space as one space."""
+    return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) not in ("Cc", "Cf"))
+
+
+def local_paths():
+    """(path, replacement) for the home and temp directories, as given and resolved, longest first."""
+    pairs = set()
+    for path, name in ((os.path.expanduser("~"), "~"), (tempfile.gettempdir(), "<tmp>")):
+        for form in (path, os.path.realpath(path)):
+            if len(form.rstrip("/")) > 1 and form != "~":
+                pairs.add((form.rstrip("/"), name))
+    return sorted(pairs, key=lambda pair: -len(pair[0]))
+
+
+def failure_detail(out, err):
+    """What Codex said about a failure, safe to print and to post in a review, or None. The source is
+    the last error event on stdout, else the last line of stderr that is not noise (stderr_cause). At
+    most DETAIL_SCAN characters are looked at, so no pattern runs on a long line. A secret-like string
+    anywhere drops the detail whole. What is left has no control or format characters, local path, email address,
+    mention, backtick or opening "<", and is cut to DETAIL_MAX characters."""
+    text = error_event_message(out)
+    if text is None:
+        text = stderr_cause(err)
+    if text is None:
+        return None
+    raw = text[:DETAIL_SCAN]
+    text = unformatted(raw)
+    # Both forms are scanned: a control character inside a token would hide it until it is removed.
+    if SECRET.search(raw) or SECRET.search(text):
+        return None
+    for path, name in local_paths():
+        text = text.replace(path, name)
+    text = EMAIL.sub("[email]", text)
+    text = text.replace("@", "@" + ZWSP).replace("`", "'").replace("<", "<" + ZWSP)
+    if len(text) > DETAIL_MAX:
+        text = text[:DETAIL_MAX].rstrip() + "…"
+    return text or None
+
+
+def failure_reason(code, out, err):
+    """Why a failed Codex run is skipped. The known classes print as they are; a failure of no known
+    class carries failure_detail, so the cause is not lost."""
+    kind = classify((err + chr(10) + out)[-4000:])
+    reason = f"skipped: {kind} (exit {code})"
+    detail = failure_detail(out, err) if kind == "error" else None
+    return f"{reason}: {detail}" if detail else reason
+
+
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
     """Codex in its own process group, so a timeout kills it and not just the shell around it."""
-    # --ignore-user-config: Codex gets none of the user's MCP servers, plugins or hooks, only
-    # its login. It is an outside reviewer: it reads the diff and the exported tree, and touches nothing.
-    cmd = [binary, "exec", "--ignore-user-config", "--sandbox", "read-only", "--json",
-           "--output-schema", schema_path, "-o", out_path, "-C", cwd]
+    # --ignore-user-config: Codex reads no user config file, so none of the MCP servers, hooks and
+    # settings in it, and keeps its login. It does not stop skill discovery: the names of the user's own
+    # skills (~/.agents/skills) are still listed to the model. Skills in the reviewed tree are kept out
+    # by leaving them out of the export (PROJECT_DOCS). It is an outside reviewer: it reads the diff
+    # and the exported tree, and touches nothing.
+    # --skip-git-repo-check: the working directory is a temporary export, not a git repository, and
+    # Codex refuses to start in one without it ("Not inside a trusted directory").
+    # project_doc_max_bytes=0: with the repository check off, Codex would load an AGENTS.md from the
+    # working directory as instructions; the tree is the pull request's, so it is data and never that.
+    cmd = [binary, "exec", "--ignore-user-config", "--skip-git-repo-check", "-c", "project_doc_max_bytes=0",
+           "--sandbox", "read-only", "--json", "--output-schema", schema_path, "-o", out_path, "-C", cwd]
     if tier == "lean":
         cmd += ["-c", 'model_reasoning_effort="medium"']
     proc = subprocess.Popen(cmd + ["-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -551,7 +674,7 @@ def main():
             say("skipped: Codex timed out", budget)
         result = open(out_path).read().strip() if os.path.exists(out_path) else ""
         if code != 0 or not result:
-            say(f"skipped: {classify((err + chr(10) + out)[-4000:])} (exit {code})", budget)
+            say(failure_reason(code, out, err), budget)
     try:
         findings = json.loads(result)
     except ValueError:
