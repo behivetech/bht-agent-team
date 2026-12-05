@@ -24,22 +24,30 @@ SENSITIVE = re.compile(
 LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?:{SENSITIVE.pattern})")
 # Files Codex loads as its own instructions when they are in its working directory. They stay in the
 # diff, as data to review, and never reach the exported tree, where they would be obeyed.
-PROJECT_DOCS = re.compile(r"(^|/)AGENTS(\.override)?\.md$", re.I)
+# The same holds for a .codex/ or .agents/ directory at any depth: Codex loads the skills in it.
+PROJECT_DOCS = re.compile(r"(^|/)AGENTS(\.override)?\.md$|(^|/)\.(codex|agents)(/|$)", re.I)
 SECRET = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\b(sk-[A-Za-z0-9_-]{20,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"
     r"|gh[posur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
-    # npm tokens, Neon passwords, Vercel's prefixed tokens (personal, integration, app, refresh, AI Gateway).
-    # A Neon password holds a digit and ends the word, and no value holds "_" or "-", so identifiers
-    # such as npg_connection or vcr_cassette_dir_for_tests are not taken for one.
-    r"|npm_[A-Za-z0-9]{36,}|npg_(?=[A-Za-z]*[0-9])[A-Za-z0-9]{12,}\b|vc[pciark]_[A-Za-z0-9]{24,}"
+    # npm tokens, Neon passwords and API keys, Vercel's prefixed tokens (personal, integration, app,
+    # refresh, AI Gateway). A Neon password ends the word and holds a capital or a digit; a Vercel
+    # token holds both. Identifiers such as npg_connectionpool or vcr_cassette_dir_for_tests hold
+    # neither, so they are not taken for one.
+    r"|npm_[A-Za-z0-9]{36,}|napi_[A-Za-z0-9]{40,}|npg_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12,}\b"
+    r"|vc[pciark]_(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:[^\s@/'\"]{6,}@"
-    # Vercel's older tokens have no prefix, so they are caught by the variable they are assigned to.
-    # (a prefixed name too: NEXT_PUBLIC_VERCEL_TOKEN, APP_VERCEL_TOKEN).
-    r"|(?<![A-Za-z0-9])VERCEL_[A-Z0-9_]*(?:TOKEN|SECRET)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
-    r"|(?i:password|passwd|secret)\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
+    # Vercel's older tokens have no prefix, so they are caught by the variable they are assigned to
+    # (a prefixed name too: NEXT_PUBLIC_VERCEL_TOKEN, app_vercel_token) or the --token flag they follow.
+    r"|(?<![A-Za-z0-9])(?i:VERCEL_[A-Z0-9_]*(?:TOKEN|SECRET))[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
+    r"|--token[=\s]\s*[\"']?[A-Za-z0-9_-]{24,}"
+    # A bearer token in a header, and a credential in a query string (?token=, &api_key=, &client_secret=).
+    r"|\b(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,}"
+    r"|[?&][A-Za-z0-9_.-]{0,40}(?i:token|key|secret)=[A-Za-z0-9._-]{16,}"
+    # The quote before the colon is JSON's: {"password": "…"}, {"client_secret": "…"}.
+    r"|(?i:password|passwd|secret)[\"']?\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
 FAILURES = [
     ("usage limit", re.compile(r"usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached"
                                r"|spend control|purchase more|upgrade to|credits", re.I)),
@@ -368,7 +376,7 @@ def export_tree(pr, sha, tmp):
 
 def unpack_tree(archive, tree):
     """Unpack a tar of the PR head into `tree`: files and directories only, without LEFT_OUT paths and
-    without the instruction files Codex would load from there (PROJECT_DOCS)."""
+    without the instruction files and skill directories Codex would load from there (PROJECT_DOCS)."""
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         members = [m for m in tar.getmembers() if (m.isfile() or m.isdir())
                    and not LEFT_OUT.search(m.name) and not PROJECT_DOCS.search(m.name)]
@@ -457,6 +465,20 @@ DETAIL_SCAN = 1000
 ERROR_EVENTS = {"error", "turn.failed"}
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 ZWSP = "\u200b"
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# Lines of stderr that are not the cause of a failure: warnings, the notice about a project's own
+# configuration, and log lines in tracing format (a timestamp, then a level).
+STDERR_NOISE = re.compile(r"warning:|.*Untrusted project-local configuration"
+                          r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+(TRACE|DEBUG|INFO|WARN|ERROR)\b", re.I)
+
+
+def stderr_cause(err):
+    """The last non-empty line of stderr that is not STDERR_NOISE, or None."""
+    for line in reversed(err.splitlines()):
+        start = ANSI.sub("", line[:DETAIL_SCAN]).strip()
+        if start and not STDERR_NOISE.match(start):
+            return line
+    return None
 
 
 def error_event_message(out):
@@ -496,13 +518,13 @@ def local_paths():
 
 def failure_detail(out, err):
     """What Codex said about a failure, safe to print and to post in a review, or None. The source is
-    the last error event on stdout, else the last non-empty line of stderr. At most DETAIL_SCAN
-    characters are looked at, so no pattern runs on a long line. A secret-like string anywhere drops
-    the detail whole. What is left has no control or format characters, local path, email address,
+    the last error event on stdout, else the last line of stderr that is not noise (stderr_cause). At
+    most DETAIL_SCAN characters are looked at, so no pattern runs on a long line. A secret-like string
+    anywhere drops the detail whole. What is left has no control or format characters, local path, email address,
     mention, backtick or opening "<", and is cut to DETAIL_MAX characters."""
     text = error_event_message(out)
     if text is None:
-        text = next((line for line in reversed(err.splitlines()) if line.strip()), None)
+        text = stderr_cause(err)
     if text is None:
         return None
     raw = text[:DETAIL_SCAN]
@@ -530,8 +552,11 @@ def failure_reason(code, out, err):
 
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
     """Codex in its own process group, so a timeout kills it and not just the shell around it."""
-    # --ignore-user-config: Codex gets none of the user's MCP servers, plugins or hooks, only
-    # its login. It is an outside reviewer: it reads the diff and the exported tree, and touches nothing.
+    # --ignore-user-config: Codex reads no user config file, so none of the MCP servers, hooks and
+    # settings in it, and keeps its login. It does not stop skill discovery: the names of the user's own
+    # skills (~/.agents/skills) are still listed to the model. Skills in the reviewed tree are kept out
+    # by leaving them out of the export (PROJECT_DOCS). It is an outside reviewer: it reads the diff
+    # and the exported tree, and touches nothing.
     # --skip-git-repo-check: the working directory is a temporary export, not a git repository, and
     # Codex refuses to start in one without it ("Not inside a trusted directory").
     # project_doc_max_bytes=0: with the repository check off, Codex would load an AGENTS.md from the

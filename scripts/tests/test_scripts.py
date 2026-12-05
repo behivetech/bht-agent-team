@@ -306,7 +306,8 @@ class SecretScan(unittest.TestCase):
     def test_patterns(self):
         for s in ("sk_test_abcdefghijklmnopqrstu", "whsec_abcdefghijklmnopq", "ghs_" + "a" * 31,
                   "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
-                  'password = "hunter22x"', "postgres://u:p4ssw0rd@host/db"):
+                  'password = "hunter22x"', "postgres://u:p4ssw0rd@host/db",
+                  '{"password": "hunter22x"}', '{"client_secret": "abcdef123456"}', "{'db_passwd': 'hunter22x'}"):
             self.assertTrue(cr.SECRET.search(s), s)
         for s in ("const password = process.env.DB_PASSWORD", "sk_test_short", "https://example.com/path"):
             self.assertFalse(cr.SECRET.search(s), s)
@@ -315,7 +316,13 @@ class SecretScan(unittest.TestCase):
         # Synthetic values in each token's shape; none was ever issued.
         for s in ("npm_" + "a1B2" * 9, "//registry.npmjs.org/:_authToken=npm_" + "x" * 40,
                   "npg_" + "Ab3dEf7hIj2k", "PGPASSWORD=npg_" + "z9" * 6,
-                  "vcp_" + "a" * 24, "vci_" + "b" * 30, "vca_" + "c" * 30, "vcr_" + "d" * 30, "vck_" + "e" * 30,
+                  "npg_" + "AbcdEfghIjkl", "npg_" + "abcdefgh1jkl", "napi_" + "a1b2c3d4" * 5,
+                  "vcp_" + "aB3d" * 6, "vci_" + "bC4-e_" * 5, "vca_" + "cD5e" * 8, "vcr_" + "dE6f" * 8, "vck_" + "eF7g" * 8,
+                  "vercel deploy --token " + "A1b2C3d4" * 3, "--token=" + "a1b2c3d4" * 3, "vercel_token: '" + "a1b2c3d4" * 3 + "'",
+                  "next_public_Vercel_Token=" + "a1b2c3d4" * 3,
+                  "Authorization: Bearer " + "abc.DEF-123_~+/" * 2, "bearer\t" + "a" * 20,
+                  "https://api.example.com/v1?token=" + "a1b2c3d4" * 2, "/hook?x=1&api_key=" + "a1-b2.c3_" * 2,
+                  "?client_secret=" + "s" * 16, "&ACCESS_TOKEN=" + "t" * 16,
                   "VERCEL_TOKEN=" + "A1b2C3d4" * 3, 'VERCEL_AUTOMATION_BYPASS_SECRET: "' + "q" * 32 + '"',
                   '"VERCEL_TOKEN": "' + "A1b2C3d4" * 3 + '"',
                   "postgres://app:npg_" + "Ab3dEf7hIj2k" + "@ep-x.neon.tech/db",
@@ -327,7 +334,12 @@ class SecretScan(unittest.TestCase):
                   # Ordinary identifiers that start like a token.
                   "npg_connection", "npg_password_here", "const npg_settings = 1", "npg_connectionpool",
                   "npg_settings2_for_the_pool", "vcr_cassette_dir_for_integration_tests",
-                  "vca_feature_flag_default_value_x", "vcp_" + "a" * 20 + "_" + "b" * 20):
+                  "vca_feature_flag_default_value_x", "vcp_" + "a" * 20 + "_" + "b" * 20,
+                  "npg_settings", "napi_" + "a" * 39, "vcp_" + "a1b2" * 8, "vcp_" + "aBcD" * 8,
+                  "vercel deploy --token $VERCEL_TOKEN", '--token "${{ secrets.VERCEL_TOKEN }}"', "--token short",
+                  "Authorization: Bearer ${token}", "Bearer authentication is required", "Bearer {token}",
+                  "?token=short", "const key=someLongIdentifierName", "token=process.env.API_TOKEN_VALUE",
+                  "/search?q=a-long-search-term-here&page=2", '{"password": process.env.DB_PASSWORD}', '{"secret": ""}'):
             self.assertFalse(cr.SECRET.search(s), s)
 
     def test_left_out_paths(self):
@@ -421,7 +433,10 @@ class CodexFailure(unittest.TestCase):
 
     def test_the_exported_tree_has_no_instruction_files(self):
         names = ("AGENTS.md", "AGENTS.override.md", "apps/site/AGENTS.md", "apps/site/AGENTS.override.md",
-                 "docs/agents.md", "README.md", "src/a.ts", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", ".env")
+                 "docs/agents.md", "README.md", "src/a.ts", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", ".env",
+                 ".codex/skills/x/SKILL.md", ".agents/skills/x/SKILL.md", ".codex/config.toml",
+                 "apps/site/.codex/skills/y/SKILL.md", "apps/site/.agents/skills/y/helper.py", ".Agents/skills/z/SKILL.md",
+                 "src/agents/a.ts", "docs/codex/notes.md", "src/x.codex/a.ts")
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
             for name in names:
@@ -431,14 +446,31 @@ class CodexFailure(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tree:
             cr.unpack_tree(archive.getvalue(), tree)
             found = sorted(str(p.relative_to(tree)) for p in pathlib.Path(tree).rglob("*") if p.is_file())
-        self.assertEqual(found, ["README.md", "docs/AGENTS.md.txt", "src/MY_AGENTS.md", "src/a.ts"])
-        # The files stay in the diff: there they are data, inside the untrusted boundary.
-        self.assertTrue(cr.sendable("diff --git a/AGENTS.md b/AGENTS.md\n@@ -1 +1 @@\n-x\n+y\n"))
+        self.assertEqual(found, ["README.md", "docs/AGENTS.md.txt", "docs/codex/notes.md", "src/MY_AGENTS.md",
+                                 "src/a.ts", "src/agents/a.ts", "src/x.codex/a.ts"])
+        self.assertEqual(sorted(p.name for p in pathlib.Path(tree).glob(".*")), [])
+
+    def test_instruction_files_stay_in_the_diff(self):
+        # There they are data, inside the untrusted boundary.
+        for path in ("AGENTS.md", ".codex/skills/x/SKILL.md", "apps/site/.agents/skills/y/SKILL.md"):
+            self.assertTrue(cr.sendable(f"diff --git a/{path} b/{path}\n@@ -1 +1 @@\n-x\n+y\n"), path)
 
     def test_an_unknown_failure_shows_the_last_line_of_stderr(self):
         self.assertEqual(cr.failure_reason(1, "", f"first\n\n  {self.UNTRUSTED}  \n\n"), f"{self.PLAIN}: {self.UNTRUSTED}")
         self.assertEqual(cr.failure_reason(1, "", ""), self.PLAIN)
         self.assertEqual(cr.failure_reason(1, "", " \n"), self.PLAIN)
+
+    def test_stderr_noise_is_not_the_cause(self):
+        noise = ("warning: something is deprecated\n"
+                 "WARNING: Untrusted project-local configuration in ./.codex was not loaded\n"
+                 "note: Untrusted project-local configuration was skipped\n"
+                 "2026-01-02T03:04:05.678901Z ERROR codex_core::client: stream closed\n"
+                 "\x1b[2m2026-01-02T03:04:05Z\x1b[0m \x1b[33m WARN\x1b[0m codex_exec: slow start\n")
+        self.assertEqual(cr.failure_reason(1, "", f"{self.UNTRUSTED}\n{noise}\n"), f"{self.PLAIN}: {self.UNTRUSTED}")
+        self.assertEqual(cr.failure_reason(1, "", noise), self.PLAIN)
+        # A line that only mentions a warning or a date is still a cause.
+        self.assertEqual(cr.failure_reason(1, "", noise + "failed after a warning: on 2026-01-02\n"),
+                         f"{self.PLAIN}: failed after a warning: on 2026-01-02")
 
     def test_stdout_gives_only_an_error_event(self):
         item = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "model words"}})
