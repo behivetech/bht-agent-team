@@ -26,28 +26,51 @@ LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?:{SENSITIVE.pattern})")
 # diff, as data to review, and never reach the exported tree, where they would be obeyed.
 # The same holds for a .codex/ or .agents/ directory at any depth: Codex loads the skills in it.
 PROJECT_DOCS = re.compile(r"(^|/)AGENTS(\.override)?\.md$|(^|/)\.(codex|agents)(/|$)", re.I)
+# Every repetition that a failed match would walk again from the next start is bounded or anchored,
+# so the time is linear in the line's length: a diff is hostile input (see SCAN_LINE_MAX too).
 SECRET = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
     r"|\b(sk-[A-Za-z0-9_-]{20,}|[sr]k_(live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"
     r"|gh[posur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}"
-    r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
+    # AWS key ids: long-lived (AKIA) and temporary (ASIA).
+    r"|A[KS]IA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}"
     # npm tokens, Neon passwords and API keys, Vercel's prefixed tokens (personal, integration, app,
     # refresh, AI Gateway). A Neon password ends the word and holds a capital or a digit; a Vercel
-    # token holds both. Identifiers such as npg_connectionpool or vcr_cassette_dir_for_tests hold
-    # neither, so they are not taken for one.
+    # token holds both (within its first 200 characters). Identifiers such as npg_connectionpool or
+    # vcr_cassette_dir_for_tests hold neither, so they are not taken for one.
     r"|npm_[A-Za-z0-9]{36,}|napi_[A-Za-z0-9]{40,}|npg_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12,}\b"
-    r"|vc[pciark]_(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,}"
-    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
-    r"|[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:[^\s@/'\"]{6,}@"
+    r"|vc[pciark]_(?=[A-Za-z0-9_-]{0,200}[0-9])(?=[A-Za-z0-9_-]{0,200}[A-Z])[A-Za-z0-9_-]{24,})"
+    # A JWT, found from its second part (".eyJ" after ten or more characters of the first).
+    r"|(?<=[A-Za-z0-9_-]{10})\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    # A password in a URL, found from the "://" that ends the scheme.
+    r"|(?<=[a-z0-9+.-])://[^\s:/@'\"]+:[^\s@/'\"]{6,}@"
     # Vercel's older tokens have no prefix, so they are caught by the variable they are assigned to
     # (a prefixed name too: NEXT_PUBLIC_VERCEL_TOKEN, app_vercel_token) or the --token flag they follow.
-    r"|(?<![A-Za-z0-9])(?i:VERCEL_[A-Z0-9_]*(?:TOKEN|SECRET))[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
+    r"|(?<![A-Za-z0-9])(?i:VERCEL_[A-Z0-9_]{0,80}(?:TOKEN|SECRET))[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{24,}"
     r"|--token[=\s]\s*[\"']?[A-Za-z0-9_-]{24,}"
-    # A bearer token in a header, and a credential in a query string (?token=, &api_key=, &client_secret=).
+    # The deployment protection bypass as a header or query literal: its value holds a digit.
+    r"|(?i:x-vercel-protection-bypass)[\"']?\s*[:=]\s*[\"']?(?=[A-Za-z0-9_-]{16})[A-Za-z_-]*[0-9]"
+    # An AWS secret access key assigned in any spelling (AWS_SECRET_ACCESS_KEY=, "aws_secret_access_key": "…",
+    # secretAccessKey: "…").
+    r"|(?i:secret_?access_?key)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}"
+    # A bearer token or basic credentials in a header, and a credential in a query string (?token=,
+    # &api_key=, &client_secret=).
     r"|\b(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,}"
+    r"|(?i:authorization)[\"']?\s*[:=]\s*[\"']?(?i:basic)\s+[A-Za-z0-9+/=]{8,}"
     r"|[?&][A-Za-z0-9_.-]{0,40}(?i:token|key|secret)=[A-Za-z0-9._-]{16,}"
     # The quote before the colon is JSON's: {"password": "…"}, {"client_secret": "…"}.
-    r"|(?i:password|passwd|secret)[\"']?\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")
+    r"|(?i:password|passwd|secret)[\"']?\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']"
+    # A quoted value of 16 or more characters assigned to a key or token name: SECRET_KEY = "…", api_key: "…".
+    r"|(?i:(?:secret|api|access|auth|private|encryption|signing)[_-]?key|(?:api|access|auth|refresh)[_-]?token)"
+    r"[\"']?\s*[:=]\s*[\"'][^\"'\s]{16,}[\"']"
+    # An unquoted password (PASSWORD=value, YAML password: value): the value is one literal-looking
+    # word of six or more characters that holds a digit and ends at white space, "," or ";". A type
+    # (password: string) or an expression (password = os.environ[...]) is not one.
+    r"|(?i:password|passwd)[\"']?\s*[:=]\s*(?=[A-Za-z0-9!#%^*_+~@-]{6})[A-Za-z!#%^*_+~@-]*[0-9]"
+    r"[A-Za-z0-9!#%^*_+~@-]*(?![^\s,;])")
+# A longer line of the diff is not scanned: it counts as a hit, so the run refuses instead of
+# spending the time a pattern could take on it, and never passes unscanned.
+SCAN_LINE_MAX = 20000
 FAILURES = [
     ("usage limit", re.compile(r"usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached"
                                r"|spend control|purchase more|upgrade to|credits", re.I)),
@@ -429,7 +452,8 @@ def sendable(chunk):
 def secret_hits(chunks):
     """file:line of every secret-looking string anywhere in the kept diff: hunk lines, the file
     headers and the function context git puts after a hunk header all reach Codex, so all are
-    scanned; only hunk lines count toward the reported line numbers."""
+    scanned; only hunk lines count toward the reported line numbers. A line longer than
+    SCAN_LINE_MAX is a hit without being scanned."""
     hits = []
     for chunk in chunks:
         line_no = -1
@@ -441,9 +465,10 @@ def secret_hits(chunks):
             removed = in_hunk and line.startswith("-")
             if in_hunk and not removed:
                 line_no += 1
-            if SECRET.search(line):
+            too_long = len(line) > SCAN_LINE_MAX
+            if too_long or SECRET.search(line):
                 where = "header" if not in_hunk else (f"{line_no + 1} (removed line)" if removed else str(line_no))
-                hits.append(f"{file_path(chunk)}:{where}")
+                hits.append(f"{file_path(chunk)}:{where}" + (" (line too long to scan)" if too_long else ""))
     return hits
 
 
@@ -467,9 +492,10 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 ZWSP = "\u200b"
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Lines of stderr that are not the cause of a failure: warnings, the notice about a project's own
-# configuration, and log lines in tracing format (a timestamp, then a level).
+# configuration, and log lines in tracing format (a timestamp, then a level) below ERROR. An ERROR
+# line is kept: Codex writes the cause of most failures that way.
 STDERR_NOISE = re.compile(r"warning:|.*Untrusted project-local configuration"
-                          r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+(TRACE|DEBUG|INFO|WARN|ERROR)\b", re.I)
+                          r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+(TRACE|DEBUG|INFO|WARN)\b", re.I)
 
 
 def stderr_cause(err):
