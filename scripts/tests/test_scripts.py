@@ -927,6 +927,15 @@ class SetupProjectIssueTemplate(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(text, "name: Mine\n")
         self.assertIn("left as it is", r.stdout)
+        self.assertIn(str(REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml"), r.stdout)
+
+    def test_it_keeps_the_teams_own_copy_current(self):
+        current = (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text()
+        marked = current.splitlines(True)[0] + "name: Older\n"
+        self.assertEqual(self.run_setup(marked)[1], current)
+        # The 1.0.0 copy had no marker line: the current template without it.
+        legacy = "".join(current.splitlines(True)[1:])
+        self.assertEqual(self.run_setup(legacy)[1], current)
 
 
 class PlanningProjects(unittest.TestCase):

@@ -29,7 +29,7 @@ Releases fix mistakes the agents were making and add what people asked for. Noth
    git commit -m "chore: update the agent team"
    ```
 7. Restart Claude Code, or type `/reload-plugins` in an open session.
-8. If the update added sections to `CLAUDE.md`, run `/bht-team:setup-project <owner>/<repo> --refresh` in a session. It asks about each new one, with its guide.
+8. If the update added sections to `CLAUDE.md`, run `/bht-team:setup-project <owner>/<repo> --refresh` in a session (`/bht-setup-project` in a repo with its own copy from `init`). It asks about each new one, with its guide.
 9. Repeat steps 2 to 8 in each other repo that uses the team. The plugin itself is already updated; the later runs only refresh each repo.
 
 **Why there's no auto-update:** the plugin is pinned to one release, so every computer and every repo runs the same agents until you choose to move. Turning on auto-update in `/plugin` does nothing for it. The update command is the one way to move.

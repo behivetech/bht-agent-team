@@ -195,8 +195,9 @@ merged, try these in order.
    /${SKILL_PREFIX}welcome
    \`\`\`
 
-3. Once per repo, set up its settings: the GitHub Project it plans in, the repo profile, and whether
-   to turn on Figma design and the QA agent. It explains each one and asks before it changes anything:
+3. Once per repo, set up its settings. It first creates the workflow labels and writes the repo profile,
+   the issue template and a starter \`CLAUDE.md\` if there is none, then asks which GitHub Project the
+   repo plans in and whether to turn on Figma design and the QA agent, explaining each one:
 
    \`\`\`
    /${SKILL_PREFIX}setup-project <owner>/<repo>

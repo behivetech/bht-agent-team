@@ -251,6 +251,10 @@ test("setup-project is copied as /bht-setup-project, with its script and everyth
   assert.ok(reads.length > 3);
   assert.deepEqual(reads.filter((path) => !files.some((file) => file.path === path)), []);
   assert.match(gettingStarted(), /\/bht-setup-project <owner>\/<repo>/);
+  // The guides are copied as written, for both the plugin and a copy: each one naming the plugin's command names the copy's too.
+  const guides = files.filter((file) => file.path.includes("/guides/") && file.content.includes("/bht-team:setup-project"));
+  assert.ok(guides.length > 0);
+  assert.deepEqual(guides.filter((file) => !file.content.includes("/bht-setup-project")).map((file) => file.path), []);
 });
 
 test("the security packet describes every hook, and says how to uninstall", () => {

@@ -52,14 +52,16 @@ while IFS=$'\t' read -r name color desc; do
 done <<< "$LABELS"
 
 mkdir -p "$DIR/.github/ISSUE_TEMPLATE"
-# feature.yml is a common name, so a different one already there is the owner's own: never overwrite it.
-if [ ! -f "$DIR/.github/ISSUE_TEMPLATE/feature.yml" ]; then
-  cp "$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml" "$DIR/.github/ISSUE_TEMPLATE/feature.yml"
-  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml"
-elif cmp -s "$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml" "$DIR/.github/ISSUE_TEMPLATE/feature.yml"; then
-  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml (already current)"
+# feature.yml is a common name, so one already there is replaced only when it is the team's own: it
+# starts with the team's marker line, or it is the 1.0.0 copy, which had no marker. Anything else is the owner's.
+TEAM_TEMPLATE="$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml"
+OWN_TEMPLATE="$DIR/.github/ISSUE_TEMPLATE/feature.yml"
+if [ ! -f "$OWN_TEMPLATE" ] || head -n 1 "$OWN_TEMPLATE" | grep -q '^# bht-team issue template' ||
+  [ "$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$OWN_TEMPLATE")" = "5c01d7169370712ab0f7ac14c09bdc55aa5c877d11d67f5a5e5a8d3d5762fd43" ]; then
+  cp "$TEAM_TEMPLATE" "$OWN_TEMPLATE"
+  echo "Issue template: $OWN_TEMPLATE"
 else
-  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml is different from the team's, so it was left as it is. Compare it with templates/.github/ISSUE_TEMPLATE/feature.yml and copy over what you want."
+  echo "Issue template: $OWN_TEMPLATE is your own, so it was left as it is. The team's is $TEAM_TEMPLATE; copy over what you want."
 fi
 
 mkdir -p "$DIR/.claude"
@@ -109,5 +111,5 @@ if ! grep -q '^- Flow: ' "$DIR/CLAUDE.md" || grep -q 'Flow: <release train' "$DI
 fi
 # QA is opt-in: the choice lives in CLAUDE.md '## Release and QA' (on with every line filled, or off).
 if ! grep -q '^## Release and QA' "$DIR/CLAUDE.md" || grep -q 'QA agent: <on or off>' "$DIR/CLAUDE.md"; then
-  echo "QA agent: not chosen yet. setup-project explains it and asks; until then /qa-release stops (setup-guides: qa-agent.md)."
+  echo "QA agent: not chosen yet. setup-project explains it and asks; until then /bht-team:qa-release stops (setup-guides: qa-agent.md)."
 fi
