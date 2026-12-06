@@ -58,8 +58,12 @@ TEAM_TEMPLATE="$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml"
 OWN_TEMPLATE="$DIR/.github/ISSUE_TEMPLATE/feature.yml"
 if [ ! -f "$OWN_TEMPLATE" ] || head -n 1 "$OWN_TEMPLATE" | grep -q '^# bht-team issue template' ||
   [ "$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$OWN_TEMPLATE")" = "5c01d7169370712ab0f7ac14c09bdc55aa5c877d11d67f5a5e5a8d3d5762fd43" ]; then
+  if [ -f "$OWN_TEMPLATE" ] && ! cmp -s "$TEAM_TEMPLATE" "$OWN_TEMPLATE"; then
+    echo "Issue template: $OWN_TEMPLATE replaced with the team's current copy (delete its first line to keep your own edits)"
+  else
+    echo "Issue template: $OWN_TEMPLATE"
+  fi
   cp "$TEAM_TEMPLATE" "$OWN_TEMPLATE"
-  echo "Issue template: $OWN_TEMPLATE"
 else
   echo "Issue template: $OWN_TEMPLATE is your own, so it was left as it is. The team's is $TEAM_TEMPLATE; copy over what you want."
 fi
