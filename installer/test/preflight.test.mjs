@@ -83,17 +83,10 @@ test("scopes are read from gh's own line", () => {
   assert.equal(tokenScopes("no such line"), null);
 });
 
-test("a repo that isn't React gets a warning; one run with npm, yarn or bun is named as such", () => {
+test("a repo whose frontend isn't React gets a warning; a monorepo is read through apps/ and packages/", () => {
   const vue = inspectStack(fakeSystem({ files: { "/repo/package.json": JSON.stringify({ dependencies: { vite: "1", vue: "3" } }) } }), "/repo");
   assert.equal(vue.isNew, false);
   assert.equal(vue.warnings.length, 1);
-  assert.equal(vue.otherManager, null);
-  const npm = inspectStack(fakeSystem({ files: { "/repo/package.json": "{}", "/repo/package-lock.json": "{}" } }), "/repo");
-  assert.deepEqual(npm.otherManager, { name: "npm", evidence: "package-lock.json" });
-  const yarn = inspectStack(fakeSystem({ files: { "/repo/package.json": JSON.stringify({ packageManager: "yarn@4.0.0" }) } }), "/repo");
-  assert.equal(yarn.otherManager.name, "yarn");
-  const both = inspectStack(fakeSystem({ files: { "/repo/package.json": "{}", "/repo/pnpm-lock.yaml": "", "/repo/package-lock.json": "{}" } }), "/repo");
-  assert.equal(both.otherManager, null);
   const monorepo = inspectStack(
     fakeSystem({
       files: { "/repo/package.json": JSON.stringify({ packageManager: "pnpm@11.0.0" }), "/repo/apps/web/package.json": JSON.stringify({ dependencies: { next: "16", react: "19" } }) },
@@ -101,6 +94,6 @@ test("a repo that isn't React gets a warning; one run with npm, yarn or bun is n
     }),
     "/repo",
   );
-  assert.deepEqual(monorepo, { isNew: false, warnings: [], otherManager: null });
-  assert.deepEqual(inspectStack(fakeSystem(), "/repo"), { isNew: true, warnings: [], otherManager: null });
+  assert.deepEqual(monorepo, { isNew: false, warnings: [] });
+  assert.deepEqual(inspectStack(fakeSystem(), "/repo"), { isNew: true, warnings: [] });
 });

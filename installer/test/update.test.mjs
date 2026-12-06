@@ -97,10 +97,12 @@ test("refresh adds missing sections in the template's order and never touches ex
   assert.deepEqual(addMissingSections(TEMPLATE, TEMPLATE), { text: TEMPLATE, added: [] });
 });
 
-test("init records the installed release", async () => {
-  const system = fakeSystem({ programs: READY, files: { "/repo/package.json": JSON.stringify({ packageManager: "pnpm@11.0.0", dependencies: { react: "19" } }) } });
-  assert.equal(await main(["init", "--yes"], system), 0);
-  assert.match(system.store[MARKER], /^\d+\.\d+\.\d+\n$/);
+test("a repo that carries its own copy is pointed at init --update and nothing else runs", async () => {
+  const manifest = JSON.stringify({ package: "@behivetech/agent-team", version: "1.0.0", files: {} });
+  const { code, system, text } = await run({ files: { "/repo/.claude/bht/manifest.json": manifest } });
+  assert.equal(code, 0);
+  assert.match(text, /npx @behivetech\/agent-team@latest init --update/);
+  assert.equal(system.calls.some((call) => call.startsWith("claude plugin marketplace") || call.startsWith("bash ")), false);
 });
 
 test("an older copy of the command than the installed release stops before changing anything", async () => {

@@ -149,29 +149,20 @@ const readJson = ({ exists, read }, path) => {
 
 const dependsOn = (pkg, name) => Boolean(pkg && [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies].some((deps) => deps && name in deps));
 
-const OTHER_LOCKFILES = [["package-lock.json", "npm"], ["npm-shrinkwrap.json", "npm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"]];
-
-/**
- * What kind of repo this is: new (no app yet), React or not, and `otherManager` when it is plainly run with a
- * package manager other than pnpm ({ name, evidence }). The team is pnpm-only, so init stops on that.
- */
+/** What kind of repo this is: new (no app yet), and a warning when it has a frontend that isn't React. */
 export const inspectStack = (system, root) => {
   const pkg = readJson(system, join(root, "package.json"));
   const children = ["apps", "packages"].flatMap((group) =>
     system.list(join(root, group)).map((name) => readJson(system, join(root, group, name, "package.json"))),
   );
   const packages = [pkg, ...children].filter(Boolean);
-  const usesPnpm = String(pkg?.packageManager ?? "").startsWith("pnpm") || system.exists(join(root, "pnpm-lock.yaml"));
   const usesReact = packages.some((each) => dependsOn(each, "react"));
   const hasFramework = packages.some((each) => ["next", "astro", "vite", "react"].some((name) => dependsOn(each, name)));
-  const declared = /^(npm|yarn|bun)@/.exec(String(pkg?.packageManager ?? ""));
-  const lockfile = OTHER_LOCKFILES.find(([file]) => system.exists(join(root, file)));
-  const otherManager = usesPnpm ? null : declared ? { name: declared[1], evidence: `"packageManager": "${pkg.packageManager}" in package.json` } : lockfile ? { name: lockfile[1], evidence: lockfile[0] } : null;
   const warnings = [];
   if (hasFramework && !usesReact) {
     warnings.push("This repo doesn't use React. The frontend standards and the @behivetech components are React-only; the rest of the team still works.");
   }
-  return { isNew: !hasFramework, warnings, otherManager };
+  return { isNew: !hasFramework, warnings };
 };
 
 /** The text to print for a failure: what is wrong, the guide in full when there is one, and the contact line. */

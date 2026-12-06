@@ -10,7 +10,7 @@ Cloud sessions let the agents keep working while your computer is off, and let y
 
 ## Steps
 
-1. **Put the team in the repo.** Cloud sessions don't load plugins from your computer, so the repo carries its own copy. On your computer, in the agent team's checkout, run `scripts/vendor-into-repo.sh /path/to/your-repo`, then commit and push the new `.claude/` files. Once the installer is available, its `--vendor` option does the same. Re-run it after each plugin update.
+1. **Put the team in the repo.** Cloud sessions don't load plugins from your computer, so the repo carries its own copy. In your repo's folder, run `npx @behivetech/agent-team init`: it opens a pull request with the team's files; merge it. That copy doesn't include the bht-cli tool server yet, which cloud sessions use to put issues in a GitHub Project. Until it does, use the older route instead: in the agent team's checkout, run `scripts/vendor-into-repo.sh /path/to/your-repo`, then commit and push the new `.claude/` files, and re-run it after each update.
 2. **Connect GitHub.** Open https://claude.ai/code and sign in. When it asks, install the Claude GitHub app on your account or organization and give it access to this repo.
 3. **Open the environment settings.** Next to the repository picker, open the environment menu and choose to add an environment (or open the settings of the one you have). The labels can move as the app changes; look for **Environment** near where you pick the repo.
 4. **Name it** after what it's for, for example `web app` or `qa`.
