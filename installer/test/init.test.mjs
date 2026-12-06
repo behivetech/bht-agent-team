@@ -231,7 +231,9 @@ test("a repo with an older copy of the team is pointed at --update, and an unkno
 test("the copied team is renamed into its own namespace, and nothing plugin-only is left in it", () => {
   const files = teamFiles();
   assert.ok(files.every((file) => file.path.startsWith(`${AGENTS_DIR}/`) || file.path.startsWith(".claude/skills/bht-") || file.path.startsWith(`${NS}/`)));
-  const generated = files.filter((file) => !file.path.includes("/guides/") && !file.path.includes("/templates/"));
+  // Guides are written for people and name both commands; templates are rewritten like everything else,
+  // since /bht-setup-project copies them into the repo (CLAUDE.md, the profile guide, the issue form).
+  const generated = files.filter((file) => !file.path.includes("/guides/"));
   assert.deepEqual(generated.filter((file) => file.content.includes("${CLAUDE_PLUGIN_ROOT}") || file.content.includes("mcp__plugin_bht-team")).map((file) => file.path), []);
   assert.ok(agentNames().length > 0 && skillNames().length > 0);
   assert.ok(files.some((file) => file.path.startsWith(`${NS}/templates/.github/`)));

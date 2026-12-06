@@ -251,7 +251,9 @@ export const teamFiles = () => {
     .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
     .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(own(`scripts/${file}`)), executable: true }));
   // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
-  const templates = walk(join(PACKAGE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: own(`templates/${rel}`) }));
+  // /bht-setup-project copies these into the repo itself (CLAUDE.md, the profile guide, the issue form), so
+  // they get the same new names as the skills that will read them.
+  const templates = walk(join(PACKAGE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: rewrite(own(`templates/${rel}`)) }));
   const docs = [
     { path: `${NS}/STANDARDS.md`, content: standards() },
     { path: `${NS}/ISSUE-WORKFLOW.md`, content: issueWorkflow() },
