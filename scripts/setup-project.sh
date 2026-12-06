@@ -52,8 +52,15 @@ while IFS=$'\t' read -r name color desc; do
 done <<< "$LABELS"
 
 mkdir -p "$DIR/.github/ISSUE_TEMPLATE"
-cp "$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml" "$DIR/.github/ISSUE_TEMPLATE/feature.yml"
-echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml"
+# feature.yml is a common name, so a different one already there is the owner's own: never overwrite it.
+if [ ! -f "$DIR/.github/ISSUE_TEMPLATE/feature.yml" ]; then
+  cp "$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml" "$DIR/.github/ISSUE_TEMPLATE/feature.yml"
+  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml"
+elif cmp -s "$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml" "$DIR/.github/ISSUE_TEMPLATE/feature.yml"; then
+  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml (already current)"
+else
+  echo "Issue template: $DIR/.github/ISSUE_TEMPLATE/feature.yml is different from the team's, so it was left as it is. Compare it with templates/.github/ISSUE_TEMPLATE/feature.yml and copy over what you want."
+fi
 
 mkdir -p "$DIR/.claude"
 cp "$HERE/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"

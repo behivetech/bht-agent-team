@@ -17,10 +17,10 @@ export const HOOK_RUNNER = `${NS}/scripts/run-hook.sh`;
 export const IMPORT_LINE = "@bht/STANDARDS.md";
 export const GITIGNORE_LINE = "bht/logs/";
 
-/** setup-project is the plugin's one-time bootstrap (it writes the root CLAUDE.md); init replaces it here. */
-const LEFT_OUT_SKILLS = new Set(["setup-project"]);
-/** Release and bootstrap tools of this repo, not hooks or agent tools. */
-const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh", "setup-project.sh"]);
+/** Every skill is copied, setup-project included: the copied team points to it whenever a repo setting is missing. */
+const LEFT_OUT_SKILLS = new Set();
+/** Release tools of this repo, not hooks or agent tools. */
+const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh"]);
 
 /** A path the team may own: relative, inside one of its own folders, with no way out of them. */
 export const isTeamPath = (path) =>
@@ -195,19 +195,28 @@ merged, try these in order.
    /${SKILL_PREFIX}welcome
    \`\`\`
 
-3. Plan a first small piece of work as a GitHub issue:
+3. Once per repo, set up its settings: the GitHub Project it plans in, the repo profile, and whether
+   to turn on Figma design and the QA agent. It explains each one and asks before it changes anything:
+
+   \`\`\`
+   /${SKILL_PREFIX}setup-project <owner>/<repo>
+   \`\`\`
+
+   Run it again with \`--refresh\` whenever the team says a setting is missing.
+
+4. Plan a first small piece of work as a GitHub issue:
 
    \`\`\`
    /${SKILL_PREFIX}plan-feature <one sentence on a small change you want>
    \`\`\`
 
-4. Let the team build it, up to a reviewed pull request for you to merge:
+5. Let the team build it, up to a reviewed pull request for you to merge:
 
    \`\`\`
    /${SKILL_PREFIX}work-issue <the issue number>
    \`\`\`
 
-5. Any time, see where everything stands:
+6. Any time, see where everything stands:
 
    \`\`\`
    /${SKILL_PREFIX}status

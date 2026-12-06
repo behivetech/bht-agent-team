@@ -1,7 +1,7 @@
 // The pull request body `agent-team init` opens: the security review packet. A lead or CTO should be
 // able to read it and say yes without opening the diff: every hook, when it fires, what it reads and
 // writes, whether it touches the network, which secrets it expects, and how to take it all out again.
-import { AGENTS_DIR, LOG_DIR, NS, PACKAGE_NAME, agentNames, hookList, skillNames } from "./team.mjs";
+import { AGENTS_DIR, LOG_DIR, NS, PACKAGE_NAME, SKILL_PREFIX, agentNames, hookList, skillNames } from "./team.mjs";
 
 const LOG = `\`${LOG_DIR}/hooks.log\` (one line per run: time, hook, event, tool, file path, exit status; gitignored)`;
 
@@ -74,6 +74,9 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     ...hookTable(),
     "",
     "No hook needs a secret, token or environment variable. The agents themselves use `gh` with your own sign-in when you ask them to work an issue.",
+    "",
+    "### Repo setup, only when you run it",
+    `\`/${SKILL_PREFIX}setup-project\` is the one part of the team that changes things outside \`.claude/\`, and only when someone types it: Claude can't start that skill on its own. Its script creates or updates the workflow labels, adds \`.github/ISSUE_TEMPLATE/feature.yml\` unless you already have one, writes the repo profile (\`.claude/bht-profile.json\`, its guide \`.claude/bht-profile.md\`) and, when missing, \`.claude/bht-compliance.md\` and a root \`CLAUDE.md\`, and adds the project sync workflow (\`.github/workflows/bht-project-sync.yml\` and \`.github/bht-project-sync.py\`; it runs only when the agents start it from a cloud session, and only once you add a \`BHT_PROJECT_TOKEN\` secret). The skill then asks before each optional step. Its changes go in your own commit, not this one.`,
     "",
     "### GitHub labels",
     `Labels live in GitHub, not in this PR, so reverting it won't remove them. Created by init: ${list(labelsCreated)}. Already there and reused: ${list(labelsReused)}.`,

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { main } from "../lib/cli.mjs";
 import { HOOK_FACTS, hookTable, prBody } from "../lib/packet.mjs";
 import { buildPlan, mergeSettings } from "../lib/plan.mjs";
-import { AGENTS_DIR, MANIFEST, NS, agentNames, hookGroups, hookList, labels, sha256, skillNames, teamFiles } from "../lib/team.mjs";
+import { AGENTS_DIR, MANIFEST, NS, agentNames, gettingStarted, hookGroups, hookList, labels, sha256, skillNames, teamFiles } from "../lib/team.mjs";
 import { fakeSystem, READY } from "./helpers.mjs";
 
 /** A repo on GitHub, on its default branch, with nothing of the team in it yet. */
@@ -234,8 +234,23 @@ test("the copied team is renamed into its own namespace, and nothing plugin-only
   const generated = files.filter((file) => !file.path.includes("/guides/") && !file.path.includes("/templates/"));
   assert.deepEqual(generated.filter((file) => file.content.includes("${CLAUDE_PLUGIN_ROOT}") || file.content.includes("mcp__plugin_bht-team")).map((file) => file.path), []);
   assert.ok(agentNames().length > 0 && skillNames().length > 0);
-  assert.equal(skillNames().includes("bht-setup-project"), false);
   assert.ok(files.some((file) => file.path.startsWith(`${NS}/templates/.github/`)));
+  assert.deepEqual(generated.filter((file) => /bht-team:|[`\s]\/setup-project/.test(file.content)).map((file) => file.path), []);
+});
+
+test("setup-project is copied as /bht-setup-project, with its script and everything the script reads", () => {
+  const files = teamFiles();
+  assert.ok(skillNames().includes("bht-setup-project"));
+  const skill = files.find((file) => file.path === ".claude/skills/bht-setup-project/SKILL.md").content;
+  assert.match(skill, /^name: bht-setup-project$/m);
+  assert.match(skill, /"\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/bht\/scripts\/setup-project\.sh" \$ARGUMENTS/);
+  const script = files.find((file) => file.path === `${NS}/scripts/setup-project.sh`);
+  assert.equal(script.executable, true);
+  // The script finds its own files under "$HERE" (the folder above scripts/, here .claude/bht).
+  const reads = [...script.content.matchAll(/"\$HERE\/([^"]+)"/g)].map((match) => `${NS}/${match[1]}`);
+  assert.ok(reads.length > 3);
+  assert.deepEqual(reads.filter((path) => !files.some((file) => file.path === path)), []);
+  assert.match(gettingStarted(), /\/bht-setup-project <owner>\/<repo>/);
 });
 
 test("the security packet describes every hook, and says how to uninstall", () => {

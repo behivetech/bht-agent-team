@@ -903,6 +903,32 @@ class SetupProjectProjects(unittest.TestCase):
         self.assertNotIn("lists no GitHub Project", done.stdout)
 
 
+class SetupProjectIssueTemplate(unittest.TestCase):
+    """Issue #9: setup-project now ships into repos through init, so it never overwrites the owner's own feature.yml."""
+
+    def run_setup(self, existing=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            target = pathlib.Path(repo, ".github", "ISSUE_TEMPLATE", "feature.yml")
+            if existing is not None:
+                target.parent.mkdir(parents=True)
+                target.write_text(existing)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            return r, target.read_text()
+
+    def test_it_adds_the_template_when_there_is_none(self):
+        r, text = self.run_setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text())
+
+    def test_it_leaves_the_owners_own_template_alone(self):
+        r, text = self.run_setup("name: Mine\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, "name: Mine\n")
+        self.assertIn("left as it is", r.stdout)
+
+
 class PlanningProjects(unittest.TestCase):
     """Issue #37: every planning flow needs ## Projects, places issues through the bht-cli tools,
     and handles personal repos with title prefixes."""
