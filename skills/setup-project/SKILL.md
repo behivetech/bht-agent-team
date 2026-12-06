@@ -19,7 +19,7 @@ Run the setup script (first argument owner/repo, optional second the local check
 
 If the script stops, it says why, and names the setup guide that fixes it when one does (for example `Guide: setup-guides: github.md (part A)`). Load the `bht-team:setup-guides` skill, walk the owner through that guide, run its check, then run the script again. The same goes for any owner step below (a token, a secret, an account): open its guide instead of giving a one-line instruction, and never ask for a value in chat.
 
-It creates or updates the workflow labels, copies `.github/ISSUE_TEMPLATE/feature.yml`, writes `.claude/bht-profile.md` (the guide), writes `.claude/bht-profile.json` (detected keys only, and it never overwrites a key already set), creates `.claude/bht-compliance.md` from the template if missing, adds the project sync workflow (`.github/workflows/bht-project-sync.yml` and `.github/bht-project-sync.py`), and creates `CLAUDE.md` from the template if missing. The detection report path is printed; read it.
+It creates or updates the workflow labels (an existing label with the same name gets the team's color and description), adds `.github/ISSUE_TEMPLATE/feature.yml` (an owner's own template there is left as it is, and the script says so: pass that line on), writes `.claude/bht-profile.md` (the guide), writes `.claude/bht-profile.json` (detected keys only, and it never overwrites a key already set), creates `.claude/bht-compliance.md` from the template if missing, adds the project sync workflow (`.github/workflows/bht-project-sync.yml` and `.github/bht-project-sync.py`), and creates `CLAUDE.md` from the template if missing. The detection report path is printed; read it.
 
 ## Then the GitHub Projects
 
@@ -48,7 +48,7 @@ The design step is optional, and the question is about the future: should this r
 
 Then ask: should this repo design in Figma from now on?
 
-- **No:** replace the list under `## Design` with the one line `- Figma: off`. Issues labeled `needs-design` then never wait on a designer: `/work-issue` asks the owner to drop the label or attach a design.
+- **No:** replace the list under `## Design` with the one line `- Figma: off`. Issues labeled `needs-design` then never wait on a designer: `/bht-team:work-issue` asks the owner to drop the label or attach a design.
 - **Yes:** load the `bht-team:setup-guides` skill and walk them through `figma.md`: the account, the connector, and the design file (from the BEhive Tech UI kit once it's published, blank until then). When they give you the file's link, write `- Figma: on` and `- Design file: <the link>`. Until there is a link, keep the placeholder; work-issue treats it as not chosen.
 
 ## Then the base packages
@@ -154,7 +154,7 @@ From the report:
   - PR rules: changeset paths and skip label, QA-notes docs, required labels, the e2e label, and where e2e finds a preview to test against (a preview the owner deployed (`pnpm deploy:preview`), if any).
 - Never assume health data is absent: if the user is unsure, ask again rather than default.
 
-Write the answers into `.claude/bht-profile.json`. In a vendored repo add `"$schema": "./bht-team/templates/bht-profile.schema.json"` (relative to `.claude/`) so editors validate it; the schema is in `templates/bht-profile.schema.json` here.
+Write the answers into `.claude/bht-profile.json`. In a repo with its own copy of the team, add `"$schema"` (relative to `.claude/`) so editors validate it: `"./bht/templates/bht-profile.schema.json"` for a copy from `init` (it has `.claude/bht/manifest.json`), `"./bht-team/templates/bht-profile.schema.json"` for a vendored one (it has `.claude/bht-team/VENDORED`); the schema is in `templates/bht-profile.schema.json` here.
 
 ## Then fill the compliance doc
 

@@ -903,6 +903,43 @@ class SetupProjectProjects(unittest.TestCase):
         self.assertNotIn("lists no GitHub Project", done.stdout)
 
 
+class SetupProjectIssueTemplate(unittest.TestCase):
+    """Issue #9: setup-project now ships into repos through init, so it never overwrites the owner's own feature.yml."""
+
+    def run_setup(self, existing=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            target = pathlib.Path(repo, ".github", "ISSUE_TEMPLATE", "feature.yml")
+            if existing is not None:
+                target.parent.mkdir(parents=True)
+                target.write_text(existing)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            return r, target.read_text()
+
+    def test_it_adds_the_template_when_there_is_none(self):
+        r, text = self.run_setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text())
+
+    def test_it_leaves_the_owners_own_template_alone(self):
+        r, text = self.run_setup("name: Mine\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, "name: Mine\n")
+        self.assertIn("left as it is", r.stdout)
+        self.assertIn(str(REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml"), r.stdout)
+
+    def test_it_keeps_the_teams_own_copy_current(self):
+        current = (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text()
+        marked = current.splitlines(True)[0] + "name: Older\n"
+        r, text = self.run_setup(marked)
+        self.assertEqual(text, current)
+        self.assertIn("replaced with the team's current copy", r.stdout)
+        # The 1.0.0 copy had no marker line: the current template without it.
+        legacy = "".join(current.splitlines(True)[1:])
+        self.assertEqual(self.run_setup(legacy)[1], current)
+
+
 class PlanningProjects(unittest.TestCase):
     """Issue #37: every planning flow needs ## Projects, places issues through the bht-cli tools,
     and handles personal repos with title prefixes."""
