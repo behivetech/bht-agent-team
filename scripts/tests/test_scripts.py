@@ -2343,7 +2343,8 @@ class NpmPublishing(unittest.TestCase):
 
 class Welcome(unittest.TestCase):
     def run_hook(self, home, **env):
-        e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR")}
+        # CI too: the hook stays quiet on a CI runner, and the release workflow runs these tests on one.
+        e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CI")}
         e.update(HOME=home, **env)
         return subprocess.run(["bash", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
 
