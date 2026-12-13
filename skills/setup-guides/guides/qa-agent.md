@@ -42,7 +42,7 @@ Automated tests check what someone thought to write a test for. The QA agent use
 13. Still in that environment, under **Network access**, add the staging site's host (for example `staging.example.com`), your sign-in provider's front-end host for that instance (Clerk shows it on the **API keys** page as the **Frontend API URL**) and any image or file host your pages load from. Add nothing else.
 14. Nothing to do for the screenshots: the agent publishes them as a private Artifact page that only your account can open.
 15. **Your computer** (only if you'll run QA locally): export the three variables in the terminal you start Claude Code from (for example `export QA_BASE_URL=…`), since the agent reads them from its own environment and loads no `.env` file. Keep the values out of the repo and out of any file it commits.
-16. Tell the agent you're done. It writes `QA agent: on`, the branches, the notes path and the three variable names (never the values) into `CLAUDE.md` under `## Release and QA`.
+16. Tell the agent you're done. It records the app, the notes path and the three variable names (never the values) in your repo's profile, `.claude/bht-profile.json`, under `qa`.
 
 ## Check it worked
 

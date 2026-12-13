@@ -244,9 +244,25 @@ def drift(flat_stored, flat_found, stored):
     return found
 
 
+# This script knows profile version 1. A version 2 profile is written, upgraded and checked by the
+# setup-project skill, in a conversation and on the owner's yes: nothing here may change or second-guess it.
+VERSION_2_NOTE = "This is a version 2 profile: /bht-team:setup-project checks it and keeps it up to date; this script leaves it alone."
+
+
+def is_version_2(stored):
+    return isinstance(stored, dict) and stored.get("version") == 2
+
+
 def report(root):
     stored = read_json(os.path.join(root, PROFILE), strict=True)
     found = detect(root)
+    if is_version_2(stored):
+        # Detection speaks version 1 (`"version": 1`, an `e2e` object, keys version 2 dropped), so comparing
+        # it with a version 2 profile would report the version, a step set to `none` and the dropped keys as
+        # missing or drifted. Report nothing of the kind.
+        return {"repoRoot": root, "profilePath": PROFILE, "exists": True, "profile": stored, "detected": found,
+                "missing": [], "drift": [], "needsOwner": [], "note": VERSION_2_NOTE,
+                "suggestions": {"vendors": suggest_vendors(root), "personalFields": suggest_personal_fields(root)}}
     flat_stored, flat_found = flatten(stored or {}), flatten(found)
     return {
         "repoRoot": root,
@@ -269,7 +285,10 @@ def main():
     if mode not in ("check", "write"):
         sys.exit("usage: repo-profile.py <check|write> [<repo dir>]")
     result = report(root)
-    if mode == "write":
+    if mode == "write" and is_version_2(result["profile"]):
+        # Filling "missing" keys would add an `e2e` object where the step is skipped, and keys nobody said yes to.
+        print(VERSION_2_NOTE, file=sys.stderr)
+    elif mode == "write":
         merged = fill_missing(result["profile"] or {}, result["detected"])
         path = os.path.join(root, PROFILE)
         os.makedirs(os.path.dirname(path), exist_ok=True)

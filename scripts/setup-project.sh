@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Prepare a repo for the issue workflow: create the labels, add the feature issue template,
-# write the repo profile (detected keys only; never overwrites), its guide, the compliance doc
-# template, and a CLAUDE.md from the template if none exists. Safe to re-run (--refresh).
+# The installer's `update` command runs this; the setup-project skill does not (it sets a repo up in a
+# conversation, with no script). Creates the labels, adds the feature issue template, writes the repo
+# profile (detected keys only; never overwrites), its guide, the compliance doc template, and a
+# CLAUDE.md from the template if none exists. Safe to re-run (--refresh). The branch flow, the design
+# step, QA and hosting are profile keys the skill asks about, so this script says nothing of them.
 # Usage: setup-project.sh <owner/repo> [<local checkout path>]
 set -eu
 # --refresh is the skill's word for "run it again"; the script is idempotent either way.
@@ -70,10 +72,16 @@ fi
 
 mkdir -p "$DIR/.claude"
 cp "$HERE/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"
-REPORT="$(mktemp "${TMPDIR:-/tmp}/bht-profile-report.XXXXXX")"
-python3 -I "$HERE/scripts/repo-profile.py" write "$DIR" > "$REPORT" ||
-  fail "the repo profile could not be written; the lines above say why (often a malformed .claude/bht-profile.json or package.json)."
-echo "Profile: $DIR/.claude/bht-profile.json (detection report: $REPORT)"
+# A version 2 profile was written in the setup conversation, on the owner's yes. This script knows only
+# version 1, so it leaves a version 2 profile exactly as it is and says so.
+if grep -Eq '"version"[[:space:]]*:[[:space:]]*2([^0-9.]|$)' "$DIR/.claude/bht-profile.json" 2>/dev/null; then
+  echo "Profile: $DIR/.claude/bht-profile.json is version 2 and was left as it is; /bht-team:setup-project keeps it up to date."
+else
+  REPORT="$(mktemp "${TMPDIR:-/tmp}/bht-profile-report.XXXXXX")"
+  python3 -I "$HERE/scripts/repo-profile.py" write "$DIR" > "$REPORT" ||
+    fail "the repo profile could not be written; the lines above say why (often a malformed .claude/bht-profile.json or package.json)."
+  echo "Profile: $DIR/.claude/bht-profile.json (detection report: $REPORT)"
+fi
 if [ ! -f "$DIR/.claude/bht-compliance.md" ]; then
   cp "$HERE/templates/bht-compliance.md.template" "$DIR/.claude/bht-compliance.md"
   echo "Compliance doc: $DIR/.claude/bht-compliance.md created from template; fill it in"
@@ -91,29 +99,12 @@ if [ ! -f "$DIR/CLAUDE.md" ]; then
   cp "$HERE/templates/CLAUDE.md.template" "$DIR/CLAUDE.md"
   echo "CLAUDE.md created from template; fill in the placeholders"
 else
-  echo "CLAUDE.md exists; add the 'Agent team', 'Repo facts for the agents', 'Projects', 'Deploy', 'Design', 'Component registry' and 'Release and QA' sections from templates/CLAUDE.md.template if missing"
+  echo "CLAUDE.md exists; add the 'Agent team', 'Repo facts for the agents', 'Projects', 'Deploy', 'Component registry' and 'Release and QA' sections from templates/CLAUDE.md.template if missing"
 fi
 if ! grep -q '^## Projects' "$DIR/CLAUDE.md" || grep -q '<owner>/<number>' "$DIR/CLAUDE.md"; then
   echo "Projects: CLAUDE.md lists no GitHub Project yet. Planning stops until '## Projects' names one (owner/number)."
 fi
-# Hosting: CLAUDE.md '## Deploy' names the host (Vercel, another, or none yet).
-if ! grep -q '^## Deploy$' "$DIR/CLAUDE.md" || grep -qE 'Host: (<Vercel|none yet)' "$DIR/CLAUDE.md"; then
-  echo "Hosting: not chosen yet. setup-project recommends Vercel with no automatic builds or PR checks and asks (setup-guides: vercel.md)."
-fi
-# The design step is opt-in too: CLAUDE.md '## Design' says Figma on (with a file link) or off.
-if ! grep -q '^## Design' "$DIR/CLAUDE.md" || grep -q 'Figma: <on or off>' "$DIR/CLAUDE.md" ||
-  { grep -q '^- Figma: on' "$DIR/CLAUDE.md" && grep -q 'Design file: <' "$DIR/CLAUDE.md"; }; then
-  echo "Design: not chosen yet. setup-project explains Figma and asks; until then work-issue won't send needs-design to the ux agent (setup-guides: figma.md)."
-fi
 # A registry of the owner's own is opt-in: CLAUDE.md '## Component registry' names it, or says off.
 if ! grep -q '^## Component registry' "$DIR/CLAUDE.md" || grep -q 'Component registry: <owner/repo' "$DIR/CLAUDE.md"; then
   echo "Component registry: not chosen yet. setup-project explains what one is and asks; until then a component no published package covers is built in the app."
-fi
-# The branch and release flow: CLAUDE.md '## Release and QA' says 'Flow: release train' or 'Flow: main only'.
-if ! grep -q '^- Flow: ' "$DIR/CLAUDE.md" || grep -q 'Flow: <release train' "$DIR/CLAUDE.md"; then
-  echo "Release flow: not chosen yet. setup-project explains the release train (dev, release/<version> into staging, staging into main) and the main-only option, and asks (setup-guides: release-train.md)."
-fi
-# QA is opt-in: the choice lives in CLAUDE.md '## Release and QA' (on with every line filled, or off).
-if ! grep -q '^## Release and QA' "$DIR/CLAUDE.md" || grep -q 'QA agent: <on or off>' "$DIR/CLAUDE.md"; then
-  echo "QA agent: not chosen yet. setup-project explains it and asks; until then /bht-team:qa-release stops (setup-guides: qa-agent.md)."
 fi

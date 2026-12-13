@@ -85,14 +85,16 @@ test("update needs Claude Code, and says so with the guide", async () => {
 });
 
 test("refresh adds missing sections in the template's order and never touches existing ones", () => {
-  const mine = "# App\n\n## Stack\n\n- Next.js\n\n## Design\n\n- Figma: off\n\n## Agent team\n\nMy own notes.\n";
+  const mine = "# App\n\n## Stack\n\n- Next.js\n\n## Component registry\n\n- Component registry: off\n\n## Agent team\n\nMy own notes.\n";
   const { text, added } = addMissingSections(mine, TEMPLATE);
-  assert.ok(added.includes("Deploy") && added.includes("Component registry") && added.includes("Release and QA"));
+  assert.ok(added.includes("Deploy") && added.includes("Release and QA"));
+  assert.equal(added.includes("Component registry"), false);
+  // The design step, the QA settings and the host are profile keys now, so the template has no section for them to add.
   assert.equal(added.includes("Design"), false);
-  assert.ok(text.includes("## Design\n\n- Figma: off\n"));
+  assert.ok(text.includes("## Component registry\n\n- Component registry: off\n"));
   assert.ok(text.includes("## Agent team\n\nMy own notes.\n"));
   const at = (heading) => text.indexOf(`## ${heading}\n`);
-  assert.ok(at("Stack") < at("Deploy") && at("Deploy") < at("Design") && at("Design") < at("Component registry") && at("Component registry") < at("Release and QA") && at("Release and QA") < at("Agent team"));
+  assert.ok(at("Stack") < at("Deploy") && at("Deploy") < at("Component registry") && at("Component registry") < at("Release and QA") && at("Release and QA") < at("Agent team"));
   assert.deepEqual(addMissingSections(text, TEMPLATE), { text, added: [] });
   assert.deepEqual(addMissingSections(TEMPLATE, TEMPLATE), { text: TEMPLATE, added: [] });
 });

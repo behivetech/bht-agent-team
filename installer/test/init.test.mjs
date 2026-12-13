@@ -240,12 +240,19 @@ test("the copied team is renamed into its own namespace, and nothing plugin-only
   assert.deepEqual(generated.filter((file) => /bht-team:|[`\s]\/setup-project/.test(file.content)).map((file) => file.path), []);
 });
 
-test("setup-project is copied as /bht-setup-project, with its script and everything the script reads", () => {
+test("setup-project is copied as /bht-setup-project, a conversation that reads the copy's own templates and runs no script", () => {
   const files = teamFiles();
   assert.ok(skillNames().includes("bht-setup-project"));
   const skill = files.find((file) => file.path === ".claude/skills/bht-setup-project/SKILL.md").content;
   assert.match(skill, /^name: bht-setup-project$/m);
-  assert.match(skill, /"\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/bht\/scripts\/setup-project\.sh" \$ARGUMENTS/);
+  // The skill and the three files it sends the agent to read the templates from the repo's own copy, and none runs a script.
+  const setup = files.filter((file) => file.path.startsWith(".claude/skills/bht-setup-project/"));
+  assert.deepEqual(setup.map((file) => file.path.split("/").at(-1)).sort(), ["SKILL.md", "questions.md", "repo-setup.md", "upgrade.md"]);
+  assert.deepEqual(setup.filter((file) => /setup-project\.sh|repo-profile\.py|python3/.test(file.content)).map((file) => file.path), []);
+  const templates = [...setup.flatMap((file) => [...file.content.matchAll(/\$\{CLAUDE_PROJECT_DIR\}\/(\.claude\/bht\/templates\/[^`\s]+)/g)])].map((match) => match[1]);
+  assert.ok(templates.length > 5);
+  assert.deepEqual(templates.filter((path) => !files.some((file) => file.path === path)), []);
+  // The installer's update command still runs the script, so it is still copied (the extras plugin takes it over).
   const script = files.find((file) => file.path === `${NS}/scripts/setup-project.sh`);
   assert.equal(script.executable, true);
   // The script finds its own files under "$HERE" (the folder above scripts/, here .claude/bht).
