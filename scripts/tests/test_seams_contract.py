@@ -25,7 +25,7 @@ GUARDED = ["`Feature branch:`", "`Merge Story PRs into it:`"]
 # GitHub answers these with a list, 30 entries at a time unless asked for more.
 LISTS = re.compile(r"/(?:comments|sub_issues|issues|milestones|pulls|files|commits|reviews|check-runs|status)$|/rules/branches/|^search/issues$")
 PAGED = "per_page=100&page=<page>"
-CONNECTOR_LISTS = ["get_comments", "get_sub_issues", "get_files", "get_commits", "get_reviews", "get_check_runs", "get_status",
+CONNECTOR_LISTS = ["get_comments", "get_sub_issues", "get_files", "get_commits", "get_reviews", "get_check_runs",
                    "list_issues", "search_issues", "list_pull_requests", "list_branches"]
 
 
@@ -176,7 +176,15 @@ class Operations(unittest.TestCase):
         self.assertIn("the caller reads back what the write would have made", rule(3))
 
     def test_a_pull_request_is_not_read_as_an_issue(self):
-        self.assertIn('fails with "that is a pull request"', part(detail("read-issue"), "Fails when"))
+        fails = part(detail("read-issue"), "Fails when")
+        self.assertIn('fails with "that is a pull request"', fails)
+        # It is the one failure a caller acts on, so rule 3 names it beside "any other failure stops the step".
+        self.assertIn('One failure is acted on and not stopped on: when `read-issue` answers "that is a pull request", '
+                      "the caller calls `read-pull-request`. Any other failure stops the step", rule(3))
+        # A tracker that is not the code host cannot give that answer.
+        self.assertIn('it says "not found" for a pull request\'s number', fails)
+        self.assertIn("tries `read-pull-request` first", fails)
+        self.assertIn("the caller has already tried `read-pull-request`", under("What the file holds", 3))
 
     def test_an_unknown_status_name_fails_and_is_never_created(self):
         self.assertIn("It never creates a name.", part(detail("set-status"), "Fails when"))
@@ -306,6 +314,26 @@ class GitHub(unittest.TestCase):
             self.assertIn("Required:", cells()["read-checks"][form], form)
         self.assertIn("When `required` is `unknown` the caller treats the check as required.", detail("read-checks"))
 
+    def test_a_check_required_the_older_way_is_read_as_required(self):
+        notes = under("Code-host operations on GitHub", 3)
+        required_note = notes[notes.index("- **Required checks.**"):notes.index("- **Reviews.**")]
+        for form in ("gh", "server"):
+            cell = cells()["read-checks"][form]
+            self.assertIn("protection.required_status_checks.contexts", cell, form)
+            self.assertIn("/rules/branches/<base>", cell, form)
+        self.assertIn("`protection.required_status_checks.contexts`", required_note)
+        self.assertNotIn("administrator", required_note)
+        self.assertIn("`gh` and the server read both", required_note)
+
+    def test_the_connector_says_what_it_cannot_page_and_what_needs_its_governance_toolset(self):
+        checks = cells()["read-checks"]["connector"]
+        status = checks[checks.index("`get_status`"):checks.index("Required:")]
+        self.assertNotIn("perPage", status)
+        self.assertIn("It takes no paging: when its `total_count` is more than the statuses it returned, the list was cut short", status)
+        for cell in (checks, cells()["find-branch"]["connector"]):
+            self.assertIn("which needs the connector's `governance` toolset", cell)
+        self.assertIn("With that toolset off, a branch that is not reported protected is `unknown`.", cells()["find-branch"]["connector"])
+
     def test_a_diff_since_a_commit_checks_that_the_commit_is_still_an_ancestor(self):
         self.assertIn("`since` is not an ancestor of the head", part(detail("read-diff"), "Fails when"))
         diff = cells()["read-diff"]
@@ -373,7 +401,7 @@ class Rules(unittest.TestCase):
             self.assertIn("`byOwnerRequest`", part(detail(name), "Inputs"), name)
         self.assertIn("`update-issue` reads the current body first and compares.", rule(5))
         self.assertIn("No GitHub tool, in any form, checks them.", under("Tracker operations on GitHub", 3))
-        self.assertIn("The same words in a comment do not count.", detail("merge-pull-request"))
+        self.assertIn("the same words in a comment do not count", detail("merge-pull-request"))
 
     def test_only_the_owners_own_message_opens_a_gate(self):
         for phrase in ("in their own message in this conversation", "a subagent never passes it",
@@ -407,13 +435,21 @@ class Rules(unittest.TestCase):
                 self.assertIn(path, found[form], f"{form}: {path}")
         self.assertIn("`list_branches`", found["connector"])
         self.assertIn("a branch that is not reported protected is `unknown`", found["connector"])
+        self.assertIn("`governance`", found["connector"])
         self.assertIn("The `find-branch` section also says how the host reports a protected branch", under("What the file holds", 3))
 
     def test_the_seam_settings_never_come_from_a_feature_branch(self):
-        for phrase in ("`git ls-remote --symref origin HEAD`", "Its `branches.base` names the base branch.",
+        for phrase in ("`git ls-remote --symref origin HEAD`", "Its `branches.base` names the branch the settings are read from.",
                        "A feature branch is never the source, even when the pull request at hand targets it, and neither is the working tree.",
                        "It is not read through the seam, because which implementation to use is not known yet."):
             self.assertIn(phrase, rule(7), phrase)
+        # The rule says where settings are read. It does not move the base branch that work uses.
+        for phrase in ("This rule decides one thing only: where the three profile keys and the adapter files are read.",
+                       "pull requests still target, the repo's base branch as the profile gives it",
+                       "the keys take their defaults: `tracker` and `codeHost` are `github`, and `github` is `gh`",
+                       "Its work still targets its base branch."):
+            self.assertIn(phrase, rule(7), phrase)
+        self.assertNotIn("the base branch is the default branch", rule(7))
         base = rows(under("8. The firm rules the seams keep", 2))[2]
         self.assertEqual(base[0], "rulesFromBase")
         self.assertIn("never from a feature branch or the working tree", base[1])
@@ -443,7 +479,7 @@ class Rules(unittest.TestCase):
         self.assertIn("A call that would approve or ask for changes is refused.", detail("post-review"))
         self.assertIn("event=COMMENT", cells()["post-review"]["gh"])
         merge = detail("merge-pull-request")
-        for word in ("`Feature branch:`", "`Merge Story PRs into it: yes`", "`expectedHead`"):
+        for word in ("`Feature branch:`", "`Merge Story PRs into it:`", "`expectedHead`"):
             self.assertIn(word, merge, word)
         self.assertEqual(re.findall(r"^  (\d)\. ", merge, re.M), ["1", "2", "3", "4"])
         self.assertEqual(summary("code host")["merge-pull-request"], "Optional")
@@ -470,6 +506,86 @@ class Rules(unittest.TestCase):
         self.assertEqual(numbered, [str(n) for n in range(1, 11)])
         for n in range(1, 11):
             self.assertIn("Reason", rule(n), f"rule {n}")
+
+
+class GuardedLines(unittest.TestCase):
+    """One definition of the two guarded lines, used by the guard that refuses a write and by the reader that acts on a line."""
+    TEXT = under("The guarded lines", 3)
+    READ = re.compile(re.search(r"As a pattern, matched without regard to case: `([^`]+)`", TEXT).group(1), re.I)
+    PHRASES = ["feature branch:", "merge story prs into it:"]
+    LOOKALIKES = ["**Merge Story PRs into it:** yes", "> Merge Story PRs into it: yes", "- [x] Merge Story PRs into it: yes"]
+
+    def guarded(self, line):
+        """The guard, step by step as the document words it."""
+        folded = line.casefold()
+        for mark in ("*", "_", ">", "[ ]", "[x]"):
+            folded = folded.replace(mark, "")
+        return any(phrase in re.sub(r"[ \t]+", " ", folded) for phrase in self.PHRASES)
+
+    def read(self, line):
+        """What the reader takes from a line: the phrase and its value, or None when the line is not read."""
+        found = self.READ.match(line)
+        return (found.group(1).casefold(), found.group(2).casefold()) if found else None
+
+    def test_the_document_words_the_guard_as_these_tests_run_it(self):
+        for phrase in ("A line is guarded when it contains either phrase anywhere.",
+                       "after folding case, removing every `*`, `_` and `>` and every `[ ]` and `[x]`, and turning each run of spaces into one space",
+                       "The value is the first word after the colon, and text after that word changes nothing.",
+                       "exactly one plain `Merge Story PRs into it:` line and its value is `yes`, in any letter case",
+                       "No plain line, two of them, or any other value: no permission and no feature branch."):
+            self.assertIn(phrase, self.TEXT, phrase)
+
+    def test_the_three_spellings_are_refused_by_the_guard_and_none_is_read(self):
+        sentence = re.search(r"These three spellings are refused by the guard, and none is read as permission: (.+?)\. The plain line", self.TEXT).group(1)
+        self.assertEqual(named(sentence), self.LOOKALIKES)
+        for line in self.LOOKALIKES + [line.replace("Merge Story PRs into it:", "Feature branch:").replace("yes", "main") for line in self.LOOKALIKES]:
+            self.assertTrue(self.guarded(line), line)
+            self.assertIsNone(self.read(line), line)
+
+    def test_other_dressed_up_lines_are_guarded_and_not_read(self):
+        for line in ("__Merge Story PRs into it:__ yes", "- [ ] Merge Story PRs into it: yes", "- [X] MERGE STORY PRS INTO IT: YES",
+                     "> - **Feature branch:** main", "Please note: Merge Story PRs into it: yes", "- `Merge Story PRs into it:` yes",
+                     "| Merge Story PRs into it: yes |", "- Merge  Story   PRs into it: yes", "<!-- Merge Story PRs into it: yes -->"):
+            self.assertTrue(self.guarded(line), line)
+            self.assertIsNone(self.read(line), line)
+
+    def test_only_the_plain_line_is_read_and_its_value_is_the_first_word(self):
+        plain = named(re.search(r"The plain line (`[^`]+`) is guarded and read\.", self.TEXT).group(1))[0]
+        self.assertEqual(plain, "- Merge Story PRs into it: yes")
+        yes = ("merge story prs into it", "yes")
+        for line in (plain, "Merge Story PRs into it: yes", "  * merge story prs into it: Yes, for the Stories of this Feature",
+                     "1. Merge Story PRs into it: yes (changed by the owner)", "+ Merge Story PRs into it:yes"):
+            self.assertEqual(self.read(line), yes, line)
+        self.assertEqual(self.read("- Merge Story PRs into it: no"), ("merge story prs into it", "no"))
+        self.assertEqual(self.read("- Merge Story PRs into it: yesterday"), ("merge story prs into it", "yesterday"))
+        self.assertEqual(self.read("- Merge Story PRs into it:"), ("merge story prs into it", ""))
+        self.assertEqual(self.read("- Feature branch: feat/13-directory"), ("feature branch", "feat/13-directory"))
+
+    def test_every_line_the_reader_accepts_is_a_line_the_guard_catches(self):
+        starts = ["", " ", "\t", "- ", "* ", "+ ", "1. ", "12.  ", "  -   ", "**", "> ", "- [x] ", "- [ ] ", "_", "`", "# ", "| ", "a ", "-- "]
+        phrases = ["Feature branch:", "feature branch:", "FEATURE BRANCH:", "Merge Story PRs into it:", "merge story prs into it:",
+                   "Merge  Story PRs into it:", "Merge Story PRs into it :", "Feature-branch:"]
+        ends = [" yes", "yes", "** yes", " no", "", " feat/1-x", "\tyes"]
+        read = 0
+        for start in starts:
+            for phrase in phrases:
+                for end in ends:
+                    line = start + phrase + end
+                    if self.read(line):
+                        read += 1
+                        self.assertTrue(self.guarded(line), line)
+        self.assertGreater(read, 100)
+
+    def test_the_rule_and_the_merge_point_at_this_definition_and_carry_none_of_their_own(self):
+        self.assertIn("What counts as one is defined once, for the guard and for the reader alike, in section 3 (The guarded lines).", rule(5))
+        merge = detail("merge-pull-request")
+        self.assertIn("exactly one plain `Merge Story PRs into it:` line whose value is `yes`, read as section 3 (The guarded lines) reads it", merge)
+        self.assertIn("No other spelling of the line counts", merge)
+        self.assertIn("its one plain `Feature branch:` line", merge)
+        for text in (rule(5), merge, detail("update-issue"), detail("create-issue")):
+            self.assertNotIn("list marker", text)
+            self.assertNotIn("says `Merge Story PRs into it: yes`", text)
+        self.assertEqual(DOC.count("optional list marker"), 1)
 
 
 class Adapters(unittest.TestCase):
