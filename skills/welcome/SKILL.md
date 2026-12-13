@@ -43,13 +43,15 @@ What you never have to do: write the tickets, chase the review rounds, rerun the
 
 ## Screen 4: Your setup
 
-Run the read-only check in the folder this session is in:
+Read `.claude/bht-profile.json` in the folder this session is in. It is the repo's toolset profile: which tools the team uses here, and which optional steps run. Read only; change nothing.
 
-```
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup-status.sh" .
-```
+- **No such file:** the repo is not set up yet. Say that one command does it, `/bht-team:setup-project`, in a short conversation: it reads what the repo already shows, asks only what it could not read, and writes nothing without a yes. If the folder isn't a code repo at all, say so and suggest opening Claude Code in their project and running it there.
+- **`"version": 1`, or no `version`:** the profile is in the old format. Say that nothing is blocked meanwhile (it is read at safe defaults: a step it does not name is skipped), and that `/bht-team:setup-project` upgrades it and shows every change first.
+- **`"version": 2`:** show what is set in one short line (the package manager, the tracker and the code host, the branch flow). Then one line for each optional step: `design`, `secondOpinion`, `e2e`, `qa`, `hosting` and `components`. A step that names a tool is on: say which. A step that is `none`, or absent, is skipped: say so, and name the guide that turns it on, as a link to the file (the paths are under the setup-guides skill, in the folder above this one): `setup-guides/guides/figma.md` for design by the agent, `setup-guides/guides/qa-agent.md` for QA, `setup-guides/guides/vercel.md` for hosting on Vercel, `setup-guides/guides/release-train.md` for the release train. Say which house style groups `standards.off` turns off, or that the whole style is on. Then read the repo's `CLAUDE.md`: when `## Projects` is missing or still holds `<owner>/<number>`, say that no board is named and that `setup-guides/guides/github.md`, part F, sets one up.
 
-Each output line is `done` or `todo`, the item, and for a todo where to set it up. Show the done items in one short line, then each todo on its own line with its guide as a link to the file (the paths are relative to the plugin's `skills/` folder, the folder above this one). For a todo that says to run `/bht-team:setup-project`, say that one command sets up most of the list. If the folder isn't a code repo at all, say so and suggest opening Claude Code in their project and running `/bht-team:setup-project <owner/repo>` there.
+A repo that carries its own copy of the team (it has a `.claude/bht-team/VENDORED` file) has no setup command of its own, and the plugin is off there. Wherever this screen says to run setup, say instead: on a computer with the plugin installed, run the bht-team plugin's `setup-project` command for this repo (setup-guides/guides/cloud-environment.md).
+
+A step that is `none` is a choice, not a fault: never present it as something broken. Say that running `/bht-team:setup-project` again changes any answer.
 
 Offer to walk them through any one guide now (the setup-guides skill does that), and leave the choice to them.
 

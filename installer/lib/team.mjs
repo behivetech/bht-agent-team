@@ -195,15 +195,17 @@ merged, try these in order.
    /${SKILL_PREFIX}welcome
    \`\`\`
 
-3. Once per repo, set up its settings. It first creates the workflow labels and writes the repo profile,
-   the issue template and a starter \`CLAUDE.md\` if there is none, then asks which GitHub Project the
-   repo plans in and whether to turn on Figma design and the QA agent, explaining each one:
+3. Once per repo, set it up in a short conversation. It reads what the repo already shows, asks only
+   what it could not read (the branch flow, the data the repo handles, design, QA, hosting), explaining
+   each one, and writes the repo profile on your yes. Then, each shown first, it creates the workflow
+   labels, the issue template and a starter \`CLAUDE.md\` if there is none, and asks which GitHub
+   Project the repo plans in:
 
    \`\`\`
    /${SKILL_PREFIX}setup-project <owner>/<repo>
    \`\`\`
 
-   Run it again with \`--refresh\` whenever the team says a setting is missing.
+   Run it again whenever the team says a setting is missing, or the repo's scripts, branches or tools change.
 
 4. Plan a first small piece of work as a GitHub issue:
 
@@ -243,8 +245,10 @@ export const teamFiles = () => {
     const source = name.slice(SKILL_PREFIX.length);
     return walk(join(PACKAGE_ROOT, "skills", source)).map((rel) => {
       const text = own(`skills/${source}/${rel}`);
-      // SKILL.md is rewritten for the new names; reference files are written for people and copied as they are.
-      return { path: `.claude/skills/${name}/${rel}`, content: rel === "SKILL.md" ? renamed(rewrite(text)) : text };
+      // SKILL.md and the files it sends the agent to are rewritten for the new names and paths; the setup
+      // guides are written for people, name both commands, and are copied as they are.
+      const forPeople = rel.startsWith("guides/");
+      return { path: `.claude/skills/${name}/${rel}`, content: rel === "SKILL.md" ? renamed(rewrite(text)) : forPeople ? text : rewrite(text) };
     });
   });
   const scripts = walk(join(PACKAGE_ROOT, "scripts"))

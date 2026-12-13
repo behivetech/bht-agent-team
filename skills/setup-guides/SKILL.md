@@ -22,7 +22,7 @@ Rules that hold in every guide:
 
 ## The guides
 
-To see which of these a repo still needs, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup-status.sh" <repo folder>` (read-only; the welcome uses it too).
+To see which of these a repo still needs, run `/bht-team:welcome`: its setup screen reads the repo's profile and says which steps are on and which are skipped.
 
 | Step the owner has to do | Guide |
 | --- | --- |
