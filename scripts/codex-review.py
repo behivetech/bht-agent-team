@@ -621,7 +621,8 @@ def failure_detail(out, err):
     if any(SECRET.search(form) for form in (raw, text, context, joined)):
         return None
     for path, name in local_paths():
-        text = text.replace(path, name)
+        # The whole directory only: "/tmp" is neither the start of "/tmpabc" nor the end of "/var/tmp".
+        text = re.sub(r"(?<![\w.-])" + re.escape(path) + r"(?![\w.-])", lambda _match, name=name: name, text)
     text = EMAIL.sub("[email]", text)
     text = neutralized(text)
     if len(text) > DETAIL_MAX:
