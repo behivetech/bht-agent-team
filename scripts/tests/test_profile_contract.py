@@ -263,12 +263,13 @@ class Values(unittest.TestCase):
             self.refuses("qa.passwordEnv", value)
             self.refuses("e2e.baseUrlEnv", value)
 
-    def test_a_tracker_or_host_is_github_or_any_adapter_name(self):
-        for seam in ("tracker", "host"):
+    def test_a_tracker_or_code_host_is_github_or_any_adapter_name(self):
+        for seam in ("tracker", "codeHost"):
             self.accepts(seam, "github", "jira", "linear", "gitlab", "azure-devops")
             self.refuses(seam, "none", "", "Jira Cloud", {"adapter": "jira"})
         self.accepts("github", "gh", "connector", "server")
         self.refuses("github", "none", "cli", "api")
+        self.refuses("host", "github")  # the code host's key is `codeHost`, so that it is not read as `hosting`
 
     def test_the_package_manager_and_the_commands(self):
         self.accepts("packageManager", "npm", "pnpm", "yarn", "bun", "none")
@@ -347,6 +348,19 @@ class FirmRules(unittest.TestCase):
         for path, values in attempts.items():
             for value in values:
                 self.assertTrue(problems(SCHEMA, changed(path, value)), (path, value))
+
+    def test_no_setting_lets_an_agent_deploy(self):
+        permission = "an agent deploys only when a person gives it permission for that one deploy"
+        gates = choices("firmRule")["humanGates"]
+        self.assertIn(permission, gates)
+        self.assertIn("No setting grants any of these.", gates)
+        off = choices("defaultGroup")["manualDeploys"]
+        self.assertIn("Off: the reviewer stops flagging the host's own automatic deploys, and that is all it does.", off)
+        self.assertIn(permission, off)
+        self.assertIn(permission, SCHEMA["properties"]["hosting"]["description"])
+        self.assertIn(permission, section("The house style"))
+        for path, value in [("hosting.agentDeploys", True), ("standards.agentsDeploy", True), ("deploy", "agent")]:
+            self.assertTrue(problems(SCHEMA, changed(path, value)), path)
 
     def test_the_accessibility_level_is_a_setting(self):
         for level in ["WCAG 2.0 A", "WCAG 2.1 AA", "WCAG 2.2 AA", "WCAG 2.2 AAA"]:
