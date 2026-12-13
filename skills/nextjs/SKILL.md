@@ -6,7 +6,7 @@ user-invocable: false
 
 # Next.js
 
-Written from the official docs (https://nextjs.org/docs) for Next.js 16.4 with React 19, the versions the `@behivetech` packages are built against (checked November 2026). Read the app's `next` version in its `package.json` first. On another major version, read the official docs and its upgrade guide before relying on a rule here. The team's own rules (BEM through getClassName, react-intl, tokens, no CSS-in-JS) are in frontend-standards and still apply.
+Written from the official docs (https://nextjs.org/docs) for Next.js 16.4 with React 19, the versions the `@behivetech` packages are built against (checked November 2026). Read the app's `next` version in its `package.json` first. On another major version, read the official docs and its upgrade guide before relying on a rule here. The team's own rules (a block for each component's styles, the repo's i18n library for text, tokens, no CSS-in-JS) are in frontend-standards and still apply.
 
 ## App Router
 
@@ -47,7 +47,7 @@ Two models; find out which the app uses (`cacheComponents` in `next.config`).
 
 ## Metadata
 
-- Export `metadata` or `generateMetadata({ params, searchParams }, parent)`, never both in one segment, only from Server Components; share a fetch with React `cache`. Strings in metadata go through react-intl too (frontend-standards).
+- Export `metadata` or `generateMetadata({ params, searchParams }, parent)`, never both in one segment, only from Server Components; share a fetch with React `cache`. Strings in metadata go through the repo's i18n library too (frontend-standards, "Text, styles and tokens"); with Lingui, translate them in `generateMetadata`, from the request's `i18n` ("Text with Lingui").
 - File conventions: `favicon.ico`, `icon`, `apple-icon`, `opengraph-image`, `twitter-image`, `sitemap`, `robots`, static or code. Generated images use `ImageResponse` from `next/og` and export `size` and `contentType`; in 16 their `params` and `id` are Promises.
 
 ## Fonts and images
