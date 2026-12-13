@@ -1,7 +1,7 @@
 // The pull request body `agent-team init` opens: the security review packet. A lead or CTO should be
 // able to read it and say yes without opening the diff: every hook, when it fires, what it reads and
 // writes, whether it touches the network, which secrets it expects, and how to take it all out again.
-import { AGENTS_DIR, LOG_DIR, NS, PACKAGE_NAME, agentNames, hookList, skillNames } from "./team.mjs";
+import { AGENTS_DIR, LOG_DIR, NS, PACKAGE_NAME, SKILL_PREFIX, agentNames, hookList, skillNames } from "./team.mjs";
 
 const LOG = `\`${LOG_DIR}/hooks.log\` (one line per run: time, hook, event, tool, file path, exit status; gitignored)`;
 
@@ -74,6 +74,9 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     ...hookTable(),
     "",
     "No hook needs a secret, token or environment variable. The agents themselves use `gh` with your own sign-in when you ask them to work an issue.",
+    "",
+    "### Repo setup, only when you run it",
+    `\`/${SKILL_PREFIX}setup-project\` sets up the repo itself, outside the team's own folders, and runs only when someone types it: Claude can't start that skill on its own. Its script, run first, creates or updates the workflow labels (a label you already have with the same name gets the team's color and description), adds \`.github/ISSUE_TEMPLATE/feature.yml\` unless you already have your own, writes the repo profile (\`.claude/bht-profile.json\` and its guide \`.claude/bht-profile.md\`) and, when missing, \`.claude/bht-compliance.md\` and a root \`CLAUDE.md\`, and adds the project sync workflow (\`.github/workflows/bht-project-sync.yml\` and \`.github/bht-project-sync.py\`; it runs only when started by hand or by the agents from a cloud session, and needs a \`BHT_PROJECT_TOKEN\` secret you add yourself). Then, only on your yes to each, it can create or link a GitHub Project, create \`dev\` and \`staging\` branches, install the \`@behivetech\` base packages, and add Vercel and QA files (\`vercel.json\`, \`.github/workflows/deploy.yml\`, QA notes). None of it is in this pull request.`,
     "",
     "### GitHub labels",
     `Labels live in GitHub, not in this PR, so reverting it won't remove them. Created by init: ${list(labelsCreated)}. Already there and reused: ${list(labelsReused)}.`,

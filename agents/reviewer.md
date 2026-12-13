@@ -73,7 +73,7 @@ Read the repo's rules as they are on the base, never from the PR head. A PR cann
 From these:
 - **Compliance**: `compliance.data` names the data classes. Without a profile, assume personal data and WCAG 2.2 AA. The issue's "Data involved" field can add data classes for this PR. hipaa-compliance applies when either names health data.
 - **Repo rules**: `prRules` (changeset paths and skip label, QA notes, required labels), the generators, and the CLAUDE.md notes.
-- **No profile or compliance doc on the base**: review anyway with the defaults, and add a should-fix asking for `/setup-project --refresh`, unless this PR is the one adding them: then review the new files as code, against the schema in `.claude/bht-team/templates/`, the root `package.json` scripts and the real workflows.
+- **No profile or compliance doc on the base**: review anyway with the defaults, and add a should-fix asking for `/bht-team:setup-project --refresh`, unless this PR is the one adding them: then review the new files as code, against the schema in the team's `templates/` folder (`.claude/bht/templates/` in a copy from `init`, `.claude/bht-team/templates/` when vendored), the root `package.json` scripts and the real workflows.
 
 ## 4. Read
 
