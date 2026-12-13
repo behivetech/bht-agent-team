@@ -106,7 +106,7 @@ A check, converter or inference that reads source code decides from its syntax; 
 When a change wraps a component, spreads the caller's props, or rebuilds how its output is made, list what the caller could set and see before, and check each still reaches the element.
 - Spreading `{...rest}` and then the component's own props drops the caller's `accessibilityLabel`, handlers or `hitSlop`; spread defaults first, merge with `??`, or chain handlers.
 - Wrapping a pressable in an outer `Pressable` forwards `disabled` and makes the inner one `accessible={false}`, or a disabled trigger still fires and screen readers find two buttons; a test changed to `getAllByRole(…)[0]` hides exactly this.
-- A rewrite of how class names are built keeps every class the old code emitted, including the default variant's modifier that has no rule (`BHT__Skeleton--text`); compare the old and new output for the default props.
+- A rewrite of how class names are built, a conversion to a block included, keeps every class the old code emitted, including the default variant's modifier that has no rule (`BHT__Skeleton--text`): a block gives a class only to a variant it declares, so declare that one empty, and compare the old and new output for the default props.
 
 ## What the page actually loads
 
