@@ -16,6 +16,8 @@ To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behi
 - **pnpm is a suggestion:** a repo on npm, yarn or bun gets the reasons for pnpm, never a stop.
 - **Changed:** `init` no longer installs the plugin, asks the setup questions or takes `--vendor`. To install the plugin, use the two commands in the README; for the plugin's repo setup, `/bht-team:setup-project`.
 
+**Looking ahead:** the next major release, 3.0.0, changes how a repo is set up and moves the installer, the MCP server and the Codex second opinion into an optional add-on. Version 2 stays available on the `release/2.x` branch for security and breakage fixes; the README (Staying up to date) says how to stay on it.
+
 **After updating:** a repo that has its own copy from `init` updates with `npx @behivetech/agent-team@latest init --update`, which opens a pull request too. With the plugin, nothing changes: `npx @behivetech/agent-team@latest update` works as before.
 
 ## 1.0.0

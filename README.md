@@ -86,6 +86,20 @@ Each of these is optional. Say no (or "later") and the team works without it:
 
 Nothing updates on its own. When a newer release exists, a session tells you once that day. To see what's new and update a repo's own copy, run `npx @behivetech/agent-team@latest init --update` in its folder; it opens a pull request like the first install. For the plugin, it's `npx @behivetech/agent-team@latest update` (more under Updating, below).
 
+**Staying on version 2.** The next major release, 3.0.0, changes how a repo is set up for the team and moves the tools the plugin bundles today (the installer, the MCP server and the Codex second opinion) into an optional add-on. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
+
+- **The plugin, added at a release tag** (`#v2.0.0`, as under "The plugin instead"): nothing. It stays on that tag. Don't run `update` once 3.0.0 is out, because it moves the plugin to the newest release.
+- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterwards:
+
+  ```
+  claude plugin marketplace remove bht-agent-team
+  claude plugin marketplace add behivetech/bht-agent-team#release/2.x
+  claude plugin install bht-team@bht-agent-team
+  ```
+
+  A marketplace added at a branch follows that branch, never `main`. A fix reaches you with `claude plugin marketplace update bht-agent-team`, then `claude plugin update bht-team@bht-agent-team`.
+- **A repo's own copy** (from `init`): nothing. It changes only when you run `init --update`.
+
 ### Stuck?
 
 BEhive Tech can help: https://www.behivetech.com/contact
@@ -190,6 +204,8 @@ The plugin is pinned to a release tag on purpose, so Claude Code's marketplace a
 1. Set the new version in `.claude-plugin/plugin.json` and `package.json` (a test keeps them equal), and add its entry at the top of `CHANGELOG.md`, ending with an **After updating:** line.
 2. Merge, then tag the merge commit `v<version>` and push the tag.
 3. The tag starts `.github/workflows/release-installer.yml`, which publishes `@behivetech/agent-team` to npmjs with trusted publishing. The npm-publishing skill has the rules, and the one-time first publish.
+
+A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
 
 ## Cloud sessions and routines
 
