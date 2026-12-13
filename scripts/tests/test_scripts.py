@@ -1328,6 +1328,88 @@ class GeneratorsFirst(unittest.TestCase):
             self.assertIn(phrase, step, phrase)
 
 
+class BlocksAndLingui(unittest.TestCase):
+    """Issue #24: a component's styles are a block, and text goes through the repo's i18n library (Lingui by default)."""
+    STANDARDS = "skills/frontend-standards/SKILL.md"
+
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def section(self, start, end):
+        t = self.text(self.STANDARDS)
+        return t[t.index(start):t.index(end)]
+
+    def line(self, rel, marker):
+        return next(l for l in self.text(rel).splitlines() if marker in l)
+
+    def test_no_rule_names_the_old_class_builder_or_the_old_text_library(self):
+        note = self.section("## Components written before blocks", "## Stylesheets")
+        self.assertIn("`getClassName`", note)
+        self.assertIn("`block convert <name>.module.scss`", note)
+        for folder in ["skills", "agents"]:
+            for path in sorted((REPO_ROOT / folder).rglob("*.md")):
+                rel = str(path.relative_to(REPO_ROOT))
+                t = path.read_text()
+                self.assertNotIn("react-intl", t, rel)
+                self.assertNotIn("getClassName", t.replace(note, "") if rel == self.STANDARDS else t, rel)
+
+    def test_the_standard_makes_styles_a_block_and_gives_the_reason(self):
+        rule = self.section("## Class names", "## Blocks")
+        for phrase in ["`defineBlock` in `<name>.block.ts`", "`useBlock`", "`resolveBlock`", "Never write a class string by hand",
+                       "Reason: one typed definition gives BEM class names that cannot drift from the block's name",
+                       "the compiler rejects a variant or child the block does not declare", "the web and React Native"]:
+            self.assertIn(phrase, rule, phrase)
+
+    def test_the_standard_says_the_packages_are_before_1_0_and_to_read_the_installed_readme(self):
+        blocks = self.section("## Blocks", "## Components written before blocks")
+        for phrase in ["**Both packages are before 1.0**", "read the README of the version the repo has installed",
+                       "node_modules/@behivetech/blocks.core/README.md", "node_modules/@behivetech/blocks.builder/README.md",
+                       "the installed README has the last word", "a development dependency", "`block build` writes `<name>.block.css`",
+                       "Commit the block, the component and every generated file in the same commit", "never edit a generated file",
+                       "**`block check` is the gate.**"]:
+            self.assertIn(phrase, blocks, phrase)
+
+    def test_frontend_builds_a_new_component_as_a_block_and_commits_what_the_builder_wrote(self):
+        line = self.line("agents/frontend.md", "**A new component's styles are a block**")
+        for phrase in ["Read the README of the installed", "before 1.0", "`<name>.block.ts`", "`defineBlock`", "`useBlock`",
+                       "never write a class string by hand", "`block build`", "`<name>.block.css`", "in the same commit as the block",
+                       "never edit them", "`block check` before you push"]:
+            self.assertIn(phrase, line, phrase)
+
+    def test_the_reviewer_fails_a_hand_written_class_with_the_reason_and_leaves_old_components_alone(self):
+        rv = self.text("agents/reviewer.md")
+        line = next(l for l in rv.splitlines() if l.strip().startswith("- Blocks,"))
+        for phrase in ["must-fix, with the file:line and the rule's reason in a sentence", "whose styles are not a `*.block.ts` definition",
+                       "a class string written by hand in a component the diff adds", "missing from the commit", "run `block check`",
+                       "is not failed for being old", "One the diff does not touch is never raised",
+                       "nothing asks for it to be converted", "not converting it is no finding"]:
+            self.assertIn(phrase, line, phrase)
+        self.assertIn("`.css`, `.block.ts`) skips the accessibility and frontend-standards checks", rv)
+        note = self.section("## Components written before blocks", "## Stylesheets")
+        for phrase in ["A repo is not failed for having them", "Convert when the issue asks for it, never in passing",
+                       "is never raised in review", "`--dry-run` first"]:
+            self.assertIn(phrase, note, phrase)
+
+    def test_text_goes_through_the_repos_i18n_library_and_none_turns_the_rule_off(self):
+        rule = self.line(self.STANDARDS, "**All user-facing text goes through the repo's i18n library.**")
+        for phrase in ["`aria-label` and `title`", "the one the repo's profile names", "Lingui is the house default",
+                       "`none` turns this rule off", "Reason:"]:
+            self.assertIn(phrase, rule, phrase)
+        review = next(l for l in self.text("agents/reviewer.md").splitlines() if l.strip().startswith("- Text ("))
+        for phrase in ["read from the base branch", "is must-fix, and the finding gives the rule's reason",
+                       "sets the library to `none`, literal strings are not raised at all"]:
+            self.assertIn(phrase, review, phrase)
+        for rel in ["agents/frontend.md", "skills/coding-standards/SKILL.md"]:
+            self.assertIn("`none`", self.line(rel, "goes through the repo's i18n library"), rel)
+
+    def test_the_lingui_steps_cover_the_macro_plugin_extract_and_compile(self):
+        steps = self.section("## Text with Lingui", "## Components\n")
+        for phrase in ["https://lingui.dev", "`@lingui/core`", "`@lingui/react`", "`@lingui/cli`", "`@lingui/vite-plugin`",
+                       "`@lingui/swc-plugin`", "`@lingui/babel-plugin-lingui-macro`", "`lingui.config.ts`", "`@lingui/react/macro`",
+                       "`lingui extract`", "`lingui compile`", "`lingui check sync`"]:
+            self.assertIn(phrase, steps, phrase)
+
+
 class Installer(unittest.TestCase):
     """Issue #46: the npx installer package and its release workflow. Its behaviour is tested in installer/test (npm test)."""
     def text(self, rel):

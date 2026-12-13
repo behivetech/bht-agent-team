@@ -1,24 +1,99 @@
 ---
 name: frontend-standards
-description: "Frontend rules for every BEhive Tech UI repo: BEM class names only through getClassName, the BHT prefix on shared components, semantic HTML, strict accessibility, react-intl for all text, no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere."
+description: "Frontend rules for every BEhive Tech UI repo: a component's styles as a block (defineBlock and useBlock from @behivetech/blocks.core, which give its BEM class names), the BHT prefix on shared components, semantic HTML, strict accessibility, all text through the repo's i18n library (Lingui by default), no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere."
 user-invocable: false
 ---
 
 # Frontend standards
 
-These rules keep every UI package interchangeable: a component from the registry drops into any site, and a page reads the same whoever built it. Lint enforces most of them, with Stylelint or a stylesheet check where the repo has one; this skill gives the rules and their reasons.
+These rules keep every UI package interchangeable: a component from the registry drops into any site, and a page reads the same whoever built it. Lint enforces most of them, with the block builder's check for blocks and Stylelint or a stylesheet check where the repo has one; this skill gives the rules and their reasons.
 
 ## Class names
 
-- **Every class is BEM**: `Block`, `Block__element`, `Block--modifier`. Blocks are PascalCase and match the component's export name. Modifiers belong to the root only: a child element that needs a modifier of its own becomes its own component, with its own block and stylesheet.
-- **Every class is built through `getClassName`**. Lint rejects string literals in `className`, template literals, concatenation, and `classnames`/`clsx`. Reason: one builder means one place to change the scheme, and modifiers cannot drift from the block name.
-- **Shared components carry the `BHT` prefix on their root class**: `BHT__HeroBanner`. In the component registry every class carries the prefix. Project-local components do not use the prefix.
+- **Every class is BEM**: `Block`, `Block__element`, `Block--modifier`. Blocks are PascalCase and match the component's export name. Modifiers belong to the root only: a child element that needs a modifier of its own becomes its own component, with its own block.
+- **A component's styles are a block, and every class comes from it.** A block is one typed definition, `defineBlock` in `<name>.block.ts`: the root's styles, its `children` (the BEM elements) and its `variants` (the BEM modifiers). The component calls `useBlock`, or `resolveBlock` inside an async server component or a callback, where lint rejects a `use*` call, and spreads the props it returns on each element. Never write a class string by hand: no string literal or template literal in `className`, no concatenation, no `classnames`/`clsx`. Reason: one typed definition gives BEM class names that cannot drift from the block's name, the compiler rejects a variant or child the block does not declare, and the same definition styles the web and React Native.
+- **Shared components carry the `BHT` prefix on their root class**: `defineBlock("BHT__HeroBanner", …)`. In the component registry every class carries the prefix. Project-local components do not use the prefix.
+
+## Blocks
+
+`@behivetech/blocks.core` holds `defineBlock`, `useBlock` and `resolveBlock`. `@behivetech/blocks.builder` is the `block` command, which turns each definition into the files each platform reads.
+
+**Both packages are before 1.0** (0.2 on npm when this was written, December 2026), so their API can still change. Before you write or review a block, read the README of the version the repo has installed (`node_modules/@behivetech/blocks.core/README.md` and `node_modules/@behivetech/blocks.builder/README.md`, in the package that depends on them) and follow it wherever it differs from this skill. The example below shows the shape; the installed README has the last word. The guide at https://platform.behivetech.com/docs/guide/blocks covers the same ground step by step.
+
+```ts
+// status-chip.block.ts
+import { defineBlock } from "@behivetech/blocks.core";
+import { tokens } from "@behivetech/blocks.core/tokens";
+
+const { color, spacing } = tokens;
+
+export const statusChip = defineBlock("StatusChip", {
+  display: "inline-flex",
+  padding: [spacing[1], spacing[3]],
+  backgroundColor: color.surfaceContainerHigh,
+  color: color.onSurface,
+
+  children: {
+    label: { fontWeight: "600" },
+  },
+
+  variants: {
+    active: {
+      backgroundColor: color.primaryContainer,
+      color: color.onPrimaryContainer,
+    },
+  },
+});
+```
+
+```tsx
+// status-chip.tsx
+import { useBlock, type StylesFor } from "@behivetech/blocks.core";
+import { type HTMLAttributes } from "react";
+import "./status-chip.block.css";
+import { statusChip } from "./status-chip.block";
+
+export interface StatusChipProps extends HTMLAttributes<HTMLSpanElement> {
+  /** Shows the chip in its highlighted colors */
+  active?: boolean;
+  /** An override block made with `defineBlock`, typed to this component's children and variants */
+  styles?: StylesFor<typeof statusChip>;
+}
+
+/** A small rounded label that marks a status. */
+export const StatusChip = ({ active = false, className, styles, children, ...rest }: StatusChipProps) => {
+  const [rootProps, childProps] = useBlock(statusChip, { active }, { className, styles });
+
+  return (
+    <span {...rest} {...rootProps}>
+      <span {...childProps("label")}>{children}</span>
+    </span>
+  );
+};
+```
+
+`rootProps` carries the class string, `StatusChip--active StatusChip` with the caller's `className` in front, and `childProps("label")` carries `StatusChip__label`. `styles` is the caller's override block: take it out of the props and pass it to `useBlock`, so it never reaches the DOM through `...rest`.
+
+- **Install the two packages together.** `@behivetech/blocks.core` is a dependency of the package that holds the component, and `@behivetech/blocks.builder` a development dependency. The builder depends on the exact version of the core it was built against, so update both in one change. It is built and tested on Node 26 and needs an ES module package (`"type": "module"`). Give the commands a script each, over the folder that holds the blocks: `"block:build": "block build src"` and `"block:check": "block check src"`. Keep those names: the generated files and the builder's messages say `block:build`.
+- **The builder writes the styles, and you commit them.** `block build` writes `<name>.block.css` and `<name>.block.native.ts` beside every `<name>.block.ts`. A package that never ships React Native (a Next.js app's own components) says so in its `package.json`, `"blocks": { "native": false }`, and gets the CSS only. Commit the block, the component and every generated file in the same commit, and never edit a generated file: change the block and build again. Reason: the builder is a command, not a bundler plugin, so whoever installs or builds the code needs no build step of their own, and the diff shows the CSS that ships.
+- **`block check` is the gate.** It writes nothing, and it fails when a generated file is missing or is not what `block build` would write now. Run it before handing off, and put it in front of the package's build (`"build": "block check && …"`). Never put `block build` in the build script: it would rewrite a stale file, and the check could never fail.
+- **The build checks accessibility.** `block build` measures contrast, the focus style and the target size from the tokens, and an error fails it. So does a variant named like a state (`disabled`, `loading`, `selected`) that does not set the matching `a11y` key. Fix the block, never the check.
+- **Values come from the tokens** (`tokens` from `@behivetech/blocks.core/tokens`), and what only one platform can say goes under the block's `web` or `native` key. The builder refuses a value both platforms cannot read (a px padding, `calc()`, an unknown property) and names the file and the key.
+- **A block styles only its own component.** To make a child component look different, give the child a prop (a variant in its own block), spread one of your own children on it (`childProps("name")`, which carries a class of yours), or pass it a block of your own as `styles`. Never write a rule for another component's classes. Reason: a rule that reaches into another component breaks the moment that component changes, and nothing warns you.
+
+## Components written before blocks
+
+A component written before blocks builds its classes with `getClassName` and keeps its styles in a BEM `.module.scss`. A repo is not failed for having them.
+
+- **New components are blocks; an old one stays as it is until it is converted.** A change that edits an old component keeps the way that component already builds its classes, and its stylesheet keeps the rules under Stylesheets, below. Never start a new component the old way.
+- **Converting is its own change, made with the converter.** `block convert <name>.module.scss` writes `<name>.block.ts` from the stylesheet, rewrites the component to `useBlock`, and deletes the stylesheet when all of it converted and nothing else still names it. Run it with `--dry-run` first, which prints the block and its report and writes nothing: the converter was written for a pnpm workspace with one package per component, and the installed README lists where it still assumes that. Then deal with every line of the report: a rule it left in the stylesheet, a value it wrote under `web`, the `a11y` role it never sets. Convert when the issue asks for it, never in passing. Reason: the class names and selectors stay the same, so the page looks the same, but a conversion rewrites the component and its styles, and inside a feature's diff it hides the feature.
+- **Nobody is asked to convert in passing.** An old component a change does not touch is never raised in review, and one a change does touch is not failed for being old. Name the ones you saw under Open questions; the human plans the conversions.
 
 ## Stylesheets
 
-Two hard rules. Neither has an "unless it is simpler" case, and a diff that breaks one is a must-fix in review.
+These are for a component that still has a `.module.scss`. A new component has none: the builder writes its CSS, in the same selector shapes. Two hard rules. Neither has an "unless it is simpler" case, and a diff that breaks one is a must-fix in review.
 
-- **One stylesheet per component, and it styles only that component.** Every component has its own `.module.scss`; every class in it belongs to its own root block. Never style another component's classes, never add a second block to the file, never `@use` or `@import` another component's stylesheet. To make a child component look different, either give the child a prop (the child turns it into a modifier in its own stylesheet) or pass the child a `className` (one of the parent's own child classes) and style that class in the parent's file. Every component accepts `className` for this. Reason: cross-component selectors break the moment the other component changes, and nothing warns you. A repo may list a packaging exception by file (a package re-emitting the stylesheet of a component it renders); a new one is the human's decision.
+- **One stylesheet per component, and it styles only that component.** The stylesheet is the component's own `.module.scss`; every class in it belongs to its own root block. Never style another component's classes, never add a second block to the file, never `@use` or `@import` another component's stylesheet. To make a child component look different, either give the child a prop (the child turns it into a modifier in its own stylesheet) or pass the child a `className` (one of the parent's own child classes) and style that class in the parent's file. Every component accepts `className` for this. Reason: cross-component selectors break the moment the other component changes, and nothing warns you. A repo may list a packaging exception by file (a package re-emitting the stylesheet of a component it renders); a new one is the human's decision.
 - **A modifier is written one way.** Inside `&--modifier` there are exactly two kinds of block: `&.Root` for the root's own properties under the modifier (declarations, `&:hover`, `&::after`), and `.Root { &__child { … } }` for the children the modifier changes.
 
   ```scss
@@ -53,11 +128,40 @@ Two hard rules. Neither has an "unless it is simpler" case, and a diff that brea
 
 ## Text, styles and tokens
 
-- **All user-facing text goes through react-intl** (`FormattedMessage` or `useIntl().formatMessage`) with an id and a default message. No literal strings in JSX, including `aria-label` and `title`.
-- **No inline styles.** No `style={{}}`, no CSS-in-JS. Styles live in the component's `.module.scss`.
-- **Colors only through design tokens**; a hex or rgba in a stylesheet is a lint error. Spacing and type use the token scale too.
+- **All user-facing text goes through the repo's i18n library.** No literal strings in JSX, including `aria-label` and `title`. The library is the one the repo's profile names: Lingui is the house default (Text with Lingui, below), another library is used the way its own docs say, and `none` turns this rule off, so literal strings are then fine and nobody raises them. When the profile does not say, it is the i18n library the app already depends on, else Lingui. Reason: text written into the code cannot be translated or reworded without a code change, and a sentence glued together from pieces cannot be translated at all.
+- **No inline styles.** No `style={{}}`, no CSS-in-JS. Styles live in the component's block, or in its `.module.scss` until it is converted. A value known only at run time (an image an editor chose) goes through the block's `vars`, which the guide's "Writing blocks" page describes, never through a `style` you write. Reason: an inline style skips the tokens and the builder's checks, and a caller cannot override it.
+- **Colors only through design tokens**, in a block as in a stylesheet; a hex or rgba in a stylesheet is a lint error. Spacing and type use the token scale too.
 - **Units**: `px` only for borders, outlines, shadows and radii; `rem` for everything that should scale with the user's font size.
 - Dark scheme: components read the scheme from tokens; never a hardcoded dark override in a component.
+
+## Text with Lingui
+
+Written from Lingui's documentation (https://lingui.dev: Installation and Setup, the React and the Next.js App Router tutorials, the Macros and the CLI reference) for Lingui 6.13, checked December 2026. Read the app's `@lingui/core` version first; on another major version, read those pages before relying on a step here. Lingui 6 needs Node 22.19 or later.
+
+**Set it up, once, in an app that has no i18n library yet:**
+
+1. Install `@lingui/core` and `@lingui/react` as dependencies and `@lingui/cli` as a development dependency.
+2. Add the macro plugin for the tool that compiles the app. Text is written with macros that are rewritten at compile time, and with the plugin missing or wrong the build can still pass while the app shows the source text.
+   - **Vite:** `@lingui/vite-plugin`, added as `lingui({ macroTransform: true })` in `vite.config.ts`. It transforms the macros itself, so no Babel or SWC plugin is needed.
+   - **Next.js** (SWC, its default): `@lingui/swc-plugin`, added in the Next config as `experimental: { swcPlugins: [linguiMacroSwcPlugin()] }`, with `linguiMacroSwcPlugin` imported from `@lingui/swc-plugin/options`. Pick the plugin version that is compatible with the app's SWC (https://lingui.dev/ref/swc-plugin). Lingui's docs warn that it may not work in a Next.js app with the React Compiler turned on.
+   - **Babel** (React Native, or an app with a Babel config of its own): `@lingui/babel-plugin-lingui-macro`, at the top of the `plugins` list.
+3. Write `lingui.config.ts` beside `package.json`: `defineConfig` from `@lingui/cli` with `sourceLocale`, `locales` and `catalogs` (`path: "<rootDir>/src/locales/{locale}/messages"`, `include: ["src"]`). Catalogs are PO files unless the config says otherwise.
+4. Add the scripts `"extract": "lingui extract"` and `"compile": "lingui compile --typescript"` (without the flag in a JavaScript app).
+5. Give the components the catalog. In a client-rendered app, load and activate the locale on `i18n` from `@lingui/core` (`i18n.load(locale, messages)`, `i18n.activate(locale)`) and wrap the app in `<I18nProvider i18n={i18n}>` from `@lingui/react`. In a Next.js App Router app, follow https://lingui.dev/tutorials/react-rsc: the routes move under `app/[lang]`, every layout and every page sets the request's `i18n` with `setI18n` from `@lingui/react/server` before it renders, and a client component wraps the children in `I18nProvider`.
+
+**Write text with the macros:**
+
+- In JSX, `Trans` from `@lingui/react/macro`: `<Trans>Message Inbox</Trans>`. Variables and inline elements go inside it (`<Trans>See all <a href="/unread">unread messages</a></Trans>`), so the sentence reaches the translator whole.
+- In attributes and outside JSX, `t` from the `useLingui` macro, also from `@lingui/react/macro`: `const { t } = useLingui()`, then ``aria-label={t`Close`}``.
+- A count uses `Plural`, `<Plural value={count} one="# message" other="# messages" />`, never a condition on the number.
+- Never call `t` at module level: it returns the string for the locale that is active at that moment. Define the message there with `msg` from `@lingui/core/macro` and translate it where it is used, with `i18n._(message)`. `generateMetadata` in Next.js translates its strings the same way, from the request's `i18n`.
+
+**Extract and compile:**
+
+- After adding or changing text, run `lingui extract` (the `extract` script). It updates the catalog of every locale; commit the catalogs with the change. `lingui extract --clean` also drops the messages the code no longer has.
+- `lingui compile` turns the catalogs into the files the app loads, and it runs before the app is built. The compiled files are build output: Lingui's docs suggest keeping them out of git and compiling in the build, so follow what the repo already does. With `@lingui/vite-plugin` the app imports the `.po` file and the plugin compiles it on the fly.
+- Before handing off, run `lingui check sync`: it fails when the catalogs no longer match the code.
+- The setup works when a string translated in a catalog other than the source locale's shows translated in the running app. A passing build does not prove it.
 
 ## Components
 
@@ -125,7 +229,7 @@ Every component is one of five levels, and the level decides what it may use: hi
 
 - **Downward only.** An atom imports no molecule, organism or template; a molecule imports no organism; an organism imports no template or page. A need to import upward means the level is wrong: move the component up, or pass the higher piece in as a child or a prop.
 - **App-local components** go in level folders, `components/atoms`, `components/molecules`, `components/organisms`, `components/templates`, under the app's source folder (`src/components/...` when the app has `src/`). When the app already groups components another way, keep its layout, don't restructure it in a feature PR, and name each new component's level in the PR body.
-- The catalog's other categories map onto the levels: `icons.*` are atoms and the `forms.*` components are molecules. `hooks.*`, `cms.*`, `env.*`, `blocks.core`, `tokens`, `styles` and `get-class-name` are not components, and neither is a provider such as `forms.form-provider`.
+- The catalog's other categories map onto the levels: `icons.*` are atoms and the `forms.*` components are molecules. `hooks.*`, `cms.*`, `env.*`, `blocks.core`, `blocks.builder`, `tokens`, `styles` and `get-class-name` are not components, and neither is a provider such as `forms.form-provider`.
 
 ## Tests
 
@@ -138,5 +242,6 @@ Every component is one of five levels, and the level decides what it may use: hi
 - Frames' states all exist: empty, loading, error, success; breakpoints match.
 - Component and variant names match the Figma frames.
 - Published `@behivetech` components reused where they fit, none copied; each new component at its level, with no upward import.
-- No literal text, no inline style, no raw color, no non-BEM class.
+- Each new component's styles are a block, `block check` passes, and the generated files are committed beside it.
+- No literal text (unless the profile sets the i18n library to `none`), no inline style, no raw color, no class written by hand. With Lingui, new or changed text is extracted and the catalogs are committed.
 - Lint, Stylelint and type check are clean with zero warnings.
