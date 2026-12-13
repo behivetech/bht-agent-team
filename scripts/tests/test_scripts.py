@@ -1160,7 +1160,8 @@ class ComponentsFirst(unittest.TestCase):
     def test_setup_project_offers_the_base_packages_and_wires_the_styles(self):
         t = self.text("skills/setup-project/SKILL.md")
         step = t[t.index("## Then the base packages"):t.index("## Then the QA agent")]
-        for phrase in ["@behivetech/styles", "@behivetech/cms.base-styles", "@behivetech/get-class-name", "Only on their yes",
+        for phrase in ["they need two base packages", "@behivetech/styles", "@behivetech/cms.base-styles", "already depends on both",
+                       "add @behivetech/styles @behivetech/tokens`", "Only on their yes",
                        "**Next.js**", "**Astro**", "**Vite**", 'import "@behivetech/styles/index.css";',
                        '@use "@behivetech/tokens/tokens.scss";', "@behivetech/tokens",
                        "also `react`", "`@astrojs/react`", "`packageManager`", "Never add a second lockfile"]:
@@ -1437,16 +1438,25 @@ class BlocksAndLingui(unittest.TestCase):
     def line(self, rel, marker):
         return next(l for l in self.text(rel).splitlines() if marker in l)
 
+    def blocks_check(self):
+        return next(l for l in self.text("agents/reviewer.md").splitlines() if l.strip().startswith("- Blocks,"))
+
     def test_no_rule_names_the_old_class_builder_or_the_old_text_library(self):
         note = self.section("## Components written before blocks", "## Stylesheets")
         self.assertIn("`getClassName`", note)
         self.assertIn("`block convert <name>.module.scss`", note)
+        catalog = self.line(self.STANDARDS, "The catalog's other categories map onto the levels")
+        # The only places an old name may stand: the conversion note, the reviewer's check that tells old
+        # components from new ones, and the list of catalog packages that are not components.
+        allowed = {"react-intl": {},
+                   "getClassName": {self.STANDARDS: note, "agents/reviewer.md": self.blocks_check()},
+                   "get-class-name": {self.STANDARDS: catalog}}
         for folder in ["skills", "agents"]:
             for path in sorted((REPO_ROOT / folder).rglob("*.md")):
                 rel = str(path.relative_to(REPO_ROOT))
                 t = path.read_text()
-                self.assertNotIn("react-intl", t, rel)
-                self.assertNotIn("getClassName", t.replace(note, "") if rel == self.STANDARDS else t, rel)
+                for old, places in allowed.items():
+                    self.assertNotIn(old, t.replace(places.get(rel, "\0"), ""), (rel, old))
 
     def test_the_standard_makes_styles_a_block_and_gives_the_reason(self):
         rule = self.section("## Class names", "## Blocks")
@@ -1461,28 +1471,51 @@ class BlocksAndLingui(unittest.TestCase):
                        "node_modules/@behivetech/blocks.core/README.md", "node_modules/@behivetech/blocks.builder/README.md",
                        "the installed README has the last word", "a development dependency", "`block build` writes `<name>.block.css`",
                        "Commit the block, the component and every generated file in the same commit", "never edit a generated file",
-                       "**`block check` is the gate.**"]:
+                       "**`block check` is the gate.**",
+                       "written for the registry's own repo and names commands other repos do not have",
+                       "in another repo follow the installed README"]:
             self.assertIn(phrase, blocks, phrase)
 
     def test_frontend_builds_a_new_component_as_a_block_and_commits_what_the_builder_wrote(self):
         line = self.line("agents/frontend.md", "**A new component's styles are a block**")
         for phrase in ["Read the README of the installed", "before 1.0", "`<name>.block.ts`", "`defineBlock`", "`useBlock`",
                        "never write a class string by hand", "`block build`", "`<name>.block.css`", "in the same commit as the block",
-                       "never edit them", "`block check` before you push"]:
+                       "never edit them", "`block check` before you push",
+                       "even when its file already holds components written before blocks"]:
             self.assertIn(phrase, line, phrase)
+
+    def test_the_native_file_is_stated_the_same_way_in_the_skill_and_both_agents(self):
+        flag = '`"blocks": { "native": false }`'
+        blocks = self.section("## Blocks", "## Components written before blocks")
+        self.assertIn(f"says so in its `package.json`, {flag}, and gets the CSS only", blocks)
+        frontend = self.line("agents/frontend.md", "**A new component's styles are a block**")
+        self.assertIn(f"and `<name>.block.native.ts` too unless the package's `package.json` sets {flag}", frontend)
+        self.assertIn("so set that first in a package that never ships React Native", frontend)
+        self.assertIn(f"and `<name>.block.native.ts` unless the package's `package.json` sets {flag}", self.blocks_check())
 
     def test_the_reviewer_fails_a_hand_written_class_with_the_reason_and_leaves_old_components_alone(self):
         rv = self.text("agents/reviewer.md")
-        line = next(l for l in rv.splitlines() if l.strip().startswith("- Blocks,"))
+        line = self.blocks_check()
         for phrase in ["must-fix, with the file:line and the rule's reason in a sentence", "whose styles are not a `*.block.ts` definition",
-                       "a class string written by hand in a component the diff adds", "missing from the commit", "run `block check`",
+                       "(a new `getClassName` call, a new `.module.scss`, CSS-in-JS, a class builder of its own)",
+                       "even when the diff adds it to a file that already holds components written before blocks",
+                       "a class string written by hand", "in any component the diff adds or edits",
+                       "the component's `getClassName` call belongs in one written before blocks",
+                       "missing from the commit", "run `block check`",
                        "is not failed for being old", "One the diff does not touch is never raised",
-                       "nothing asks for it to be converted", "not converting it is no finding"]:
+                       "nothing asks for it to be converted", "not converting it is no finding",
+                       '"Its own way" covers only the components the file already had: a component the diff adds is a block',
+                       "is not a leftover (item 13) of a change that adds blocks either",
+                       "that change neither replaces it nor makes it obsolete"]:
             self.assertIn(phrase, line, phrase)
+        self.assertTrue(any(l.startswith("13. **Leftovers**") for l in rv.splitlines()), "item 13 is no longer Leftovers")
         self.assertIn("`.css`, `.block.ts`) skips the accessibility and frontend-standards checks", rv)
         note = self.section("## Components written before blocks", "## Stylesheets")
         for phrase in ["A repo is not failed for having them", "Convert when the issue asks for it, never in passing",
-                       "is never raised in review", "`--dry-run` first"]:
+                       "is never raised in review", "`--dry-run` first",
+                       "they still come from its `getClassName` call, never from a string written by hand",
+                       "That covers only the components a file already had",
+                       "A component a change adds is a block, even when it goes into a file that holds old ones"]:
             self.assertIn(phrase, note, phrase)
 
     def test_text_goes_through_the_repos_i18n_library_and_none_turns_the_rule_off(self):
@@ -1496,12 +1529,20 @@ class BlocksAndLingui(unittest.TestCase):
             self.assertIn(phrase, review, phrase)
         for rel in ["agents/frontend.md", "skills/coding-standards/SKILL.md"]:
             self.assertIn("`none`", self.line(rel, "goes through the repo's i18n library"), rel)
+        # The skill and both agents give the same order when the profile is silent.
+        self.assertIn("When the profile does not say, it is the i18n library the app already depends on, else Lingui", rule)
+        self.assertIn("when the profile does not say, the one the app already depends on, else Lingui", review)
+        self.assertIn("when the profile does not say, the i18n library the app already depends on, else Lingui",
+                      self.line("agents/frontend.md", "goes through the repo's i18n library"))
 
     def test_the_lingui_steps_cover_the_macro_plugin_extract_and_compile(self):
         steps = self.section("## Text with Lingui", "## Components\n")
         for phrase in ["https://lingui.dev", "`@lingui/core`", "`@lingui/react`", "`@lingui/cli`", "`@lingui/vite-plugin`",
                        "`@lingui/swc-plugin`", "`@lingui/babel-plugin-lingui-macro`", "`lingui.config.ts`", "`@lingui/react/macro`",
-                       "`lingui extract`", "`lingui compile`", "`lingui check sync`"]:
+                       "`lingui extract`", "`lingui compile`", "`lingui check sync`",
+                       "With the plugin missing the build can still pass, and the app then throws when it loads a file that imports a macro",
+                       "has a catalog that was not compiled, loaded or activated",
+                       "shows translated in the running app. A passing build does not prove it."]:
             self.assertIn(phrase, steps, phrase)
 
 

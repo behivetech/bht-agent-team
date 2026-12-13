@@ -18,7 +18,7 @@ These rules keep every UI package interchangeable: a component from the registry
 
 `@behivetech/blocks.core` holds `defineBlock`, `useBlock` and `resolveBlock`. `@behivetech/blocks.builder` is the `block` command, which turns each definition into the files each platform reads.
 
-**Both packages are before 1.0** (0.2 on npm when this was written, December 2026), so their API can still change. Before you write or review a block, read the README of the version the repo has installed (`node_modules/@behivetech/blocks.core/README.md` and `node_modules/@behivetech/blocks.builder/README.md`, in the package that depends on them) and follow it wherever it differs from this skill. The example below shows the shape; the installed README has the last word. The guide at https://platform.behivetech.com/docs/guide/blocks covers the same ground step by step.
+**Both packages are before 1.0** (0.2 on npm when this was written, December 2026), so their API can still change. Before you write or review a block, read the README of the version the repo has installed (`node_modules/@behivetech/blocks.core/README.md` and `node_modules/@behivetech/blocks.builder/README.md`, in the package that depends on them) and follow it wherever it differs from this skill. The example below shows the shape; the installed README has the last word. The guide at https://platform.behivetech.com/docs/guide/blocks covers the same ground step by step. It is written for the registry's own repo and names commands other repos do not have (`pnpm check:blocks`, the `pnpm gen` generators), so in another repo follow the installed README.
 
 ```ts
 // status-chip.block.ts
@@ -85,7 +85,7 @@ export const StatusChip = ({ active = false, className, styles, children, ...res
 
 A component written before blocks builds its classes with `getClassName` and keeps its styles in a BEM `.module.scss`. A repo is not failed for having them.
 
-- **New components are blocks; an old one stays as it is until it is converted.** A change that edits an old component keeps the way that component already builds its classes, and its stylesheet keeps the rules under Stylesheets, below. Never start a new component the old way.
+- **New components are blocks; an old one stays as it is until it is converted.** A change that edits an old component keeps the way that component already builds its classes: they still come from its `getClassName` call, never from a string written by hand, and its stylesheet keeps the rules under Stylesheets, below. That covers only the components a file already had. A component a change adds is a block, even when it goes into a file that holds old ones: never start a new component the old way.
 - **Converting is its own change, made with the converter.** `block convert <name>.module.scss` writes `<name>.block.ts` from the stylesheet, rewrites the component to `useBlock`, and deletes the stylesheet when all of it converted and nothing else still names it. Run it with `--dry-run` first, which prints the block and its report and writes nothing: the converter was written for a pnpm workspace with one package per component, and the installed README lists where it still assumes that. Then deal with every line of the report: a rule it left in the stylesheet, a value it wrote under `web`, the `a11y` role it never sets. Convert when the issue asks for it, never in passing. Reason: the class names and selectors stay the same, so the page looks the same, but a conversion rewrites the component and its styles, and inside a feature's diff it hides the feature.
 - **Nobody is asked to convert in passing.** An old component a change does not touch is never raised in review, and one a change does touch is not failed for being old. Name the ones you saw under Open questions; the human plans the conversions.
 
@@ -136,18 +136,18 @@ These are for a component that still has a `.module.scss`. A new component has n
 
 ## Text with Lingui
 
-Written from Lingui's documentation (https://lingui.dev: Installation and Setup, the React and the Next.js App Router tutorials, the Macros and the CLI reference) for Lingui 6.13, checked December 2026. Read the app's `@lingui/core` version first; on another major version, read those pages before relying on a step here. Lingui 6 needs Node 22.19 or later.
+Written from Lingui's documentation (https://lingui.dev: Installation and Setup, the React and the Next.js App Router tutorials, the Macros and the CLI reference) for Lingui 6.13, checked December 2026. Read the app's `@lingui/core` version first; on another major version, read those pages before relying on a step here. Lingui 6 needs Node 22.19 or newer.
 
 **Set it up, once, in an app that has no i18n library yet:**
 
 1. Install `@lingui/core` and `@lingui/react` as dependencies and `@lingui/cli` as a development dependency.
-2. Add the macro plugin for the tool that compiles the app. Text is written with macros that are rewritten at compile time, and with the plugin missing or wrong the build can still pass while the app shows the source text.
+2. Add the macro plugin for the tool that compiles the app. Text is written with macros that the plugin rewrites at compile time. With the plugin missing the build can still pass, and the app then throws when it loads a file that imports a macro.
    - **Vite:** `@lingui/vite-plugin`, added as `lingui({ macroTransform: true })` in `vite.config.ts`. It transforms the macros itself, so no Babel or SWC plugin is needed.
    - **Next.js** (SWC, its default): `@lingui/swc-plugin`, added in the Next config as `experimental: { swcPlugins: [linguiMacroSwcPlugin()] }`, with `linguiMacroSwcPlugin` imported from `@lingui/swc-plugin/options`. Pick the plugin version that is compatible with the app's SWC (https://lingui.dev/ref/swc-plugin). Lingui's docs warn that it may not work in a Next.js app with the React Compiler turned on.
    - **Babel** (React Native, or an app with a Babel config of its own): `@lingui/babel-plugin-lingui-macro`, at the top of the `plugins` list.
 3. Write `lingui.config.ts` beside `package.json`: `defineConfig` from `@lingui/cli` with `sourceLocale`, `locales` and `catalogs` (`path: "<rootDir>/src/locales/{locale}/messages"`, `include: ["src"]`). Catalogs are PO files unless the config says otherwise.
 4. Add the scripts `"extract": "lingui extract"` and `"compile": "lingui compile --typescript"` (without the flag in a JavaScript app).
-5. Give the components the catalog. In a client-rendered app, load and activate the locale on `i18n` from `@lingui/core` (`i18n.load(locale, messages)`, `i18n.activate(locale)`) and wrap the app in `<I18nProvider i18n={i18n}>` from `@lingui/react`. In a Next.js App Router app, follow https://lingui.dev/tutorials/react-rsc: the routes move under `app/[lang]`, every layout and every page sets the request's `i18n` with `setI18n` from `@lingui/react/server` before it renders, and a client component wraps the children in `I18nProvider`.
+5. Give the components the catalog. In a client-rendered app, load and activate the locale on `i18n` from `@lingui/core` (`i18n.load(locale, messages)`, `i18n.activate(locale)`) and wrap the app in `<I18nProvider i18n={i18n}>` from `@lingui/react`. In a Next.js App Router app, follow https://lingui.dev/tutorials/react-rsc: the routes move under `app/[lang]`, every layout and every page sets the request's `i18n` with `setI18n` from `@lingui/react/server` before it renders, and a client component wraps the children in `I18nProvider`. An app that shows the source text in another locale has a catalog that was not compiled, loaded or activated.
 
 **Write text with the macros:**
 
