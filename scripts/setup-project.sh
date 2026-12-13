@@ -72,10 +72,16 @@ fi
 
 mkdir -p "$DIR/.claude"
 cp "$HERE/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"
-REPORT="$(mktemp "${TMPDIR:-/tmp}/bht-profile-report.XXXXXX")"
-python3 -I "$HERE/scripts/repo-profile.py" write "$DIR" > "$REPORT" ||
-  fail "the repo profile could not be written; the lines above say why (often a malformed .claude/bht-profile.json or package.json)."
-echo "Profile: $DIR/.claude/bht-profile.json (detection report: $REPORT)"
+# A version 2 profile was written in the setup conversation, on the owner's yes. This script knows only
+# version 1, so it leaves a version 2 profile exactly as it is and says so.
+if grep -Eq '"version"[[:space:]]*:[[:space:]]*2([^0-9.]|$)' "$DIR/.claude/bht-profile.json" 2>/dev/null; then
+  echo "Profile: $DIR/.claude/bht-profile.json is version 2 and was left as it is; /bht-team:setup-project keeps it up to date."
+else
+  REPORT="$(mktemp "${TMPDIR:-/tmp}/bht-profile-report.XXXXXX")"
+  python3 -I "$HERE/scripts/repo-profile.py" write "$DIR" > "$REPORT" ||
+    fail "the repo profile could not be written; the lines above say why (often a malformed .claude/bht-profile.json or package.json)."
+  echo "Profile: $DIR/.claude/bht-profile.json (detection report: $REPORT)"
+fi
 if [ ! -f "$DIR/.claude/bht-compliance.md" ]; then
   cp "$HERE/templates/bht-compliance.md.template" "$DIR/.claude/bht-compliance.md"
   echo "Compliance doc: $DIR/.claude/bht-compliance.md created from template; fill it in"

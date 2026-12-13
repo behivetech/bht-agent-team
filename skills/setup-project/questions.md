@@ -65,7 +65,7 @@ Then ask: `agent`, `supplied` or `none`?
 
 Records `secondOpinion`: `none` or `{ "tool": "codex" }`. Asked only when the extras plugin is installed.
 
-Say what it is: on the changes that warrant it, the reviewer asks a second tool for an outside review, which means the diff is sent to another company. Naming the tool is the permission to send it; `none` means no diff leaves. When the repo declares health data, say that a diff can hold it and that the other company must be covered by an agreement first, and propose `none`.
+Say what it is: on the changes that warrant it, the reviewer asks a second tool for an outside review, which means the diff is sent to another company. Naming the tool is the permission to send it; `none` means no diff leaves. When the repo declares health data, say that a diff can hold it, that naming the tool is then not enough, and that the HIPAA rules still require an agreement covering the tool, recorded in its row of the compliance doc, before any diff leaves. Propose `none`.
 
 The Codex budget settings (how many requests a week, a pause date) are the extras plugin's own and live under `extras.codex`. Setup does not ask for them.
 
@@ -105,6 +105,6 @@ Records `components`: `behivetech`, a package scope or name, a path with a slash
 
 Say what the setting does: design, build and review reuse from this one source before anything new is built, because a rebuilt component is a second copy to keep in step.
 
-- **`behivetech`:** the published `@behivetech` packages. Recommend it for a repo that keeps the house style and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. It is a recommendation; never write it without a yes.
+- **`behivetech`:** the published `@behivetech` packages. Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. It is a recommendation; never write it without a yes.
 - **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`).
 - **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` package.

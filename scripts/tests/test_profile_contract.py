@@ -288,6 +288,10 @@ class Values(unittest.TestCase):
         holders = [pointer for pointer, schema in subschemas(SCHEMA) if "lintFile" in schema.get("properties", {})]
         self.assertEqual(holders, ["#/properties/commands"])
         self.assertEqual(json.dumps(SCHEMA).count('"lintFile"'), 1)
+        quoted = "one quoted argument"
+        self.assertIn("The path is passed as " + quoted + " and never spliced into the command unquoted",
+                      SCHEMA["properties"]["commands"]["properties"]["lintFile"]["description"])
+        self.assertIn("It passes the path as " + quoted + " in place of `{file}` and never splices it into the command unquoted", section("Hooks"))
 
     def test_the_i18n_library_is_lingui_another_by_name_or_none(self):
         self.accepts("standards.i18n", "lingui", "none", "react-intl", "i18next", "next-intl", "@formatjs/intl")
@@ -421,6 +425,11 @@ class Guide(unittest.TestCase):
             self.assertIn(phrase, question)
         for default in choices("defaultGroup"):
             self.assertIn(f"`{default}`", question)
+        # The registry is recommended to a repo that adopts the style: "keeps" is the other answer's word.
+        self.assertIn("When the repo adopts the house style, or is new, recommend `behivetech`", SETUP)
+        self.assertIn("a repo that adopts the house style, or is new, and has no UI library", QUESTIONS)
+        for text in (SETUP, QUESTIONS):
+            self.assertNotIn("keeps the house style", text)
 
     def test_each_setup_question_has_its_key_its_options_and_its_default(self):
         asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", section("3. Ask what you could not read", SETUP), re.M)
@@ -447,9 +456,16 @@ class Guide(unittest.TestCase):
 
     def test_an_old_format_profile_is_read_at_safe_defaults_with_one_line(self):
         old = section("A profile in the old format")
-        for phrase in ["It never blocks work.", "takes every other key at its default", "the optional steps are skipped",
-                       "no diff leaves for a second opinion", "the house style is on", "says once, in one line"]:
+        for phrase in ["It never blocks work.", "takes every other key at its default", "design, QA and hosting are skipped",
+                       "no diff leaves for a second opinion", "the house style is on", "says once, in one line",
+                       # The one optional step an old profile can name, so "kept" and "skipped" cannot disagree.
+                       "with an `e2e` object they stay on, with Playwright; without one they are skipped like the others",
+                       "reads `compliance.a11y` as the accessibility level, which is `standards.a11y` now"]:
             self.assertIn(phrase, old)
+        # The two agents that read the accessibility level read the new key, and the old one in an old profile.
+        for agent in ("reviewer", "frontend"):
+            line = next(l for l in (ROOT / "agents" / f"{agent}.md").read_text().splitlines() if "`standards.a11y`" in l)
+            self.assertIn("`compliance.a11y` in a profile in the old format", line, agent)
         kept = [named(key)[0] for key, outcome, _, _ in Upgrade().table() if outcome == "kept"]
         self.assertEqual(sorted(named(old.split("\n- reads")[1].split(";")[0])), sorted(set(kept) - {"$schema", "version"}))
         for text in (SETUP, UPGRADE):
@@ -538,6 +554,27 @@ class Upgrade(unittest.TestCase):
         for key, target in renamed.items():
             self.assertTrue(target in keys() or target.startswith("extras."), (key, target))
 
+    def test_the_old_permission_is_carried_only_from_an_explicit_yes_in_a_repo_with_no_health_data(self):
+        note = next(note for key, _, _, note in self.table() if named(key)[0] == "compliance.codexAllowed")
+        for phrase in ["Without the extras plugin, and with `false`, it is `none`.",
+                       "`true` gives `codex` only when `compliance.data` does not list `health`.",
+                       "In every other case nothing is carried and setup asks the second-opinion question",
+                       "when the key is absent, because a permission nobody gave is not a permission",
+                       "when the repo declares health data, whatever the key says, with the question's health warning"]:
+            self.assertIn(phrase, note, phrase)
+        health = ("When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement "
+                  "that covers the tool, recorded in its row of the compliance doc, before any diff leaves.")
+        self.assertIn(health, SCHEMA["properties"]["secondOpinion"]["description"])
+        self.assertIn(health, section("Keys"))
+        asked = section("Second opinion", QUESTIONS)
+        for phrase in ["naming the tool is then not enough", "an agreement covering the tool, recorded in its row of the compliance doc",
+                       "before any diff leaves", "Propose `none`."]:
+            self.assertIn(phrase, asked, phrase)
+        # The example carries `true` in a repo that declares no health data, which is the one case that may be carried.
+        before, after = examples(UPGRADE)
+        self.assertEqual((before["compliance"]["codexAllowed"], "health" in before["compliance"]["data"]), (True, False))
+        self.assertEqual(after["secondOpinion"], {"tool": "codex"})
+
     def test_a_profile_from_the_current_major_upgrades_to_a_valid_one(self):
         new = self.upgrade(self.V1_FULL)
         self.assertEqual(problems(SCHEMA, new), [])
@@ -622,6 +659,11 @@ class Setup(unittest.TestCase):
     def test_a_repo_with_a_lockfile_and_no_profile_is_read_before_anything_is_asked(self):
         reading = section("1. Read the repo", SETUP)
         self.assertIn("- **No file:** a first run.", reading)
+        self.assertIn("- **A file that cannot be read:** it is not valid JSON, or its `version` is neither 1 nor 2. "
+                      "Show the error and where it is, change nothing, and stop. Never treat it as a first run", reading)
+        self.assertIn("When none of the three answers, leave `github` out of the list and ask in section 2", reading)
+        self.assertIn("do not assume a connector that is not there", reading)
+        self.assertIn("I found no access to GitHub in this session", section("2. Show what you read", SETUP))
         for phrase in ["`package-lock.json` is npm", "The `scripts` of the root `package.json`", "the repo's own script names",
                        "(`npm run lint`, `npm test`)", "The `origin` remote", "`codeHost`, and `tracker` with it",
                        "Do not guess a command"]:
@@ -657,7 +699,13 @@ class Setup(unittest.TestCase):
 
     def test_setup_needs_no_script_no_python_and_no_node(self):
         self.assertIn("**No script, no Python, no Node.** Read and write with the session's own file tools", SETUP)
-        self.assertIn("**Install no tool.**", SETUP)
+        self.assertIn("**Install no tool.** Setup needs nothing beyond Claude Code. Where a tool would help, say so with the reason, "
+                      "and let the person add it themselves.", SETUP)
+        self.assertNotIn("puts nothing on the computer", SETUP)
+        vercel = REPO_SETUP[REPO_SETUP.index("**Hosting on Vercel**"):REPO_SETUP.index("**Components from the BEhive registry**")]
+        self.assertIn("Step 3, the Vercel command line tool, is a suggestion: say what it is for and let them add it themselves", vercel)
+        self.assertNotIn("dev dependency", vercel)
+        self.assertIn("the reviewer flags an automatic deploy unless `manualDeploys` is off", vercel)
         for name, text in self.FILES.items():
             for tool in ["setup-project.sh", "setup-status", "repo-profile", "python3", "node -e"]:
                 self.assertNotIn(tool, text, (name, tool))
@@ -673,6 +721,10 @@ class Setup(unittest.TestCase):
         self.assertIn("**No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed", proposal)
         self.assertIn("two-space indent and one key per line", proposal)
         self.assertIn("do not commit", proposal)
+        # A free-text value that looks like it holds a secret is not written: setup asks for a variable's name.
+        for phrase in ["Look at every free-text value too", "`hosting.previewCommand`", "`e2e.previewUrl`",
+                       "do not write it", "without repeating the value", "ask for the name of an environment variable"]:
+            self.assertIn(phrase, proposal, phrase)
         # The examples are written the way setup writes a profile, so the rule and the examples cannot disagree.
         for text in (GUIDE, UPGRADE):
             for block in re.findall(r"```json\n(.*?)```", text, re.S):

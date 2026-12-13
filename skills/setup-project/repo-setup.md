@@ -69,13 +69,13 @@ Each of these follows from an answer in the profile. Offer it, and do it only on
 
 **QA** (`qa` is an object). Copy `${CLAUDE_PLUGIN_ROOT}/templates/qa.md.template` to the path `qa.notes` names, unless a notes file is already there, and fill in what you can read from the code (the routes, the sign-in route) with the person. The staging site, the QA account, the labels and the variables are in setup-guides `qa-agent.md`; walk them through it part by part. Names only: never ask for a variable's value.
 
-**Hosting on Vercel** (`hosting.provider` is `vercel`). Load the `bht-team:setup-guides` skill and walk them through `vercel.md`, part by part. Steps 3, 7 and 9 are yours once they agree: the `vercel` dev dependency, `vercel.json` (copy `${CLAUDE_PLUGIN_ROOT}/templates/vercel.json.template` into each Vercel app's folder) and the two deploy scripts. They do the sign-ins, the link, the dashboard switches and every value. Copy `${CLAUDE_PLUGIN_ROOT}/templates/.github/workflows/deploy.yml` to `.github/workflows/deploy.yml` only if they want the Deploy workflow, and remind them it needs the three secrets by name. Then you may suggest the Vercel plugin for Claude Code, with the reason: it gives the agents Vercel's deploy, environment-variable, CLI and CI/CD skills. They install it themselves, on their own computer, if they want it:
+**Hosting on Vercel** (`hosting.provider` is `vercel`). Load the `bht-team:setup-guides` skill and walk them through `vercel.md`, part by part. Step 3, the Vercel command line tool, is a suggestion: say what it is for and let them add it themselves; setup installs no tool. Steps 7 and 9 are yours once they agree: `vercel.json` (copy `${CLAUDE_PLUGIN_ROOT}/templates/vercel.json.template` into each Vercel app's folder) and the two deploy scripts. They do the sign-ins, the link, the dashboard switches and every value. Copy `${CLAUDE_PLUGIN_ROOT}/templates/.github/workflows/deploy.yml` to `.github/workflows/deploy.yml` only if they want the Deploy workflow, and remind them it needs the three secrets by name. Then you may suggest the Vercel plugin for Claude Code, with the reason: it gives the agents Vercel's deploy, environment-variable, CLI and CI/CD skills. They install it themselves, on their own computer, if they want it:
 
 ```
 npx plugins add vercel/vercel-plugin
 ```
 
-In `CLAUDE.md` under `## Deploy`, record the project, the production address and that automatic deploys are off. With another provider there is nothing to set up here: the usage budget still applies, and nothing deploys on a push unless the profile turns `manualDeploys` off.
+In `CLAUDE.md` under `## Deploy`, record the project, the production address and that automatic deploys are off. With another provider there is nothing to set up here: the usage budget still applies, and the reviewer flags an automatic deploy unless `manualDeploys` is off.
 
 **Components from the BEhive registry** (`components` is `behivetech`). Two things follow, and only for this value.
 

@@ -28,7 +28,7 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | `compliance.vendors` | kept | `compliance.vendors` | |
 | `compliance.doc` | kept | `compliance.doc` | |
 | `compliance.a11y` | renamed | `standards.a11y` | The accessibility level is a house style setting. A value that is not a WCAG version and level is shown, and setup asks for one. |
-| `compliance.codexAllowed` | dropped | - | `secondOpinion` does its job. `false` gives `secondOpinion: none`. `true` gives `codex` when the extras plugin is installed. Absent gives `codex` only when the extras plugin is installed and the repo declares no health data. In every other case `none`. |
+| `compliance.codexAllowed` | dropped | - | `secondOpinion` does its job. Without the extras plugin, and with `false`, it is `none`. `true` gives `codex` only when `compliance.data` does not list `health`. In every other case nothing is carried and setup asks the second-opinion question: when the key is absent, because a permission nobody gave is not a permission; and when the repo declares health data, whatever the key says, with the question's health warning. |
 | `compliance.codexApp` | renamed | `extras.codex.app` | The Codex budget belongs to the extras plugin. |
 | `compliance.codexAccounts` | renamed | `extras.codex.accounts` | The same. |
 | `compliance.codexAppWeekly` | renamed | `extras.codex.appWeekly` | The same. |
@@ -44,7 +44,7 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | `tracker`, `codeHost` | `github`: plugin 2.x ran on GitHub only. The `origin` remote is shown beside it when it says otherwise. |
 | `github` | The access the session has. |
 | `design` | From `## Design` in `CLAUDE.md`: `Figma: on` with a file link gives `by: agent` and `file`. Anything else gives `none`. |
-| `secondOpinion` | From `compliance.codexAllowed`, as the table above says. |
+| `secondOpinion` | From `compliance.codexAllowed`, as the table above says: carried only from an explicit answer in a repo with no health data, and asked otherwise. |
 | `e2e.tool` | `playwright` when the profile has an `e2e` object or `commands.e2e`. With neither, `e2e` is `none`. |
 | `qa` | From `## Release and QA` in `CLAUDE.md`: `QA agent: on` with every line filled gives the object. Anything else gives `none`. |
 | `hosting` | From the `Host:` and `Deploy:` lines of `## Deploy` in `CLAUDE.md`: the host's name in lower case is `provider`, and of the two commands on the `Deploy:` line the first deploys a preview and the second production. A command with no script of that name in `package.json` is shown as not found and left out unless the person confirms it. `none yet`, or no line, gives `none`. |

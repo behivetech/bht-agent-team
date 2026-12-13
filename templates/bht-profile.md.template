@@ -74,6 +74,8 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `hosting.provider` | a provider by name (`vercel`) | the same readers | required in the object: it is the choice the object records |
 | `hosting.previewCommand`, `hosting.productionCommand` | the commands that deploy a preview and production | frontend, backend and e2e-runner name them. An agent runs one only when a person gives it permission for that one deploy | none: some owners deploy without a command |
 
+Naming a second-opinion tool is the permission to send it the diff. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves.
+
 QA checks the release pull request from `branches.staging` into `branches.production`. `qa.notes` is the file the qa agent reads; `prRules.qaNotes` lists the documents a pull request must update.
 
 ### Components and house style
@@ -157,7 +159,8 @@ Nine rules have no switch: human gates, rules read from the base branch, issue a
 A profile with `"version": 1`, or with no `version`, was written by plugin 2.x. It never blocks work. An agent, skill or hook that meets one:
 
 - reads the keys that kept their name and meaning: `branches.*`, `commands.*`, `e2e.*`, `generators[].*`, `prRules.*`, `compliance.data`, `compliance.regimes`, `compliance.vendors` and `compliance.doc`;
-- takes every other key at its default from the tables above. The defaults are the safe side: the optional steps are skipped, no diff leaves for a second opinion, and the house style is on;
+- reads `compliance.a11y` as the accessibility level, which is `standards.a11y` now;
+- takes every other key at its default from the tables above. The defaults are the safe side: design, QA and hosting are skipped, no diff leaves for a second opinion, and the house style is on. End-to-end tests are the one optional step an old profile can name: with an `e2e` object they stay on, with Playwright; without one they are skipped like the others;
 - says once, in one line, that the profile is in the old format and that `/bht-team:setup-project` upgrades it.
 
 Setup upgrades it in the conversation, shows every change first and writes nothing without a yes.
@@ -166,7 +169,7 @@ Setup upgrades it in the conversation, shows every change first and writes nothi
 
 A hook acts only in a repo that is set up for the team. It knows by one test: a file named `.claude/bht-profile.json` exists in the project folder, or in a folder above the file being written. The hook does not read the file to decide, so a profile of either version counts and the test needs no JSON tool. With no profile the hook does nothing and prints nothing.
 
-The lint hook then reads one key, `commands.lintFile`, and runs it on the file just written. That key's name appears once in the schema, its value holds no double quote and no backslash, and setup writes one key per line (as the examples below are written), so the hook can read it with the shell's own text tools. With the key absent or `none`, the hook does nothing.
+The lint hook then reads one key, `commands.lintFile`, and runs it on the file just written. It passes the path as one quoted argument in place of `{file}` and never splices it into the command unquoted, so a path with a space or a shell character in it cannot change the command. That key's name appears once in the schema, its value holds no double quote and no backslash, and setup writes one key per line (as the examples below are written), so the hook can read it with the shell's own text tools. With the key absent or `none`, the hook does nothing.
 
 ## Examples
 

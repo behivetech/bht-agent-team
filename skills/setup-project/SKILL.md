@@ -13,7 +13,7 @@ Five rules, each for a reason:
 
 - **Read before you ask.** What the repo shows is proposed for a yes, never asked. Reason: a question the repo already answers wastes the person's time and invites a wrong answer.
 - **No script, no Python, no Node.** Read and write with the session's own file tools, and use `git` where it is there. The one other command setup runs before the profile is written is `gh auth status`, to see which access the session has. Reason: setup must finish on a computer that has nothing but Claude Code.
-- **Install no tool.** Setup needs nothing beyond Claude Code and puts nothing on the computer. Where a tool would help, say so with the reason, and leave it there. Reason: the person chooses the tools; the team fits them.
+- **Install no tool.** Setup needs nothing beyond Claude Code. Where a tool would help, say so with the reason, and let the person add it themselves. Reason: the person chooses the tools; the team fits them.
 - **Write only on a yes.** Until the person has seen the whole profile and said yes, nothing is written, in the repo or on the code host. Reason: nobody's setup should be a surprise.
 - **`none` is an answer.** A step set to `none` is skipped with one line and never blocks. Reason: a team without a tool must not be stopped by it.
 
@@ -26,6 +26,7 @@ Three files beside this one hold the parts that are too long for here: `question
 Read `.claude/bht-profile.json` first. It decides which run this is:
 
 - **No file:** a first run. Go on below.
+- **A file that cannot be read:** it is not valid JSON, or its `version` is neither 1 nor 2. Show the error and where it is, change nothing, and stop. Never treat it as a first run: the file holds someone's answers, and a new profile would overwrite them.
 - **`version` 1, or no `version`:** written by plugin 2.x. Read the repo as below, then follow `upgrade.md`.
 - **`version` 2:** a re-run. Go to "Running it again".
 
@@ -38,7 +39,7 @@ Then read, without asking anything:
 | A lint config, and a linter under `node_modules/.bin` | `commands.lintFile`, as a path to the installed linter with `{file}`, never a package runner, so that the hook downloads nothing. For ESLint: `node_modules/.bin/eslint --no-warn-ignored --max-warnings 0 {file}`, so that a warning fails and a file the config does not cover passes. With a config and no installed linter, leave the key out and say in section 2 that the lint hook does nothing until the dependencies are installed and setup is run again |
 | The `origin` remote (`git remote get-url origin`, or `.git/config`) | `codeHost`, and `tracker` with it: a GitHub address gives `github` for both. Any other host gives its name; say that it needs an adapter and offer the adapter guide |
 | The default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, else the branch the repo is on), and remote branches named `dev` and `staging` (`git branch -r`) | `branches.base`, `branches.production` and, when both branches exist, `branches.flow` |
-| The tools this session has | `github`: `gh` when `gh auth status` succeeds, else `server` when the extras plugin's tools are here, else `connector` |
+| The tools this session has | `github`: `gh` when `gh auth status` succeeds, else `server` when the extras plugin's tools are here, else `connector` when a GitHub connector's tools are listed in this session. When none of the three answers, leave `github` out of the list and ask in section 2 which access the team uses; do not assume a connector that is not there |
 | The dependencies of every `package.json` | `standards.i18n` (the i18n library in use), `e2e.tool`, `components` (an `@behivetech` package, or a UI library of the repo's own), what the repo styles with today, and the services that receive personal data, as a starting list of vendors |
 | `playwright.config.*`, `vercel.json`, `netlify.toml` and the like | `e2e` with `e2e.baseUrlEnv`; `hosting.provider` |
 | `gen:*` scripts and a plop config | `generators` |
@@ -67,7 +68,7 @@ Not found, so skipped unless you name one: commands.typecheck, commands.format.
 Is this right?
 ```
 
-Take corrections in the person's own words and show the list again when it changed.
+Take corrections in the person's own words and show the list again when it changed. When no GitHub access answered, add one line and ask it with the same message: "I found no access to GitHub in this session: the `gh` command, a GitHub connector, or the extras plugin's server. Which does the team use?" Leave `github` out of the profile when they do not know.
 
 ## 3. Ask what you could not read
 
@@ -80,7 +81,7 @@ Ask in this order, and only the questions whose answer was not read. One questio
 5. **QA** (`qa`). Asked only on the release train, because QA checks the release pull request; with main only write `none` and say so in the proposal. Options: yes, with the five settings each by name, or `none`. Default: `none`, because QA needs a staging site and an account of its own. With one setting still unknown, write `none` and say how to turn QA on later.
 6. **Hosting** (`hosting`). Asked when no host's config file was found. Options: a provider by name, or `none`. Default: `none`, because no step may wait on a tool the repo has not named. With a provider, ask for the two deploy commands, which may be left out.
 7. **House style** (`standards.off`, `standards.i18n`). An existing repo only; section 4 has the question. Options: `adopt`, `keep`. Default: `adopt`, because the style is on by default.
-8. **Components** (`components`). Asked when the repo has a UI (a UI framework such as React, Vue or Svelte among its dependencies) and no component source was found. Options: `behivetech`, the repo's own scope, name or path, or `none`. Default: `none`, because no agent may install a package the repo did not choose. When the repo keeps the house style, recommend `behivetech` and say why: its components already follow the house style, so the agents reuse them and build less. Never write it without a yes.
+8. **Components** (`components`). Asked when the repo has a UI (a UI framework such as React, Vue or Svelte among its dependencies) and no component source was found. Options: `behivetech`, the repo's own scope, name or path, or `none`. Default: `none`, because no agent may install a package the repo did not choose. When the repo adopts the house style, or is new, recommend `behivetech` and say why: its components already follow the house style, so the agents reuse them and build less. Never write it without a yes.
 
 One key is written without a question and shown in the proposal: `standards.a11y`, as `WCAG 2.2 AA`. Say that another level can be named. End-to-end tests are not asked about either: `e2e` is what the repo shows, or `none`, in the list of section 2.
 
@@ -128,7 +129,7 @@ Show the whole profile you would write, as JSON, and under it one line for each 
 - **Yes:** write `.claude/bht-profile.json`, then go on to section 7.
 - **No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed, and setup stops here unless the person corrects something. A correction in words gives a new proposal.
 
-Write JSON with a two-space indent and one key per line, a list of plain values on one line, in the order of the schema, so a change to the profile is one line in a diff and a hook can find a key without a JSON tool. Write the keys that were read or answered, and leave out a key that has no value. Write to the working tree, on the branch the session is on, and do not commit: that is the person's step. Every value must be one the schema accepts: check each against the guide's tables before you show it. A secret is never written: a key that ends in `Env` holds the name of an environment variable.
+Write JSON with a two-space indent and one key per line, a list of plain values on one line, in the order of the schema, so a change to the profile is one line in a diff and a hook can find a key without a JSON tool. Write the keys that were read or answered, and leave out a key that has no value. Write to the working tree, on the branch the session is on, and do not commit: that is the person's step. Every value must be one the schema accepts: check each against the guide's tables before you show it. A secret is never written: a key that ends in `Env` holds the name of an environment variable. Look at every free-text value too (a command, `hosting.previewCommand`, `hosting.productionCommand`, `e2e.previewUrl`, `design.file`): when one holds what looks like a token, a password or a key (`token=`, `key=`, a long random string, `user:password@` in an address), do not write it. Say what you saw, without repeating the value, and ask for the name of an environment variable to put in its place (`$DEPLOY_TOKEN`).
 
 ## 7. Then the rest of the setup
 

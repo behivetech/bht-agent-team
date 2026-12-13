@@ -46,7 +46,7 @@ The host and the deploy commands are in the profile (`hosting`); this section ke
 - Deploy workflow: <the dispatch-only Deploy workflow is present, or absent>
 - Release deploys: <with the release train, staging and production deploy from the release workflows after migrations, and the base branch only on request; with main only, production by hand>
 - Preview URL: <printed by the preview deploy command; there is no per-PR preview>
-- Preview protection: `VERCEL_AUTOMATION_BYPASS_SECRET` in the environment, never in the repo
+- Preview protection: <on Vercel, `VERCEL_AUTOMATION_BYPASS_SECRET` in the environment, never in the repo; on another host, the name of its variable, or none>
 
 ## Component registry
 

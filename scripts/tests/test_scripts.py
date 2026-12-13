@@ -791,6 +791,54 @@ class Profile(unittest.TestCase):
             with open(path) as f:
                 self.assertEqual(f.read(), "{ not json")
 
+    V2 = {"version": 2, "packageManager": "npm", "commands": {"test": "npm test", "typecheck": "none"},
+          "codeHost": "github", "e2e": "none", "standards": {"off": [], "a11y": "WCAG 2.2 AA"}, "compliance": {"data": ["personal"]}}
+
+    def v2_repo(self, d):
+        """A repo whose scripts and Playwright config would make detection add keys, with a version 2 profile."""
+        subprocess.run(["git", "init", "-q", d], check=True)
+        with open(os.path.join(d, "package.json"), "w") as f:
+            json.dump({"name": "x", "scripts": {"test": "vitest", "lint": "eslint .", "test:e2e": "playwright test"}}, f)
+        with open(os.path.join(d, "playwright.config.ts"), "w") as f:
+            f.write("export default { use: { baseURL: process.env.PLAYWRIGHT_BASE_URL } };\n")
+        os.makedirs(os.path.join(d, ".claude"))
+        path = os.path.join(d, ".claude", "bht-profile.json")
+        with open(path, "w") as f:
+            f.write(json.dumps(self.V2, indent=2) + "\n")
+        return path
+
+    def test_write_leaves_a_version_2_profile_untouched(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.v2_repo(d)
+            before = pathlib.Path(path).read_bytes()
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(pathlib.Path(path).read_bytes(), before)
+            self.assertIn("This is a version 2 profile: /bht-team:setup-project checks it", r.stderr)
+            out = json.loads(r.stdout)
+            self.assertNotIn("written", out)
+            self.assertEqual(out["profile"], self.V2)
+        # A version 1 profile in the same repo is still filled, so the difference is the version and nothing else.
+        with tempfile.TemporaryDirectory() as d:
+            path = self.v2_repo(d)
+            pathlib.Path(path).write_text(json.dumps({"version": 1}) + "\n")
+            subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True, check=True)
+            written = json.loads(pathlib.Path(path).read_text())
+            self.assertEqual(written["e2e"], {"baseUrlEnv": "PLAYWRIGHT_BASE_URL"})
+            self.assertEqual(written["commands"]["lint"], "npm run lint")
+
+    def test_check_reports_no_drift_and_no_missing_key_on_a_version_2_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.v2_repo(d)
+            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "check", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = json.loads(r.stdout)
+            # Not the version, not the keys version 2 dropped, not a step that is `none`, not a command the profile leaves out.
+            self.assertEqual((out["missing"], out["drift"], out["needsOwner"]), ([], [], []))
+            self.assertEqual(out["note"], rp.VERSION_2_NOTE)
+            self.assertIn("/bht-team:setup-project checks it", out["note"])
+            self.assertEqual(out["detected"]["version"], 1)
+
     def test_malformed_package_json_elsewhere_does_not_abort(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
@@ -887,6 +935,38 @@ class SetupProjectStops(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(r.stderr.count("Stuck?"), 1, r.stderr)
         self.assertIn("could not create the label", r.stderr)
+
+
+class SetupProjectLeavesVersion2Alone(unittest.TestCase):
+    """The installer's `update` runs setup-project.sh. A version 2 profile was written in the setup conversation on
+    the owner's yes, so the script must not rewrite it, add a key to it or turn a skipped step on."""
+
+    def run_setup(self, profile):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            pathlib.Path(repo, "package.json").write_text(json.dumps({"name": "x", "scripts": {"test": "vitest", "lint": "eslint ."}}))
+            pathlib.Path(repo, "playwright.config.ts").write_text("export default { use: { baseURL: process.env.PLAYWRIGHT_BASE_URL } };\n")
+            os.makedirs(os.path.join(repo, ".claude"))
+            path = pathlib.Path(repo, ".claude", "bht-profile.json")
+            path.write_text(profile)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo, "--refresh"], capture_output=True, text=True, env=env)
+            return r, path.read_text()
+
+    def test_a_version_2_profile_is_not_written_and_the_script_says_so(self):
+        for profile in ['{\n  "version": 2,\n  "packageManager": "npm",\n  "e2e": "none"\n}\n', '{"version":2,"commands":{"test":"npm test"}}']:
+            r, after = self.run_setup(profile)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(after, profile)
+            self.assertIn("is version 2 and was left as it is; /bht-team:setup-project keeps it up to date.", r.stdout)
+            self.assertNotIn("detection report", r.stdout)
+
+    def test_a_version_1_profile_is_still_filled(self):
+        for profile in ['{"version": 1}', "{}", '{"version": 20}', '{"version": 2.5}']:
+            r, after = self.run_setup(profile)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("detection report", r.stdout)
+            self.assertEqual(json.loads(after)["commands"]["lint"], "npm run lint", profile)
 
 
 class SetupProjectProjects(unittest.TestCase):
@@ -1510,7 +1590,7 @@ class BlocksAndLingui(unittest.TestCase):
             self.assertRegex(self.line(rel, "goes through the repo's i18n library"), r"`standards\.i18n` is `none`", rel)
         self.assertIn("unless `standards.i18n` in the profile is `none`", self.line(self.STANDARDS, "- No literal text"))
         self.assertIn("unless `standards.i18n` in the profile is `none`", self.line("agents/reviewer.md", "Every control has a label"))
-        self.assertIn("`compliance` and `standards.i18n` from it", self.line("agents/reviewer.md", "- **Profile**"))
+        self.assertIn("and `standards.i18n` from it", self.line("agents/reviewer.md", "- **Profile**"))
         for rel in [self.STANDARDS, "agents/frontend.md", "agents/reviewer.md", "skills/coding-standards/SKILL.md"]:
             for words in ["the profile does not say", "sets the library to", "sets that library to", "profile names:"]:
                 self.assertNotIn(words, self.text(rel), (rel, words))
@@ -2503,6 +2583,17 @@ class Welcome(unittest.TestCase):
         for guide in re.findall(r"`setup-guides/(guides/[a-z-]+\.md)`", screen):
             self.assertTrue((REPO_ROOT / "skills" / "setup-guides" / guide).is_file(), guide)
         self.assertIn("run `/bht-team:welcome`", (REPO_ROOT / "skills" / "setup-guides" / "SKILL.md").read_text())
+
+    def test_a_repo_with_its_own_copy_of_the_team_is_sent_to_a_computer_with_the_plugin(self):
+        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
+        screen = t[t.index("## Screen 4: Your setup"):t.index("## Screen 5:")]
+        self.assertIn("`.claude/bht-team/VENDORED`", screen)
+        self.assertIn("has no setup command of its own", screen)
+        sent = "on a computer with the plugin installed, run the bht-team plugin's `setup-project` command for this repo"
+        self.assertIn(sent, screen)
+        # The vendor rewrite strips "bht-team:" from the copied skill; the instruction must survive it whole.
+        self.assertIn(sent, t.replace("bht-team:", ""))
+        self.assertTrue((REPO_ROOT / "skills" / "setup-guides" / "guides" / "cloud-environment.md").is_file())
 
 
 if __name__ == "__main__":
