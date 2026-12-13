@@ -128,7 +128,7 @@ These are for a component that still has a `.module.scss`. A new component has n
 
 ## Text, styles and tokens
 
-- **All user-facing text goes through the repo's i18n library.** No literal strings in JSX, including `aria-label` and `title`. The library is the one the repo's profile names: Lingui is the house default (Text with Lingui, below), another library is used the way its own docs say, and `none` turns this rule off, so literal strings are then fine and nobody raises them. When the profile does not say, it is the i18n library the app already depends on, else Lingui. Reason: text written into the code cannot be translated or reworded without a code change, and a sentence glued together from pieces cannot be translated at all.
+- **All user-facing text goes through the repo's i18n library.** No literal strings in JSX, including `aria-label` and `title`. The library is the one `standards.i18n` names in the repo's profile: `lingui` is the house default (Text with Lingui, below), another library is named by its package and used the way its own docs say, and `none` turns this rule off, so literal strings are then fine and nobody raises them. When the profile has no `standards.i18n`, it is the i18n library the app already depends on, else Lingui. Reason: text written into the code cannot be translated or reworded without a code change, and a sentence glued together from pieces cannot be translated at all.
 - **No inline styles.** No `style={{}}`, no CSS-in-JS. Styles live in the component's block, or in its `.module.scss` until it is converted. A value known only at run time (an image an editor chose) goes through the block's `vars`, which the guide's "Writing blocks" page describes, never through a `style` you write. Reason: an inline style skips the tokens and the builder's checks, and a caller cannot override it.
 - **Colors only through design tokens**, in a block as in a stylesheet; a hex or rgba in a stylesheet is a lint error. Spacing and type use the token scale too.
 - **Units**: `px` only for borders, outlines, shadows and radii; `rem` for everything that should scale with the user's font size.
@@ -243,5 +243,5 @@ Every component is one of five levels, and the level decides what it may use: hi
 - Component and variant names match the Figma frames.
 - Published `@behivetech` components reused where they fit, none copied; each new component at its level, with no upward import.
 - Each new component's styles are a block, `block check` passes, and the generated files are committed beside it.
-- No literal text (unless the profile sets the i18n library to `none`), no inline style, no raw color, no class written by hand. With Lingui, new or changed text is extracted and the catalogs are committed.
+- No literal text (unless `standards.i18n` in the profile is `none`), no inline style, no raw color, no class written by hand. With Lingui, new or changed text is extracted and the catalogs are committed.
 - Lint, Stylelint and type check are clean with zero warnings.

@@ -54,7 +54,7 @@ A generator carries the conventions: the skeleton, the package config, the docs 
 - Variables and functions: `camelCase`, verbs for functions, nouns for values, booleans as `isX`/`hasX`/`canX`.
 - **JSDoc on every export**: one sentence on what it does and why it exists, `@param` and `@returns` where types do not say enough. Internal helpers get a comment only when the why is not obvious.
 - Comments say why, never what. A comment that restates the code is deleted.
-- User-facing text never lives in code as a literal; it goes through the repo's i18n library (frontend-standards, "Text, styles and tokens"). A repo whose profile sets that library to `none` is exempt.
+- User-facing text never lives in code as a literal; it goes through the repo's i18n library (frontend-standards, "Text, styles and tokens"). A repo whose profile says `standards.i18n` is `none` is exempt.
 
 ## Lint and formatting
 

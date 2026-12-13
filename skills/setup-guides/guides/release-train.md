@@ -36,7 +36,7 @@ On a free GitHub plan, these rules only work on public repositories. A private r
 
 **E. Record it**
 
-11. Tell the agent which flow you chose. It writes `Flow: release train` and the branch names into your repo's `CLAUDE.md` under `## Release and QA`, and sets `branches.base` to `dev` in `.claude/bht-profile.json`.
+11. Tell the agent which flow you chose. It records the flow and the branch names in your repo's profile, `.claude/bht-profile.json`: `branches.flow` is `release-train` and `branches.base` is `dev`.
 
 **Main only instead**
 

@@ -1,5 +1,6 @@
-"""Holds the toolset profile contract: templates/bht-profile.schema.json and its guide,
-templates/bht-profile.md.template. Run: python3 -I -m unittest discover -s scripts/tests
+"""Holds the toolset profile contract and the setup conversation that fills it: the schema
+(templates/bht-profile.schema.json), the guide to its keys (templates/bht-profile.md.template) and the
+setup-project skill with the three files beside it. Run: python3 -I -m unittest discover -s scripts/tests
 
 The repo carries no JSON Schema library, so `problems` below checks a profile against the schema
 itself, for the keywords in ASSERTIONS. `Schema.test_it_uses_only_keywords_these_tests_check` fails
@@ -9,6 +10,8 @@ import copy, json, pathlib, re, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 GUIDE = (ROOT / "templates" / "bht-profile.md.template").read_text()
+SKILL = ROOT / "skills" / "setup-project"
+SETUP, QUESTIONS, REPO_SETUP, UPGRADE = [(SKILL / name).read_text() for name in ("SKILL.md", "questions.md", "repo-setup.md", "upgrade.md")]
 
 ANNOTATIONS = {"$schema", "$id", "title", "description", "$defs"}
 ASSERTIONS = {"$ref", "type", "const", "enum", "pattern", "minLength", "properties", "required", "additionalProperties",
@@ -118,11 +121,11 @@ def choices(name):
     return {option["const"]: option["description"] for option in SCHEMA["$defs"][name]["oneOf"]}
 
 
-def section(heading):
-    """The guide's text under one `## ` heading."""
-    start = GUIDE.index(f"\n## {heading}\n")
-    end = GUIDE.find("\n## ", start + 1)
-    return GUIDE[start:end if end != -1 else len(GUIDE)]
+def section(heading, text=GUIDE):
+    """The text under one `## ` heading, of the guide unless another file's text is given."""
+    start = text.index(f"\n## {heading}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start:end if end != -1 else len(text)]
 
 
 def rows(text):
@@ -136,9 +139,9 @@ def named(cell):
     return re.findall(r"`([^`]+)`", cell)
 
 
-def examples():
-    """Every JSON example in the guide, in order. Each is a whole profile."""
-    return [json.loads(block) for block in re.findall(r"```json\n(.*?)```", GUIDE, re.S)]
+def examples(text=GUIDE):
+    """Every JSON example in the guide, or in another file's text, in order. Each is a whole profile."""
+    return [json.loads(block) for block in re.findall(r"```json\n(.*?)```", text, re.S)]
 
 
 def leaves(value, prefix=""):
@@ -193,13 +196,13 @@ class Schema(unittest.TestCase):
         for profile in [{}, {"version": 1}, {"version": "2"}, {"version": True}]:
             self.assertTrue(problems(SCHEMA, profile), profile)
 
-    def test_the_examples_in_the_guide_validate(self):
-        found = examples()
-        self.assertEqual([e.get("version") for e in found].count(1), 1)
-        current = [e for e in found if e.get("version") == 2]
-        self.assertGreaterEqual(len(current), 4)
-        for profile in current:
+    def test_the_examples_in_the_guide_and_in_the_setup_skill_validate(self):
+        self.assertEqual([e.get("version") for e in examples()], [2, 2, 2])
+        self.assertEqual([e.get("version") for e in examples(UPGRADE)], [1, 2])
+        for profile in examples() + examples(UPGRADE)[1:]:
             self.assertEqual(problems(SCHEMA, profile), [])
+        for text in (SETUP, QUESTIONS, REPO_SETUP):
+            self.assertEqual(examples(text), [])
 
     def test_an_unknown_key_is_rejected_wherever_it_is_put(self):
         self.assertTrue(problems(SCHEMA, {"version": 2, "comands": {"test": "npm test"}}))
@@ -222,7 +225,7 @@ class Schema(unittest.TestCase):
         self.assertTrue(problems(SCHEMA, generator))
 
     def test_text_meant_for_the_public_keeps_the_rules(self):
-        for text in [json.dumps(SCHEMA, ensure_ascii=False), GUIDE]:
+        for text in [json.dumps(SCHEMA, ensure_ascii=False), GUIDE, SETUP, QUESTIONS, REPO_SETUP, UPGRADE]:
             self.assertIsNone(re.search(r"#\d", text), "an issue named by its number")
             self.assertIsNone(re.search(r"[$€£]\s?\d", text), "a price")
             self.assertNotIn("Internet Explorer", text)
@@ -359,6 +362,9 @@ class FirmRules(unittest.TestCase):
         self.assertIn(permission, off)
         self.assertIn(permission, SCHEMA["properties"]["hosting"]["description"])
         self.assertIn(permission, section("The house style"))
+        self.assertIn(permission, section("4. The house style", SETUP))
+        self.assertIn("`manualDeploys` off only stops the reviewer flagging the host's own automatic deploys", SETUP)
+        self.assertIn(permission, section("Hosting", QUESTIONS))
         for path, value in [("hosting.agentDeploys", True), ("standards.agentsDeploy", True), ("deploy", "agent")]:
             self.assertTrue(problems(SCHEMA, changed(path, value)), path)
 
@@ -366,11 +372,17 @@ class FirmRules(unittest.TestCase):
         for level in ["WCAG 2.0 A", "WCAG 2.1 AA", "WCAG 2.2 AA", "WCAG 2.2 AAA"]:
             self.assertEqual(problems(SCHEMA, changed("standards.a11y", level)), [], level)
 
-    def test_the_guide_says_what_setup_refuses_and_why(self):
-        refused = rows(section("Setup: what it refuses to turn off"))
+    def test_setup_refuses_each_firm_rule_and_says_why_in_the_schema_s_words(self):
+        refusing = section("5. What you refuse to turn off", SETUP)
+        refused = rows(refusing)
         self.assertEqual([named(row[0])[0] for row in refused], self.FIRM)
         for rule, what, why in refused:
-            self.assertTrue(what and why, rule)
+            said = choices("firmRule")[named(rule)[0]]
+            self.assertTrue(said.startswith(what.split(" `compliance.data: none`")[0]), rule)
+            self.assertTrue(said.endswith("Reason: " + why[0].lower() + why[1:]), rule)
+        for phrase in ["refuse, name the rule and give the reason", "what can be changed instead", "The schema has no key for any of them"]:
+            self.assertIn(phrase, refusing)
+        self.assertIn("Nine rules have no switch", section("The house style"))
 
 
 class Guide(unittest.TestCase):
@@ -400,31 +412,51 @@ class Guide(unittest.TestCase):
     def test_keeping_the_repo_s_own_conventions_turns_the_style_groups_off(self):
         style = list(choices("styleGroup"))
         self.assertTrue(any(e.get("standards", {}).get("off") == style for e in examples()))
-        question = section("Setup: the house style question")
+        question = section("4. The house style", SETUP)
         for group in style:
             self.assertIn(f"(`{group}`)", question)
-        for phrase in ["**Adopt:**", "**Keep:**", "adopt the house style, or keep the repo's own conventions?"]:
+        for phrase in ["**Adopt:**", "**Keep:**", "adopt the house style, or keep the repo's own conventions?",
+                       "A new repo gets the house style and is told so.", "Reason: nobody's first review should be a surprise.",
+                       '"keep" does not turn them off']:
             self.assertIn(phrase, question)
+        for default in choices("defaultGroup"):
+            self.assertIn(f"`{default}`", question)
 
     def test_each_setup_question_has_its_key_its_options_and_its_default(self):
-        asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", section("Setup: what it asks, in order"), re.M)
+        asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", section("3. Ask what you could not read", SETUP), re.M)
         self.assertEqual([name for name, _, _ in asked],
                          ["Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "House style", "Components"])
         for name, filled, rest in asked:
             self.assertTrue(set(named(filled)) <= set(keys()), name)
             self.assertLess(rest.index("Options:"), rest.index("Default:"), name)
             self.assertIn("because", rest[rest.index("Default:"):], name)
+        # Each question that needs explaining has its text, under the same name, in the file beside the skill.
+        explained = re.findall(r"^## (.+)$", QUESTIONS, re.M)
+        self.assertEqual(explained, ["A new repo's stack", "Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "Components"])
 
-    def test_setup_reads_before_it_asks_and_writes_only_on_a_yes(self):
-        read = section("Setup: what it reads before it asks")
-        for phrase in ["`package-lock.json` is npm", "The `scripts` of the root `package.json`", "The git remote",
-                       "no script, no Python and no Node", "It installs nothing"]:
-            self.assertIn(phrase, read)
-        order = [GUIDE.index(f"\n## Setup: {part}\n") for part in
-                 ["what it reads before it asks", "what it asks, in order", "the house style question",
-                  "what it refuses to turn off", "the proposal and the yes"]]
-        self.assertEqual(order, sorted(order))
-        self.assertIn("On a no, or on an answer that is not a yes, nothing is written", section("Setup: the proposal and the yes"))
+    def test_the_guide_keeps_the_keys_and_the_setup_skill_holds_the_conversation(self):
+        headings = re.findall(r"^## (.+)$", GUIDE, re.M)
+        self.assertEqual(headings, ["Four rules for every key", "Keys", "What `none` does", "The house style",
+                                    "A profile in the old format", "Hooks", "Examples", "Keeping it true"])
+        for moved in ["Renamed (", "Is this right?", "Write this?", "| Version 1 key |"]:
+            self.assertNotIn(moved, GUIDE)
+        self.assertEqual(re.findall(r"^## (.+)$", SETUP, re.M),
+                         ["1. Read the repo", "2. Show what you read", "3. Ask what you could not read", "4. The house style",
+                          "5. What you refuse to turn off", "6. Show the profile, and write on a yes",
+                          "7. Then the rest of the setup", "Running it again"])
+
+    def test_an_old_format_profile_is_read_at_safe_defaults_with_one_line(self):
+        old = section("A profile in the old format")
+        for phrase in ["It never blocks work.", "takes every other key at its default", "the optional steps are skipped",
+                       "no diff leaves for a second opinion", "the house style is on", "says once, in one line"]:
+            self.assertIn(phrase, old)
+        kept = [named(key)[0] for key, outcome, _, _ in Upgrade().table() if outcome == "kept"]
+        self.assertEqual(sorted(named(old.split("\n- reads")[1].split(";")[0])), sorted(set(kept) - {"$schema", "version"}))
+        for text in (SETUP, UPGRADE):
+            self.assertIn('("A profile in the old format")', text)
+        # Every key new in version 2 has a default that skips or keeps the stricter side, so reading it absent is safe.
+        for step in ("design", "secondOpinion", "e2e", "qa", "hosting"):
+            self.assertIn("Default: `none`", SCHEMA["properties"][step]["description"], step)
 
     def test_a_hook_knows_a_set_up_repo_by_the_profile_file(self):
         hooks = section("Hooks")
@@ -463,7 +495,7 @@ class Upgrade(unittest.TestCase):
 
     def table(self):
         """The upgrade table: (version 1 key, outcome, version 2 key, note) per row."""
-        return [row for row in rows(section("Upgrading a profile from version 1")) if len(row) == 4]
+        return [row for row in rows(section("Every version 1 key", UPGRADE)) if len(row) == 4]
 
     def rule(self, path):
         """The table's row for one version 1 key. A row ending in `.*` covers every key under it, and a
@@ -522,18 +554,15 @@ class Upgrade(unittest.TestCase):
         for old in [detected, {}, {"compliance": {"codexAllowed": True}}]:
             self.assertEqual(problems(SCHEMA, self.upgrade(old)), [], old)
 
-    def test_the_guide_s_own_before_and_after_agree_with_the_table(self):
-        found = examples()
-        before = next(i for i, e in enumerate(found) if e.get("version") == 1)
-        after = found[before + 1]
+    def test_the_example_s_own_before_and_after_agree_with_the_table(self):
+        before, after = examples(UPGRADE)
         self.assertEqual(problems(SCHEMA, after), [])
-        self.assertTrue(problems(SCHEMA, found[before]), "a version 1 profile is not a version 2 one")
-        produced, written = leaves(self.upgrade(found[before])), leaves(after)
+        self.assertTrue(problems(SCHEMA, before), "a version 1 profile is not a version 2 one")
+        produced, written = leaves(self.upgrade(before)), leaves(after)
         self.assertEqual({key: written.get(key) for key in produced}, produced)
 
     def test_a_value_version_2_no_longer_accepts_is_asked_about_not_carried(self):
-        upgrading = section("Upgrading a profile from version 1")
-        self.assertIn("A kept value that version 2 no longer accepts is shown with the reason, and setup asks for a new one.", upgrading)
+        self.assertIn("A kept value that version 2 no longer accepts is shown with the reason, and setup asks for a new one.", UPGRADE)
         notes = {named(key)[0]: note for key, _, _, note in self.table()}
         for path, value in [("compliance.a11y", "AA"), ("compliance.data", ["none", "personal"]),
                             ("compliance.regimes", ["none", "GDPR"]), ("e2e.baseUrlEnv", "baseUrl"),
@@ -545,8 +574,7 @@ class Upgrade(unittest.TestCase):
             self.assertIn("asks", notes.get(path, "asks"), path)
 
     def test_every_new_key_says_where_its_value_comes_from(self):
-        upgrading = section("Upgrading a profile from version 1")
-        new_rows = [row for row in rows(upgrading) if len(row) == 2]
+        new_rows = rows(section("Every new key, and where its value comes from", UPGRADE))
         listed = [key for row in new_rows for key in named(row[0])]
         carried = set(leaves(self.upgrade(self.V1_FULL))) - {"generators"} | {"generators[].creates", "generators[].command"}
         for key in listed:
@@ -559,11 +587,130 @@ class Upgrade(unittest.TestCase):
         for row in new_rows:
             self.assertTrue(row[1], row[0])
 
-    def test_nothing_changes_before_the_yes_and_an_old_profile_is_read_meanwhile(self):
-        upgrading = section("Upgrading a profile from version 1")
+    def test_nothing_changes_before_the_yes(self):
         for phrase in ["never rewritten without a yes", "Nothing has been changed yet.", "Renamed (", "Dropped (", "Added (",
-                       "Write this?", "On a no, the version 1 profile stays as it is.", "**Until the upgrade.**"]:
-            self.assertIn(phrase, upgrading)
+                       "Write this?", "**No, or anything that is not a yes:** write nothing.",
+                       "The version 1 profile and `CLAUDE.md` stay as they are."]:
+            self.assertIn(phrase, UPGRADE)
+
+    def test_the_claude_md_lines_the_profile_supersedes_are_shown_and_removed_on_the_same_yes(self):
+        superseded = section("The lines in `CLAUDE.md` that the profile supersedes", UPGRADE)
+        template = (ROOT / "templates" / "CLAUDE.md.template").read_text()
+        settings = template[:template.index("## Agent team")]  # the sections setup fills in; the rules for the session follow
+        gone = ["Figma:", "Design file:", "Host:", "Deploy:", "Flow:", "Release branches:", "Release head branch:",
+                "Release target branch:", "QA agent:", "App under test:", "QA notes:"]
+        for line in gone:
+            self.assertIn(f"`{line}`", superseded, line)
+            self.assertNotIn(f"\n- {line}", settings, f"the starter CLAUDE.md still holds {line}")
+        self.assertNotIn("## Design", template)
+        for kept in ["`## Projects`", "`## Component registry`", "`Publishes to npm:`"]:
+            self.assertIn(kept, superseded)
+        for key in ["`design`", "`hosting.provider`", "`branches.flow`", "`qa`"]:
+            self.assertIn(key, superseded)
+        self.assertIn("removed from `CLAUDE.md` on the same yes that writes the profile", superseded)
+        self.assertIn("Show the exact lines before removing them, and remove only those.", superseded)
+        showing = section("Show it, then ask for one yes", UPGRADE)
+        self.assertIn("Removed from CLAUDE.md, because the profile now holds them:", showing)
+        self.assertIn("remove the listed lines from `CLAUDE.md`", showing)
+
+
+class Setup(unittest.TestCase):
+    """The setup-project skill is the conversation the contract describes. One test per acceptance criterion
+    of the Story, then what the skill creates once the profile is written."""
+    FILES = {"SKILL.md": SETUP, "questions.md": QUESTIONS, "repo-setup.md": REPO_SETUP, "upgrade.md": UPGRADE}
+
+    def test_a_repo_with_a_lockfile_and_no_profile_is_read_before_anything_is_asked(self):
+        reading = section("1. Read the repo", SETUP)
+        self.assertIn("- **No file:** a first run.", reading)
+        for phrase in ["`package-lock.json` is npm", "The `scripts` of the root `package.json`", "the repo's own script names",
+                       "(`npm run lint`, `npm test`)", "The `origin` remote", "`codeHost`, and `tracker` with it",
+                       "Do not guess a command"]:
+            self.assertIn(phrase, reading, phrase)
+        self.assertEqual(set(key for row in rows(reading) for key in named(row[1]) if key in keys()) - set(keys()), set())
+        self.assertIn("Is this right?", section("2. Show what you read", SETUP))
+        self.assertIn("only the questions whose answer was not read", section("3. Ask what you could not read", SETUP))
+        self.assertIn("**Read before you ask.**", SETUP)
+
+    def test_none_for_every_optional_step_is_an_answer_the_schema_accepts(self):
+        self.assertIn("**`none` is an answer.**", SETUP)
+        asked = section("3. Ask what you could not read", SETUP)
+        for step in ("design", "secondOpinion", "qa", "hosting"):
+            self.assertRegex(asked, rf"\(`{step}`\)\.[^\n]*Options:[^\n]*`none`", step)
+        self.assertIn("`e2e` is what the repo shows, or `none`", asked)
+        answers = {"version": 2, "design": "none", "secondOpinion": "none", "e2e": "none", "qa": "none", "hosting": "none"}
+        self.assertEqual(problems(SCHEMA, answers), [])
+
+    def test_an_existing_repo_is_told_the_style_and_asked_to_adopt_it_or_keep_its_own(self):
+        style = section("4. The house style", SETUP)
+        self.assertLess(style.index("State the style in these lines, each with its reason"), style.index("Then ask: **adopt the house style"))
+        self.assertIn('say so first ("this repo styles with Tailwind and has no i18n library")', style)
+        self.assertIn("**Keep:** `standards.off` lists the five style groups.", style)
+        self.assertEqual(len(choices("styleGroup")), 5)
+
+    def test_a_profile_from_the_current_major_is_shown_key_by_key_and_changed_only_on_a_yes(self):
+        self.assertIn("- **`version` 1, or no `version`:** written by plugin 2.x. Read the repo as below, then follow `upgrade.md`.", SETUP)
+        self.assertIn("Before anything is written, list what would change, then show the whole new profile, then ask once", UPGRADE)
+        self.assertIn("This message stands in for sections 2 and 6 of `SKILL.md`.", UPGRADE)
+
+    def test_a_request_to_turn_off_a_firm_rule_is_refused_with_the_reason(self):
+        self.assertIn("Asked to turn one off, refuse, name the rule and give the reason below.", section("5. What you refuse to turn off", SETUP))
+
+    def test_setup_needs_no_script_no_python_and_no_node(self):
+        self.assertIn("**No script, no Python, no Node.** Read and write with the session's own file tools", SETUP)
+        self.assertIn("**Install no tool.**", SETUP)
+        for name, text in self.FILES.items():
+            for tool in ["setup-project.sh", "setup-status", "repo-profile", "python3", "node -e"]:
+                self.assertNotIn(tool, text, (name, tool))
+        self.assertFalse((ROOT / "scripts" / "setup-status.sh").exists())
+        front = SETUP.split("---")[1]
+        self.assertIn("disable-model-invocation: true", front)
+        self.assertIn('argument-hint: "[<owner/repo>] [--refresh]"', front)
+
+    def test_a_no_to_the_proposed_profile_writes_nothing(self):
+        proposal = section("6. Show the profile, and write on a yes", SETUP)
+        self.assertIn("Show the whole profile you would write", proposal)
+        self.assertIn("one line for each step that is `none`", proposal)
+        self.assertIn("**No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed", proposal)
+        self.assertIn("two-space indent and one key per line", proposal)
+        self.assertIn("do not commit", proposal)
+        # The examples are written the way setup writes a profile, so the rule and the examples cannot disagree.
+        for text in (GUIDE, UPGRADE):
+            for block in re.findall(r"```json\n(.*?)```", text, re.S):
+                keys_per_line = [len(re.findall(r'"[A-Za-z$][A-Za-z0-9]*":', line)) for line in block.splitlines()]
+                self.assertLessEqual(max(keys_per_line), 1)
+        self.assertIn("**Write only on a yes.**", SETUP)
+        # The labels and the files come after the profile, so a no leaves the code host untouched too.
+        self.assertLess(SETUP.index("## 6. Show the profile"), SETUP.index("follow `repo-setup.md`"))
+
+    def test_the_labels_the_issue_template_the_compliance_doc_and_claude_md_are_each_shown_first(self):
+        self.assertIn("**Show it before you write it.**", REPO_SETUP)
+        self.assertIn("write only what the person says yes to", REPO_SETUP)
+        for created in ["**The workflow labels.**", "**The feature issue template.**", "**The profile's guide.**",
+                        "**The compliance doc.**", "**A starter `CLAUDE.md`.**"]:
+            self.assertIn(created, REPO_SETUP, created)
+        for path in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^`\s]+)", "".join(self.FILES.values())):
+            self.assertTrue((ROOT / path.rstrip(".")).exists(), path)
+        self.assertIn("Any other file: it is the person's own. Leave it as it is", REPO_SETUP)
+        self.assertIn("Do not write the design choice, the QA settings, the host or the branch flow into `CLAUDE.md`", REPO_SETUP)
+
+    def test_github_is_reached_in_one_marked_place(self):
+        direct = section("GitHub, directly", REPO_SETUP)
+        self.assertIn("This section is the only place where setup talks to GitHub itself", direct)
+        self.assertIn("only until the tracker seam gives every skill one way to do it", direct)
+        for command in ["gh label list", "gh label create", "gh project list"]:
+            self.assertIn(command, direct, command)
+        self.assertIn("with `connector`, the connector's own tools", direct)
+        self.assertIn("skip that step with one line", direct)
+        outside = "".join(self.FILES.values()).replace(direct, "")
+        self.assertEqual(re.findall(r"gh (?:label|project|api|issue|pr|repo) ", outside), [])
+        # The one command outside it only asks which access the session has; it reads and changes nothing on GitHub.
+        self.assertEqual(set(re.findall(r"`(gh [a-z]+ [a-z]+)`", outside)), {"gh auth status"})
+
+    def test_running_it_again_fills_what_is_missing_and_never_overwrites_an_answer(self):
+        again = section("Running it again", SETUP)
+        for phrase in ["**Missing keys:**", "**Drift:**", "change only the ones the person confirms", "The person's answers win."]:
+            self.assertIn(phrase, again)
+        self.assertIn("`--refresh` means the same as running this again", SETUP)
 
 
 if __name__ == "__main__":

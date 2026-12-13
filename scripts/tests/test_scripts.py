@@ -982,47 +982,36 @@ class PlanningProjects(unittest.TestCase):
         self.assertIn("<owner>/<number>", t)
 
 
-class SetupProjectQa(unittest.TestCase):
-    """Issue #39: setup-project flags a repo that hasn't chosen whether it wants the QA agent."""
-    def run_setup(self, claude_md=None):
-        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
-            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
-            if claude_md is not None:
-                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
-            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
-
-    def test_it_flags_an_unchosen_qa_section_only(self):
-        self.assertIn("QA agent: not chosen yet", self.run_setup().stdout)  # fresh template
-        self.assertIn("QA agent: not chosen yet", self.run_setup("# App\n").stdout)
-        for chosen in ["- QA agent: off\n", "- QA agent: on\n- App under test: web\n"]:
-            r = self.run_setup("# App\n\n## Release and QA\n\n" + chosen)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn("QA agent: not chosen yet", r.stdout)
-
-
 class QaOptIn(unittest.TestCase):
-    """Issue #39: QA is opt-in and configured from CLAUDE.md `## Release and QA`, never hardcoded."""
+    """Issue #39: QA is opt-in and never hardcoded. Setup records it in the profile (`qa`); the qa agent and
+    qa-release still read CLAUDE.md `## Release and QA` until they are moved onto the profile."""
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
-    def test_the_template_section_names_every_setting(self):
+    def test_the_qa_settings_live_in_the_profile_not_in_claude_md(self):
         t = self.text("templates/CLAUDE.md.template")
         section = t[t.index("## Release and QA"):t.index("## Agent team")]
         for line in ["QA agent:", "App under test:", "Release head branch:", "Release target branch:", "QA notes:",
                      "Staging site URL variable:", "QA account email variable:", "QA account password variable:"]:
-            self.assertIn("- " + line, section, line)
+            self.assertNotIn("- " + line, section, line)
+        self.assertIn("are in the profile (`branches` and `qa`)", section)
+        self.assertIn("by name and never by value", section)
+        qa = json.loads(self.text("templates/bht-profile.schema.json"))["properties"]["qa"]["oneOf"][1]
+        self.assertEqual(qa["required"], ["app", "notes", "baseUrlEnv", "emailEnv", "passwordEnv"])
 
-    def test_setup_project_explains_before_asking_and_records_off(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        qa = t[t.index("## Then the QA agent"):t.index("## Then complete the profile")]
+    def test_setup_project_explains_before_asking_and_records_none(self):
+        t = self.text("skills/setup-project/questions.md")
+        qa = t[t.index("## QA"):t.index("## Hosting")]
         explain, ask = qa.index("real browser"), qa.index("Then ask yes or no")
         self.assertLess(explain, ask)
         for phrase in ["acceptance criteria", "screenshot", "`qa-passed` or `qa-failed`", "never merges"]:
             self.assertIn(phrase, qa[:ask], phrase)
-        self.assertIn("`- QA agent: off`", qa)
+        self.assertIn("**No:** `qa` is `none`.", qa)
+        self.assertIn("Names only: never ask for a value", qa)
         self.assertIn("qa-agent.md", qa)
-        self.assertIn("templates/qa.md.template", qa)
+        after = self.text("skills/setup-project/repo-setup.md")
+        self.assertIn("templates/qa.md.template", after)
+        self.assertIn("qa-agent.md", after)
 
     def test_the_qa_guide_covers_every_part(self):
         g = self.text("skills/setup-guides/guides/qa-agent.md")
@@ -1066,28 +1055,21 @@ class FigmaOptIn(unittest.TestCase):
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
-    def run_setup(self, claude_md=None):
-        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
-            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
-            if claude_md is not None:
-                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
-            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
-
-    def test_the_template_has_the_design_switch_and_file(self):
+    def test_the_design_choice_lives_in_the_profile_not_in_claude_md(self):
         t = self.text("templates/CLAUDE.md.template")
-        section = t[t.index("## Design"):t.index("## Release and QA")]
-        self.assertIn("- Figma: <on or off>", section)
-        self.assertIn("- Design file:", section)
+        self.assertNotIn("## Design", t)
+        self.assertNotIn("- Figma:", t)
+        design = json.loads(self.text("templates/bht-profile.schema.json"))["properties"]["design"]["oneOf"]
+        self.assertEqual([option.get("const") or option["properties"]["by"]["const"] for option in design], ["none", "agent", "supplied"])
 
     def test_setup_project_explains_figma_benefits_and_trade_off_before_asking(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## Then the design step"):t.index("## Then the QA agent")]
-        ask = step.index("Then ask: should this repo design in Figma from now on?")
-        for phrase in ["What Figma is", "Why it pays off", "The trade-off", "free account"]:
+        t = self.text("skills/setup-project/questions.md")
+        step = t[t.index("## Design"):t.index("## Second opinion")]
+        ask = step.index("Then ask: `agent`, `supplied` or `none`?")
+        for phrase in ["What Figma is", "Why it pays off", "The trade-off", "free account", "A team with its own designers"]:
             self.assertLess(step.index(phrase), ask, phrase)
-        self.assertIn("`- Figma: off`", step)
-        self.assertIn("`- Figma: on`", step)
+        self.assertIn("**`none`:** there is no design gate.", step)
+        self.assertIn("record it as `design.file`", step)
         self.assertIn("figma.md", step)
 
     def test_work_issue_routes_needs_design_to_ux_only_when_figma_is_on(self):
@@ -1107,17 +1089,8 @@ class FigmaOptIn(unittest.TestCase):
 
     def test_the_figma_guide_covers_account_connector_and_file(self):
         g = self.text("skills/setup-guides/guides/figma.md")
-        for phrase in ["figma.com/signup", "**Connectors**", "https://mcp.figma.com/mcp", "New design file", "UI kit", "## Design"]:
+        for phrase in ["figma.com/signup", "**Connectors**", "https://mcp.figma.com/mcp", "New design file", "UI kit", "under `design`"]:
             self.assertIn(phrase, g, phrase)
-
-    def test_setup_script_flags_an_unchosen_design_section_only(self):
-        self.assertIn("Design: not chosen yet", self.run_setup().stdout)
-        for chosen in ["- Figma: off\n", "- Figma: on\n- Design file: https://www.figma.com/design/abc\n"]:
-            r = self.run_setup("# App\n\n## Design\n\n" + chosen)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn("Design: not chosen yet", r.stdout)
-        r = self.run_setup("# App\n\n## Design\n\n- Figma: on\n- Design file: <https://www.figma.com/design/...>\n")
-        self.assertIn("Design: not chosen yet", r.stdout)
 
     def test_figma_off_still_lets_the_contract_row_run(self):
         t = self.text("skills/work-issue/SKILL.md")
@@ -1158,16 +1131,17 @@ class ComponentsFirst(unittest.TestCase):
             self.assertIn(phrase, line, phrase)
 
     def test_setup_project_offers_the_base_packages_and_wires_the_styles(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## Then the base packages"):t.index("## Then the QA agent")]
-        for phrase in ["they need two base packages", "@behivetech/styles", "@behivetech/cms.base-styles", "already depends on both",
+        t = self.text("skills/setup-project/repo-setup.md")
+        only = t[t.index("**Components from the BEhive registry**"):t.index("*The base packages.*")]
+        self.assertIn("(`components` is `behivetech`). Two things follow, and only for this value.", only)
+        step = t[t.index("*The base packages.*"):t.index("*A component registry of their own.*")]
+        for phrase in ["need two base packages", "@behivetech/styles", "@behivetech/cms.base-styles", "already depends on both",
                        "add @behivetech/styles @behivetech/tokens`", "Only on their yes",
                        "**Next.js**", "**Astro**", "**Vite**", 'import "@behivetech/styles/index.css";',
                        '@use "@behivetech/tokens/tokens.scss";', "@behivetech/tokens",
                        "also `react`", "`@astrojs/react`", "`packageManager`", "Never add a second lockfile"]:
             self.assertIn(phrase, step, phrase)
         self.assertIn("base packages", self.text("README.md"))
-
 
 class Leftovers(unittest.TestCase):
     """A change is done when what it replaced is removed, what describes it is updated and its outside setup is accounted for."""
@@ -1249,10 +1223,12 @@ class StackSkills(unittest.TestCase):
             self.assertIn("bht-team:turborepo", self.frontmatter_skills(rel), rel)
 
     def test_setup_suggests_nextjs_and_turborepo_first_for_a_new_repo(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## First, a new repo's stack"):t.index("Run the setup script")]
+        t = self.text("skills/setup-project/questions.md")
+        step = t[t.index("## A new repo's stack"):t.index("## Branch flow")]
         self.assertIn("Next.js for the app and Turborepo", step)
         self.assertIn("already carry skills for both", step)
+        self.assertIn("A repo that already has an app keeps its stack", step)
+        self.assertIn('`questions.md` ("A new repo\'s stack")', self.text("skills/setup-project/SKILL.md"))
 
     def test_the_vendor_script_copies_both_skills(self):
         if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
@@ -1324,15 +1300,15 @@ class ComponentProposals(unittest.TestCase):
         self.assertIn("File it only on their yes", pf)
 
     def test_setup_asks_once_and_records_the_answer(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## Then the component registry"):t.index("## Then the QA agent")]
+        t = self.text("skills/setup-project/repo-setup.md")
+        step = t[t.index("*A component registry of their own.*"):t.index("## A step only the person can do")]
         for phrase in ["`Component registry: off`", "leave it alone", "installable npm packages", '"No" is a fine answer',
-                       "don't ask again until this skill is re-run", "npx create-bht-component-registry"]:
+                       "don't ask again until this skill is re-run", "npx create-bht-component-registry",
+                       "the registry flow belongs to the BEhive registry"]:
             self.assertIn(phrase, step, phrase)
         template = self.text("templates/CLAUDE.md.template")
         self.assertIn("## Component registry", template)
         self.assertIn("- Component registry: <owner/repo of your registry, or off>", template)
-
 
 class GeneratorsFirst(unittest.TestCase):
     """Issue #51: agents scaffold through generators, setup offers the public starters, plop generators are detected."""
@@ -1417,12 +1393,12 @@ class GeneratorsFirst(unittest.TestCase):
         self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/SKILL.md"))
 
     def test_setup_offers_the_matching_starter_with_an_explanation(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## First, a new repo's stack"):t.index("Run the setup script")]
+        t = self.text("skills/setup-project/questions.md")
+        step = t[t.index("## A new repo's stack"):t.index("## Branch flow")]
         for phrase in ["`npx create-bht-app <folder>`", "explained in plain words", "`npm view create-bht-app version`",
-                       "`pnpm dlx create-turbo@latest`", "`npx create-bht-component-registry <folder>`", "never by hand"]:
+                       "`pnpm dlx create-turbo@latest`", "`npx create-bht-component-registry <folder>`", "never by hand",
+                       "Setup installs nothing, so give them the command and let them run it"]:
             self.assertIn(phrase, step, phrase)
-
 
 class BlocksAndLingui(unittest.TestCase):
     """Issue #24: a component's styles are a block, and text goes through the repo's i18n library (Lingui by default)."""
@@ -1448,7 +1424,8 @@ class BlocksAndLingui(unittest.TestCase):
         catalog = self.line(self.STANDARDS, "The catalog's other categories map onto the levels")
         # The only places an old name may stand: the conversion note, the reviewer's check that tells old
         # components from new ones, and the list of catalog packages that are not components.
-        allowed = {"react-intl": {},
+        example = '    "i18n": "react-intl"\n'
+        allowed = {"react-intl": {"skills/setup-project/upgrade.md": example},  # a value in the upgrade example, not a rule
                    "getClassName": {self.STANDARDS: note, "agents/reviewer.md": self.blocks_check()},
                    "get-class-name": {self.STANDARDS: catalog}}
         for folder in ["skills", "agents"]:
@@ -1520,19 +1497,30 @@ class BlocksAndLingui(unittest.TestCase):
 
     def test_text_goes_through_the_repos_i18n_library_and_none_turns_the_rule_off(self):
         rule = self.line(self.STANDARDS, "**All user-facing text goes through the repo's i18n library.**")
-        for phrase in ["`aria-label` and `title`", "the one the repo's profile names", "Lingui is the house default",
+        for phrase in ["`aria-label` and `title`", "the one `standards.i18n` names in the repo's profile", "`lingui` is the house default",
                        "`none` turns this rule off", "Reason:"]:
             self.assertIn(phrase, rule, phrase)
         review = next(l for l in self.text("agents/reviewer.md").splitlines() if l.strip().startswith("- Text ("))
-        for phrase in ["read from the base branch", "is must-fix, and the finding gives the rule's reason",
-                       "sets the library to `none`, literal strings are not raised at all"]:
+        for phrase in ["the one `standards.i18n` names in its profile, read from the base branch",
+                       "is must-fix, and the finding gives the rule's reason",
+                       "When `standards.i18n` is `none`, literal strings are not raised at all"]:
             self.assertIn(phrase, review, phrase)
+        # Every place that states the rule names the profile key, never a description of it.
         for rel in ["agents/frontend.md", "skills/coding-standards/SKILL.md"]:
-            self.assertIn("`none`", self.line(rel, "goes through the repo's i18n library"), rel)
-        # The skill and both agents give the same order when the profile is silent.
-        self.assertIn("When the profile does not say, it is the i18n library the app already depends on, else Lingui", rule)
-        self.assertIn("when the profile does not say, the one the app already depends on, else Lingui", review)
-        self.assertIn("when the profile does not say, the i18n library the app already depends on, else Lingui",
+            self.assertRegex(self.line(rel, "goes through the repo's i18n library"), r"`standards\.i18n` is `none`", rel)
+        self.assertIn("unless `standards.i18n` in the profile is `none`", self.line(self.STANDARDS, "- No literal text"))
+        self.assertIn("unless `standards.i18n` in the profile is `none`", self.line("agents/reviewer.md", "Every control has a label"))
+        self.assertIn("`compliance` and `standards.i18n` from it", self.line("agents/reviewer.md", "- **Profile**"))
+        for rel in [self.STANDARDS, "agents/frontend.md", "agents/reviewer.md", "skills/coding-standards/SKILL.md"]:
+            for words in ["the profile does not say", "sets the library to", "sets that library to", "profile names:"]:
+                self.assertNotIn(words, self.text(rel), (rel, words))
+        # The key is the contract's: `lingui`, another library by its package name, or `none`.
+        i18n = json.loads(self.text("templates/bht-profile.schema.json"))["properties"]["standards"]["properties"]["i18n"]
+        self.assertEqual([option.get("const") for option in i18n["anyOf"]], ["lingui", "none", None])
+        # The skill and both agents give the same order when the profile has no such key.
+        self.assertIn("When the profile has no `standards.i18n`, it is the i18n library the app already depends on, else Lingui", rule)
+        self.assertIn("when the profile has no `standards.i18n`, the one the app already depends on, else Lingui", review)
+        self.assertIn("when the profile has no `standards.i18n`, the i18n library the app already depends on, else Lingui",
                       self.line("agents/frontend.md", "goes through the repo's i18n library"))
 
     def test_the_lingui_steps_cover_the_macro_plugin_extract_and_compile(self):
@@ -2162,14 +2150,6 @@ class VercelDeploy(unittest.TestCase):
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
-    def run_setup(self, claude_md=None):
-        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
-            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
-            if claude_md is not None:
-                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
-            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
-
     def test_vercel_json_turns_off_deploys_for_every_branch(self):
         cfg = json.loads(self.text("templates/vercel.json.template"))
         self.assertIs(cfg["git"]["deploymentEnabled"], False)
@@ -2198,40 +2178,38 @@ class VercelDeploy(unittest.TestCase):
         self.assertLess(wf.index("pnpm install"), wf.index("secrets.VERCEL_TOKEN"))
         self.assertNotIn("${{", wf.split("run: |", 1)[1])
 
-    def test_the_template_records_the_deploy_choice(self):
+    def test_the_template_keeps_what_the_profile_has_no_key_for(self):
         t = self.text("templates/CLAUDE.md.template")
-        section = t[t.index("## Deploy\n"):t.index("## Design")]
-        for line in ["Host:", "Vercel project:", "Automatic deploys:", "Deploy:", "Preview URL:"]:
+        section = t[t.index("## Deploy\n"):t.index("## Component registry")]
+        for line in ["Hosting project:", "Automatic deploys:", "Deploy workflow:", "Preview URL:"]:
             self.assertIn("- " + line, section, line)
+        for moved in ["- Host:", "- Deploy:"]:
+            self.assertNotIn(moved, section, moved)
+        self.assertIn("The host and the deploy commands are in the profile (`hosting`)", section)
+        self.assertIn("an agent deploys only when a person gives it permission for that one deploy", section)
         self.assertNotIn("Deploy and previews", t)
 
-    def test_setup_project_explains_vercel_and_why_before_asking(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## Then hosting"):t.index("## Then the QA agent")]
-        ask = step.index("Then ask: host this app on Vercel")
+    def test_setup_project_explains_vercel_and_why_before_recording_the_host(self):
+        t = self.text("skills/setup-project/questions.md")
+        step = t[t.index("## Hosting"):t.index("## Components")]
+        record = step.index("Then record the answer")
         for phrase in ["What Vercel is", "Next.js and Astro", "Hobby", "build minutes", "GitHub Actions credits"]:
-            self.assertLess(step.index(phrase), ask, phrase)
+            self.assertLess(step.index(phrase), record, phrase)
+        self.assertIn("`hosting.provider` is its name in lower case", step)
+        after = self.text("skills/setup-project/repo-setup.md")
+        follow = after[after.index("**Hosting on Vercel**"):after.index("**Components from the BEhive registry**")]
         for phrase in ["vercel.md", "templates/vercel.json.template", "templates/.github/workflows/deploy.yml",
-                       "npx plugins add vercel/vercel-plugin", "`Host: Vercel`"]:
-            self.assertIn(phrase, step, phrase)
+                       "npx plugins add vercel/vercel-plugin", "They install it themselves"]:
+            self.assertIn(phrase, follow, phrase)
 
     def test_no_preview_per_pr_is_assumed_and_the_git_author_error_is_covered(self):
-        for rel in ["skills/setup-project/SKILL.md", "templates/bht-profile.schema.json", "templates/bht-profile.md.template",
+        for rel in ["skills/setup-project/SKILL.md", "skills/setup-project/questions.md", "skills/setup-project/repo-setup.md",
+                    "skills/setup-project/upgrade.md", "templates/bht-profile.schema.json", "templates/bht-profile.md.template",
                     "skills/work-issue/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
             t = self.text(rel)
             for stale in ["vercel-bot-comment", "preview URL pattern", "the Vercel preview", "against the preview)"]:
                 self.assertNotIn(stale, t, (rel, stale))
         self.assertIn("Git author must have access", self.text("skills/setup-guides/guides/vercel.md"))
-
-    def test_setup_script_flags_an_unchosen_host_only(self):
-        self.assertIn("Hosting: not chosen yet", self.run_setup().stdout)  # fresh template
-        self.assertIn("Hosting: not chosen yet", self.run_setup("# App\n\n## Deploy and previews\n\n- Hosting: x\n").stdout)
-        # "Not yet" is not a host: setup-project asks again on the next run, so the reminder stays.
-        self.assertIn("Hosting: not chosen yet", self.run_setup("# App\n\n## Deploy\n\n- Host: none yet\n").stdout)
-        for chosen in ["- Host: Vercel\n", "- Host: Netlify\n"]:
-            r = self.run_setup("# App\n\n## Deploy\n\n" + chosen)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn("Hosting: not chosen yet", r.stdout)
 
     def test_ci_cd_standards_has_the_usage_budget_and_the_reviewer_enforces_it(self):
         ci = self.text("skills/ci-cd-standards/SKILL.md")
@@ -2259,21 +2237,13 @@ class ReleaseTrain(unittest.TestCase):
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
-    def run_setup(self, claude_md=None):
-        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
-            fake_gh(bindir, 'case "$*" in *owner.type*) echo User ;; esac\nexit 0\n')
-            if claude_md is not None:
-                pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
-            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
-
     def test_a_repo_with_no_flow_keeps_its_base_branch(self):
         row = next(l for l in self.text("templates/bht-profile.md.template").splitlines() if l.startswith("| `branches.flow`"))
         self.assertTrue(row.rstrip(" |").endswith("agents keep `branches.base` as it is"), row)
         self.assertIn("the base is still `branches.base`", self.text("skills/issue-spec/SKILL.md"))
 
     def test_new_branches_are_cut_from_the_remote_tip(self):
-        t = self.text("skills/setup-project/SKILL.md")
+        t = self.text("skills/setup-project/repo-setup.md")
         self.assertIn("git push origin refs/remotes/origin/<production>:refs/heads/dev", t)
         self.assertNotIn("git push origin <production>:refs/heads/dev", t)
 
@@ -2296,23 +2266,26 @@ class ReleaseTrain(unittest.TestCase):
         for key in ["`branches.flow`", "`branches.staging`", "`branches.releasePrefix`"]:
             self.assertIn(key, guide)
 
-    def test_claude_md_records_the_flow_above_the_qa_switch(self):
+    def test_the_flow_lives_in_the_profile_not_in_claude_md(self):
         t = self.text("templates/CLAUDE.md.template")
         section = t[t.index("## Release and QA"):t.index("## Agent team")]
-        self.assertLess(section.index("- Flow:"), section.index("- QA agent:"))
-        self.assertLess(section.index("- Release branches:"), section.index("- QA agent:"))
-        self.assertIn("- Release deploys:", t[t.index("## Deploy\n"):t.index("## Design")])
+        for moved in ["- Flow:", "- Release branches:", "- QA agent:"]:
+            self.assertNotIn(moved, section, moved)
+        self.assertIn("`branches.staging` into `branches.production`", section)
+        self.assertIn("How a release reaches production is `branches.flow` in the profile", t)
+        self.assertIn("- Release deploys:", t[t.index("## Deploy\n"):t.index("## Component registry")])
 
     def test_setup_project_explains_the_train_and_offers_main_only(self):
-        t = self.text("skills/setup-project/SKILL.md")
-        step = t[t.index("## Then the branch and release flow"):t.index("## Then the QA agent")]
-        ask = step.index("Then ask: use the release train (recommended), or main only?")
+        t = self.text("skills/setup-project/questions.md")
+        step = t[t.index("## Branch flow"):t.index("## Data")]
+        ask = step.index("Then ask: the release train, or main only?")
         for phrase in ["How the release train works", "Why it's the default", "The simpler choice", "build minutes"]:
             self.assertLess(step.index(phrase), ask, phrase)
-        for phrase in ["`branches.base` `dev`", "`branches.flow` `release-train`", "`main-only`", "release-train.md", "`Flow: release train`"]:
+        for phrase in ["`branches.base` is `dev`", "`branches.flow` is `release-train`", "`main-only`"]:
             self.assertIn(phrase, step, phrase)
-        qa = t[t.index("## Then the QA agent"):t.index("## Then complete the profile")]
-        self.assertIn("the flow lines above it stay", qa)
+        after = self.text("skills/setup-project/repo-setup.md")
+        self.assertIn("release-train.md", after)
+        self.assertIn('"Main only instead"', after)
 
     def test_the_guide_covers_branches_and_protection_and_is_indexed(self):
         g = self.text("skills/setup-guides/guides/release-train.md")
@@ -2320,13 +2293,6 @@ class ReleaseTrain(unittest.TestCase):
                        "Block force pushes", "Require a pull request before merging", "Main only instead"]:
             self.assertIn(phrase, g, phrase)
         self.assertIn("guides/release-train.md", self.text("skills/setup-guides/SKILL.md"))
-
-    def test_setup_script_flags_an_unchosen_flow_only(self):
-        self.assertIn("Release flow: not chosen yet", self.run_setup().stdout)  # fresh template
-        for chosen in ["- Flow: release train\n", "- Flow: main only\n"]:
-            r = self.run_setup("# App\n\n## Release and QA\n\n" + chosen)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn("Release flow: not chosen yet", r.stdout)
 
     def test_feature_prs_never_target_staging_or_production(self):
         self.assertIn("A feature or fix PR never targets the staging or production branch", self.text("skills/issue-spec/SKILL.md"))
@@ -2506,11 +2472,6 @@ class Welcome(unittest.TestCase):
         self.assertEqual(hooks[0]["hooks"][0]["command"], '"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh"')
         self.assertTrue(os.access(SCRIPTS / "welcome-once.sh", os.X_OK))
 
-    def status(self, d):
-        r = subprocess.run(["bash", str(SCRIPTS / "setup-status.sh"), d], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return [l.split("\t") for l in r.stdout.splitlines()]
-
     def test_ci_runs_never_show_it(self):
         with tempfile.TemporaryDirectory() as home:
             r = self.run_hook(home, CI="true")
@@ -2519,65 +2480,29 @@ class Welcome(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             self.assertTrue(self.run_hook(home, CI="false").stdout)
 
-    def test_status_in_a_vendored_repo_sends_setup_to_a_computer_with_the_plugin(self):
-        with tempfile.TemporaryDirectory() as d:
-            os.makedirs(os.path.join(d, ".claude", "bht-team"))
-            pathlib.Path(d, ".claude", "bht-team", "VENDORED").write_text("Generated\n")
-            [row] = self.status(d)
-            self.assertIn("/bht-team:setup-project <owner/repo> on a computer with the plugin installed", row[2])
-            # The vendor rewrite strips "bht-team:" from scripts; the command must survive it.
-            rewritten = (SCRIPTS / "setup-status.sh").read_text().replace("bht-team:", "")
-            self.assertIn('run /bht-team"":setup-project', rewritten)
-
-    def test_status_with_a_section_but_no_value_line_prints_no_dangling_colon(self):
-        with tempfile.TemporaryDirectory() as d:
-            pathlib.Path(d, "CLAUDE.md").write_text("# App\n\n## Deploy\n\n- Vercel project: app\n")
-            rows = self.status(d)
-            self.assertIn(["done", "Hosting"], rows)
-
-    def test_status_without_claude_md_points_to_setup_project(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.status(d), [["todo", "CLAUDE.md and the team's setup", "run /bht-team:setup-project <owner/repo> in this repo"]])
-
-    def test_status_lists_each_missing_section_with_a_guide_that_exists(self):
-        with tempfile.TemporaryDirectory() as d:
-            shutil.copy(REPO_ROOT / "templates" / "CLAUDE.md.template", os.path.join(d, "CLAUDE.md"))
-            rows = self.status(d)
-            todos = {r[1].split(" (")[0]: r[2] for r in rows if r[0] == "todo"}
-            self.assertEqual(set(todos), {"Repo profile", "GitHub Project", "Hosting", "Design step", "Component registry", "Branch and release flow", "Publishing to npm", "QA agent"})
-            for item, where in todos.items():
-                if where.startswith("run "):
-                    continue
-                path = where.split(",")[0]
-                self.assertTrue((REPO_ROOT / "skills" / path).is_file(), (item, path))
-
-    def test_status_shows_what_is_chosen(self):
-        with tempfile.TemporaryDirectory() as d:
-            t = (REPO_ROOT / "templates" / "CLAUDE.md.template").read_text()
-            for old, new in [("Host: <Vercel, another host by name, or none yet>", "Host: Vercel"), ("Figma: <on or off>", "Figma: off"),
-                             ("Flow: <release train, or main only>", "Flow: main only"), ("QA agent: <on or off>", "QA agent: off"),
-                             ("Component registry: <owner/repo of your registry, or off>", "Component registry: off")]:
-                self.assertIn(old, t)
-                t = t.replace(old, new)
-            t = re.sub(r"Publishes to npm: <[^\n]*", "Publishes to npm: no", t)
-            t = t.replace("<owner>/<number>", "acme/1")
-            pathlib.Path(d, "CLAUDE.md").write_text(t)
-            os.makedirs(os.path.join(d, ".claude"))
-            pathlib.Path(d, ".claude", "bht-profile.json").write_text("{}")
-            rows = self.status(d)
-            self.assertEqual([r for r in rows if r[0] == "todo"], [])
-            done = [r[1] for r in rows]
-            for want in ["Hosting: Vercel", "Design step (Figma): off", "Branch and release flow: main only", "Publishes to npm: no", "QA agent: off", "Component registry: off"]:
-                self.assertIn(want, done)
-
     def test_the_skill_covers_the_screens_and_ends_with_the_help_line(self):
         t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
-        for want in ["/bht-team:plan-feature", "/bht-team:status", "/bht-team:welcome", "setup-status.sh", "pinned to its release",
+        for want in ["/bht-team:plan-feature", "/bht-team:status", "/bht-team:welcome", "pinned to its release",
                      "Accessibility", "Security", "Privacy", "Budget-safe", "`@behivetech` components", "Atomic design",
                      "a seasoned software engineer's years of building and shipping production software", "Never name a person"]:
             self.assertIn(want, t)
         self.assertEqual(t.rstrip("\n").splitlines()[-1], CLOSING)
         self.assertIn("/bht-team:welcome", (REPO_ROOT / "README.md").read_text())
+
+    def test_the_setup_screen_reads_the_profile_and_runs_nothing(self):
+        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
+        screen = t[t.index("## Screen 4: Your setup"):t.index("## Screen 5:")]
+        self.assertIn("allowed-tools: Read", t.split("---")[1])
+        self.assertNotIn("```", screen)
+        for want in ["Read `.claude/bht-profile.json`", "**No such file:**", '**`"version": 1`, or no `version`:**', '**`"version": 2`:**',
+                     "nothing is blocked meanwhile", "`/bht-team:setup-project` upgrades it and shows every change first",
+                     "A step that is `none` is a choice, not a fault"]:
+            self.assertIn(want, screen, want)
+        for step in ["design", "secondOpinion", "e2e", "qa", "hosting", "components"]:
+            self.assertIn(f"`{step}`", screen, step)
+        for guide in re.findall(r"`setup-guides/(guides/[a-z-]+\.md)`", screen):
+            self.assertTrue((REPO_ROOT / "skills" / "setup-guides" / guide).is_file(), guide)
+        self.assertIn("run `/bht-team:welcome`", (REPO_ROOT / "skills" / "setup-guides" / "SKILL.md").read_text())
 
 
 if __name__ == "__main__":
