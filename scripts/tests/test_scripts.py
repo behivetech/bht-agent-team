@@ -1,6 +1,7 @@
 """Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
 import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
+from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
 
@@ -747,6 +748,13 @@ class CodexFailure(unittest.TestCase):
         self.assertEqual(detail(f"cannot read {home}/.codex/config.toml"), "cannot read ~/.codex/config.toml")
         for tmp in {tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())}:
             self.assertEqual(detail(f"no such file {tmp}/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
+            # Only the directory itself is replaced, not a longer name that starts with it or a path that ends with it.
+            self.assertEqual(detail(f"no such file {tmp}abc/tree"), f"no such file {tmp}abc/tree")
+            self.assertEqual(detail(f"no such file /mnt{tmp}/tree"), f"no such file /mnt{tmp}/tree")
+        self.assertEqual(detail(f"cannot read {home}-old/config.toml"), f"cannot read {home}-old/config.toml")
+        # Linux's temp directory is /tmp, and Python names its temp folders tmp<random>: the second "/tmp" stays.
+        with mock.patch.object(cr.tempfile, "gettempdir", return_value="/tmp"):
+            self.assertEqual(detail("no such file /tmp/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
 
     def test_the_detail_is_cut_and_a_long_line_is_fast(self):
         self.assertEqual(cr.failure_reason(1, "", "y" * 500 + "\n"), f"{self.PLAIN}: " + "y" * cr.DETAIL_MAX + "…")
@@ -901,6 +909,43 @@ class SetupProjectProjects(unittest.TestCase):
         done = self.run_setup("User", "# App\n\n## Projects\n\n| App | someone/3 | everything | none |\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("lists no GitHub Project", done.stdout)
+
+
+class SetupProjectIssueTemplate(unittest.TestCase):
+    """Issue #9: setup-project now ships into repos through init, so it never overwrites the owner's own feature.yml."""
+
+    def run_setup(self, existing=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            target = pathlib.Path(repo, ".github", "ISSUE_TEMPLATE", "feature.yml")
+            if existing is not None:
+                target.parent.mkdir(parents=True)
+                target.write_text(existing)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            return r, target.read_text()
+
+    def test_it_adds_the_template_when_there_is_none(self):
+        r, text = self.run_setup()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text())
+
+    def test_it_leaves_the_owners_own_template_alone(self):
+        r, text = self.run_setup("name: Mine\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(text, "name: Mine\n")
+        self.assertIn("left as it is", r.stdout)
+        self.assertIn(str(REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml"), r.stdout)
+
+    def test_it_keeps_the_teams_own_copy_current(self):
+        current = (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text()
+        marked = current.splitlines(True)[0] + "name: Older\n"
+        r, text = self.run_setup(marked)
+        self.assertEqual(text, current)
+        self.assertIn("replaced with the team's current copy", r.stdout)
+        # The 1.0.0 copy had no marker line: the current template without it.
+        legacy = "".join(current.splitlines(True)[1:])
+        self.assertEqual(self.run_setup(legacy)[1], current)
 
 
 class PlanningProjects(unittest.TestCase):
@@ -1121,6 +1166,56 @@ class ComponentsFirst(unittest.TestCase):
                        "also `react`", "`@astrojs/react`", "`packageManager`", "Never add a second lockfile"]:
             self.assertIn(phrase, step, phrase)
         self.assertIn("base packages", self.text("README.md"))
+
+
+class Leftovers(unittest.TestCase):
+    """A change is done when what it replaced is removed, what describes it is updated and its outside setup is accounted for."""
+    def text(self, rel):
+        return (REPO_ROOT / rel).read_text()
+
+    def check(self):
+        lines = self.text("agents/reviewer.md").splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith("13. **Leftovers**"))
+        end = next(i for i, l in enumerate(lines) if l.startswith("14. **Tests**"))
+        return "\n".join(lines[start:end])
+
+    def test_the_reviewer_holds_every_leftover_as_a_must_fix(self):
+        check = self.check()
+        self.assertIn("Every leftover below is must-fix", check)
+        self.assertIn('not "ready to merge" while one stands', check)
+        for part in ["**Replaced but not removed.**", "**Still described the old way.**", "**Outside setup.**",
+                     "**Deferrals.**", "**Redundant tests.**", "**The statement.**"]:
+            self.assertIn(part, check, part)
+        self.assertIn("git grep -n -F -e '<old name>' <head>", check)
+        self.assertIn("names the leftover and where it is", check)
+        self.assertNotIn("should-fix", check)
+
+    def test_the_leftovers_check_replaced_the_stale_docs_check(self):
+        reviewer = self.text("agents/reviewer.md")
+        self.assertNotIn("Stale docs", reviewer)
+        self.assertNotIn("stale docs", reviewer)
+        self.assertIn("12. **CI prediction**", reviewer)  # section 1 cites it by number
+        self.assertIn("Ready means 0 must-fix, leftovers (section 5, item 13) included", reviewer)
+
+    def test_the_builders_clear_leftovers_and_state_them_in_the_pr_body(self):
+        for rel in ["agents/frontend.md", "agents/backend.md"]:
+            t = self.text(rel)
+            self.assertIn("**Leave nothing behind.**", t, rel)
+            self.assertIn("`## Removed / Left behind` section", t, rel)
+            self.assertIn("the Removed / Left behind lines", t, rel)
+            self.assertIn("section 5, item 13", t, rel)
+
+    def test_work_issue_checks_the_statement_and_never_defers_a_leftover(self):
+        t = self.text("skills/work-issue/SKILL.md")
+        self.assertIn("`## Removed / Left behind` section", t)
+        self.assertIn("A leftover is a must-fix, never a deferred item", t)
+
+    def test_the_rule_has_one_list_and_the_others_point_at_it(self):
+        self.assertIn("The reviewer's Leftovers check (reviewer, section 5, item 13) is the one list",
+                      self.text("skills/coding-standards/SKILL.md"))
+        self.assertIn("Removed / Left behind", self.text("README.md"))
+        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/coding-standards/SKILL.md"]:
+            self.assertNotIn("**Replaced but not removed.**", self.text(rel), rel)
 
 
 class StackSkills(unittest.TestCase):
@@ -2330,7 +2425,8 @@ class NpmPublishing(unittest.TestCase):
 
 class Welcome(unittest.TestCase):
     def run_hook(self, home, **env):
-        e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR")}
+        # CI too: the hook stays quiet on a CI runner, and the release workflow runs these tests on one.
+        e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CI")}
         e.update(HOME=home, **env)
         return subprocess.run(["bash", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
 

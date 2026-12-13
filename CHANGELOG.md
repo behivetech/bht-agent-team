@@ -14,11 +14,13 @@ To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behi
 - **Hooks log and fail closed:** every hook run is logged to `.claude/bht/logs/hooks.log` (not committed), and a hook that breaks blocks the action instead of letting it through.
 - **`npx @behivetech/agent-team verify`** checks a repo's copy: the files, each hook firing, every agent and skill loading, and the label states an issue walks through (`--live` walks a real sample issue).
 - **pnpm is a suggestion:** a repo on npm, yarn or bun gets the reasons for pnpm, never a stop.
-- **Changed:** `init` no longer installs the plugin, asks the setup questions or takes `--vendor`. To install the plugin, use the two commands in the README; for the plugin's repo setup, `/bht-team:setup-project`.
+- **Nothing left behind:** a change now counts as done only when what it replaced is removed, everything that describes it is updated, and the setup it needs outside the repo is accounted for. The reviewer searches for leftovers on every pull request (old code, scripts, workflows, settings and variables still in place; docs and agent instructions that still describe the old way; a "later" with no reason and no tracking issue; tests of what was removed) and none of them can pass review. The builders clear them before review, and each pull request says what was removed and what is left under **Removed / Left behind**.
+- **Repo setup comes with the copy:** the copy includes `/bht-setup-project`, which records the GitHub Project the repo plans in, writes the repo profile and asks about Figma, the QA agent and the release flow. Run it once after the pull request merges (the getting-started list says when), and again with `--refresh` whenever the team says a setting is missing. The CLAUDE.md, profile guide and issue form it writes use the copy's own `bht-` names.
+- **Changed:** `init` no longer installs the plugin, asks the setup questions itself or takes `--vendor`. To install the plugin, use the two commands in the README; for the plugin's repo setup, `/bht-team:setup-project`.
 
 **Looking ahead:** the next major release, 3.0.0, changes how a repo is set up and moves the installer, the MCP server and the Codex second opinion into an optional add-on. Version 2 stays available on the `release/2.x` branch for security and breakage fixes; the README (Staying up to date) says how to stay on it.
 
-**After updating:** a repo that has its own copy from `init` updates with `npx @behivetech/agent-team@latest init --update`, which opens a pull request too. With the plugin, nothing changes: `npx @behivetech/agent-team@latest update` works as before.
+**After updating:** a repo that has its own copy from `init` updates with `npx @behivetech/agent-team@latest init --update`, which opens a pull request too. With the plugin, nothing changes: `npx @behivetech/agent-team@latest update` works as before. Expect pull requests to carry a short "Removed / Left behind" section, and reviews to hold a pull request until its leftovers are gone.
 
 ## 1.0.0
 

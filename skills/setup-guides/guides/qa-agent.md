@@ -50,7 +50,7 @@ In a cloud session with that environment, run `/qa-release <number>` on an open 
 
 ## Common errors
 
-- **`QA is off for this repo`:** `CLAUDE.md` has no `## Release and QA` section, it says `QA agent: off`, or a line still holds a `<placeholder>`. Run `/bht-team:setup-project --refresh` and say yes to the QA agent.
+- **`QA is off for this repo`:** `CLAUDE.md` has no `## Release and QA` section, it says `QA agent: off`, or a line still holds a `<placeholder>`. Run `/bht-team:setup-project --refresh` (`/bht-setup-project --refresh` in a repo with its own copy from `init`) and say yes to the QA agent.
 - **`QA stopped: <NAME> is not set in this environment`:** that variable isn't in the cloud environment, or its name differs from the one in `CLAUDE.md`. Add it (step 12) or fix the spelling, then start a new session.
 - **`QA stopped: the staging site URL variable does not match the staging site in the QA notes`:** the address in the variable and the one in section 2 of your QA notes differ. Make them the same; the agent never tests a site the notes don't name.
 - **Every row fails at sign-in, and the screenshot shows a code prompt:** the QA account has two-factor or email verification on. Turn it off for that account (step 6).

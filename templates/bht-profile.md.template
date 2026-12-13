@@ -46,6 +46,6 @@ The JSON Schema is `.claude/bht-team/templates/bht-profile.schema.json` in this 
 
 ## Keeping it true
 
-- `/setup-project` creates it: detection fills what it can, and the owner answers the rest (base branch policy, compliance, vendors, Codex).
-- `/setup-project --refresh` re-runs detection. It fills in missing keys and reports drift, but never overwrites a value already set: the owner's answers win.
+- `/bht-team:setup-project` creates it: detection fills what it can, and the owner answers the rest (base branch policy, compliance, vendors, Codex).
+- `/bht-team:setup-project --refresh` re-runs detection. It fills in missing keys and reports drift, but never overwrites a value already set: the owner's answers win.
 - The reviewer flags drift as a should-fix when a PR changes scripts, branches or compliance-relevant code without updating the profile.
