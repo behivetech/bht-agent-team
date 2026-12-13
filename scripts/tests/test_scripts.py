@@ -1,6 +1,7 @@
 """Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
 import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
+from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
 
@@ -747,6 +748,13 @@ class CodexFailure(unittest.TestCase):
         self.assertEqual(detail(f"cannot read {home}/.codex/config.toml"), "cannot read ~/.codex/config.toml")
         for tmp in {tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())}:
             self.assertEqual(detail(f"no such file {tmp}/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
+            # Only the directory itself is replaced, not a longer name that starts with it or a path that ends with it.
+            self.assertEqual(detail(f"no such file {tmp}abc/tree"), f"no such file {tmp}abc/tree")
+            self.assertEqual(detail(f"no such file /mnt{tmp}/tree"), f"no such file /mnt{tmp}/tree")
+        self.assertEqual(detail(f"cannot read {home}-old/config.toml"), f"cannot read {home}-old/config.toml")
+        # Linux's temp directory is /tmp, and Python names its temp folders tmp<random>: the second "/tmp" stays.
+        with mock.patch.object(cr.tempfile, "gettempdir", return_value="/tmp"):
+            self.assertEqual(detail("no such file /tmp/tmpabc/tree"), f"no such file <{z}tmp>/tmpabc/tree")
 
     def test_the_detail_is_cut_and_a_long_line_is_fast(self):
         self.assertEqual(cr.failure_reason(1, "", "y" * 500 + "\n"), f"{self.PLAIN}: " + "y" * cr.DETAIL_MAX + "…")
