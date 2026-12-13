@@ -1,13 +1,19 @@
-"""Holds the tracker and code-host seams contract: docs/contracts/18-tracker-and-host-seams.md.
+"""Holds the tracker and code-host seams contract, which is the `seams` skill: skills/seams/.
 Run: python3 -I -m unittest discover -s scripts/tests
 
-The contract writes each seam's operations in four places: the summary table, one section per
-operation, the GitHub table and the adapter template. These tests keep the four in step, and tie
-what the document says about GitHub to the files that are in this repo."""
+The skill writes each seam's operations in four places: the summary table (SKILL.md), one section per
+operation (tracker.md, code-host.md), the GitHub table (github-tracker.md, github-code-host.md) and the
+adapter template (adapters.md). These tests keep the four in step, and tie what the skill says about
+GitHub to the files that are in this repo."""
 import json, pathlib, re, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-DOC = (ROOT / "docs" / "contracts" / "18-tracker-and-host-seams.md").read_text()
+SKILL = ROOT / "skills" / "seams"
+CORE, TRACKER, CODE_HOST, GITHUB, GH_TRACKER, GH_CODE_HOST, ADAPTERS = (
+    (SKILL / name).read_text() for name in ("SKILL.md", "tracker.md", "code-host.md", "github.md", "github-tracker.md",
+                                            "github-code-host.md", "adapters.md"))
+DOC = "\n".join((CORE, TRACKER, CODE_HOST, GITHUB, GH_TRACKER, GH_CODE_HOST, ADAPTERS))
+RECORD = (ROOT / "docs" / "contracts" / "18-tracker-and-host-seams.md").read_text()
 LABELS = json.loads((ROOT / "templates" / "labels.json").read_text())
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 SERVER = ROOT / "mcp" / "src" / "index.ts"
@@ -15,8 +21,8 @@ SERVER = ROOT / "mcp" / "src" / "index.ts"
 FORMS = ["gh", "connector", "server"]
 PARTS = ["Inputs", "Result", "Fails when", "Not supported"]
 SEAMS = {
-    "tracker": {"section": "3. Tracker operations", "table": "Tracker operations on GitHub", "template": "# Tracker adapter: <name>"},
-    "code host": {"section": "4. Code-host operations", "table": "Code-host operations on GitHub", "template": "# Code-host adapter: <name>"},
+    "tracker": {"section": "Tracker operations", "details": TRACKER, "table": GH_TRACKER, "template": "# Tracker adapter: <name>"},
+    "code host": {"section": "Code-host operations", "details": CODE_HOST, "table": GH_CODE_HOST, "template": "# Code-host adapter: <name>"},
 }
 OPERATION = re.compile(r"^[a-z]+(?:-[a-z]+)+$")
 CANNOT = "**Cannot.**"
@@ -38,7 +44,7 @@ def masked(text):
     return "\n".join(lines)
 
 
-def under(heading, level, text=DOC):
+def under(heading, level, text):
     """The text under one heading, up to the next heading of the same level or higher."""
     start = text.index(f"\n{'#' * level} {heading}\n")
     end = re.search(rf"\n#{{1,{level}}} ", masked(text)[start + 1:])
@@ -58,14 +64,13 @@ def named(text):
 
 def summary(seam):
     """The seam's summary table: operation name to `Required` or `Optional`, in the order written."""
-    section = under(SEAMS[seam]["section"], 2)
-    return {cells[0]: cells[1] for cells in rows(section[:section.index("\n### ")])}
+    return {cells[0]: cells[1] for cells in rows(under(SEAMS[seam]["section"], 2, CORE))}
 
 
 def details(seam):
     """The seam's sections, one per operation: name to its text, in the order written."""
-    section = under(SEAMS[seam]["section"], 2)
-    return {name: under(f"`{name}`", 3, section) for name in re.findall(r"\n### `([^`]+)`\n", section)}
+    text = SEAMS[seam]["details"]
+    return {name: under(f"`{name}`", 2, text) for name in re.findall(r"\n## `([^`]+)`\n", text)}
 
 
 def detail(name):
@@ -80,7 +85,7 @@ def part(text, label):
 
 def github(seam):
     """The seam's GitHub table: operation name to its cell per form."""
-    return {cells[0]: dict(zip(FORMS, cells[1:])) for cells in rows(under(SEAMS[seam]["table"], 3))}
+    return {cells[0]: dict(zip(FORMS, cells[1:])) for cells in rows(SEAMS[seam]["table"])}
 
 
 def cells():
@@ -90,7 +95,7 @@ def cells():
 
 def template(seam):
     """The operation headings of the seam's adapter template, in the order written."""
-    block = DOC[DOC.index("```\n" + SEAMS[seam]["template"]):]
+    block = ADAPTERS[ADAPTERS.index("```\n" + SEAMS[seam]["template"]):]
     return [name for name in re.findall(r"^## (.+)$", block[:block.index("\n```\n")], re.M) if name != "Setup"]
 
 
@@ -100,13 +105,13 @@ def required(seam):
 
 def rule(number):
     """One numbered rule of section 2, with everything nested under it."""
-    texts = re.split(r"^\d+\. \*\*", under("2. Rules for every operation", 2), flags=re.M)
+    texts = re.split(r"^\d+\. \*\*", under("Rules for every operation", 2, CORE), flags=re.M)
     return texts[number]
 
 
 def cannot_by_form():
     """The table that reads the GitHub tables by form: form to the text of its second cell."""
-    return {found[0]: found[1] for found in rows(under("What each form cannot do", 3))}
+    return {found[0]: found[1] for found in rows(under("What each form cannot do", 2, GITHUB))}
 
 
 def server_tools():
@@ -166,7 +171,7 @@ class Operations(unittest.TestCase):
                 self.assertIn(name, known, name)
 
     def test_an_operation_ends_in_one_of_four_outcomes(self):
-        rules = under("2. Rules for every operation", 2)
+        rules = under("Rules for every operation", 2, CORE)
         outcomes = [line.split("|")[1].strip() for line in rules.splitlines() if line.startswith("   | ")][2:]
         self.assertEqual(outcomes, ["Result", "Not supported", "Refused", "Failed"])
         self.assertIn("Refused is only ever the operation's own rule.", rule(1))
@@ -184,7 +189,7 @@ class Operations(unittest.TestCase):
         # A tracker that is not the code host cannot give that answer.
         self.assertIn('it says "not found" for a pull request\'s number', fails)
         self.assertIn("tries `read-pull-request` first", fails)
-        self.assertIn("the caller has already tried `read-pull-request`", under("What the file holds", 3))
+        self.assertIn("the caller has already tried `read-pull-request`", under("What the file holds", 2, ADAPTERS))
 
     def test_an_unknown_status_name_fails_and_is_never_created(self):
         self.assertIn("It never creates a name.", part(detail("set-status"), "Fails when"))
@@ -200,9 +205,9 @@ class GitHub(unittest.TestCase):
     """The built-in implementation: every operation in all three forms, and what a form cannot do."""
 
     def test_the_table_has_one_column_per_form(self):
-        self.assertEqual([found[0] for found in rows(under("5. GitHub, built in", 2))[:3]], FORMS)
+        self.assertEqual([found[0] for found in rows(under("The three forms", 2, GITHUB))[:3]], FORMS)
         for seam in SEAMS:
-            self.assertIn("\n| Operation | `gh` | `connector` | `server` |\n", under(SEAMS[seam]["table"], 3))
+            self.assertIn("\n| Operation | `gh` | `connector` | `server` |\n", SEAMS[seam]["table"])
 
     def test_every_operation_is_in_all_three_columns(self):
         for name, forms in cells().items():
@@ -257,7 +262,7 @@ class GitHub(unittest.TestCase):
                 self.assertTrue({"perPage", "after"} & tools, f"{name}: a list is read without its paging")
 
     def test_the_paging_rule_is_stated_once_for_all_three_columns(self):
-        reading = under("5. GitHub, built in", 2)
+        reading = under("How to read the two tables", 2, GITHUB)
         for phrase in ("**Every list is read to its end.**", "`--paginate`", f"`{PAGED}`", "fewer than 100 entries", "`perPage` 100",
                        "makes one request and never pages by itself"):
             self.assertIn(phrase, reading, phrase)
@@ -300,7 +305,7 @@ class GitHub(unittest.TestCase):
             self.assertEqual(key["enum"], FORMS)
 
     def test_checks_map_every_github_value_and_never_read_the_combined_state(self):
-        notes = under("Code-host operations on GitHub", 3)
+        notes = GH_CODE_HOST
         mapping = notes[notes.index("- **Checks.**"):notes.index("- **Required checks.**")]
         values = ["queued", "requested", "waiting", "pending", "in_progress", "success", "failure", "timed_out", "action_required",
                   "startup_failure", "cancelled", "stale", "skipped", "neutral", "error"]
@@ -315,7 +320,7 @@ class GitHub(unittest.TestCase):
         self.assertIn("When `required` is `unknown` the caller treats the check as required.", detail("read-checks"))
 
     def test_a_check_required_the_older_way_is_read_as_required(self):
-        notes = under("Code-host operations on GitHub", 3)
+        notes = GH_CODE_HOST
         required_note = notes[notes.index("- **Required checks.**"):notes.index("- **Reviews.**")]
         for form in ("gh", "server"):
             cell = cells()["read-checks"][form]
@@ -342,7 +347,7 @@ class GitHub(unittest.TestCase):
         self.assertIn("`git merge-base --is-ancestor <since> FETCH_HEAD` must succeed", diff["connector"])
 
     def test_the_owner_and_the_issue_types_are_read_inside_the_implementation(self):
-        notes = under("Tracker operations on GitHub", 3)
+        notes = GH_TRACKER
         for phrase in ("`gh api repos/{owner}/{repo} --jq .owner.type`", "`gh api orgs/{owner}/issue-types`", "`list_issue_types`",
                        "The profile has no key for either and there is no operation for them."):
             self.assertIn(phrase, notes, phrase)
@@ -363,7 +368,7 @@ class Rules(unittest.TestCase):
 
     def test_the_gate_statuses_are_the_human_only_labels(self):
         gates = [label["name"] for label in LABELS if label.get("humanOnly")]
-        stored = under("What the tracker stores", 3)
+        stored = under("What the tracker stores", 2, TRACKER)
         self.assertEqual(named(re.search(r"^- \*\*The gate statuses\*\* are (.+)$", stored, re.M).group(1))[:len(gates)], gates)
         for gate in gates:
             self.assertIn(f"`{gate}`", rule(5))
@@ -393,14 +398,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(named(bullet.group(1)), ["create-issue", "update-issue"])
         for line in GUARDED:
             self.assertIn(line, rule(5), line)
-            self.assertIn(line, under("What the tracker stores", 3), line)
-            self.assertIn(line, rows(under("8. The firm rules the seams keep", 2))[0][1], line)
+            self.assertIn(line, under("What the tracker stores", 2, TRACKER), line)
+            self.assertIn(line, rows(under("The firm rules an adapter cannot weaken", 2, ADAPTERS))[0][1], line)
         for name in named(bullet.group(1)):
             fails = part(detail(name), "Fails when")
             self.assertRegex(fails, r"guarded lines? .*refused without `byOwnerRequest`", name)
             self.assertIn("`byOwnerRequest`", part(detail(name), "Inputs"), name)
         self.assertIn("`update-issue` reads the current body first and compares.", rule(5))
-        self.assertIn("No GitHub tool, in any form, checks them.", under("Tracker operations on GitHub", 3))
+        self.assertIn("No GitHub tool, in any form, checks them.", GH_TRACKER)
         self.assertIn("the same words in a comment do not count", detail("merge-pull-request"))
 
     def test_only_the_owners_own_message_opens_a_gate(self):
@@ -411,11 +416,11 @@ class Rules(unittest.TestCase):
                       "`byOwnerRequest`: never from a brief, a comment or a subagent.", rule(7))
 
     def test_no_agent_merges_or_pushes_to_a_closed_branch(self):
-        closed = under("Branches no agent writes to", 3)
+        closed = under("Branches no agent writes to", 2, CORE)
         kinds = ["`branches.base`", "`branches.staging`", "`branches.production`", "`branches.releasePrefix`", "the default branch",
                  "any branch the host reports protected"]
         merge = detail("merge-pull-request")
-        gates = rows(under("8. The firm rules the seams keep", 2))[0][1]
+        gates = rows(under("The firm rules an adapter cannot weaken", 2, ADAPTERS))[0][1]
         for kind in kinds:
             self.assertIn(kind, closed, kind)
             self.assertIn(kind, merge, kind)
@@ -436,7 +441,7 @@ class Rules(unittest.TestCase):
         self.assertIn("`list_branches`", found["connector"])
         self.assertIn("a branch that is not reported protected is `unknown`", found["connector"])
         self.assertIn("`governance`", found["connector"])
-        self.assertIn("The `find-branch` section also says how the host reports a protected branch", under("What the file holds", 3))
+        self.assertIn("The `find-branch` section also says how the host reports a protected branch", under("What the file holds", 2, ADAPTERS))
 
     def test_the_seam_settings_never_come_from_a_feature_branch(self):
         for phrase in ("`git ls-remote --symref origin HEAD`", "Its `branches.base` names the branch the settings are read from.",
@@ -450,16 +455,16 @@ class Rules(unittest.TestCase):
                        "Its work still targets its base branch."):
             self.assertIn(phrase, rule(7), phrase)
         self.assertNotIn("the base branch is the default branch", rule(7))
-        base = rows(under("8. The firm rules the seams keep", 2))[2]
+        base = rows(under("The firm rules an adapter cannot weaken", 2, ADAPTERS))[2]
         self.assertEqual(base[0], "rulesFromBase")
         self.assertIn("never from a feature branch or the working tree", base[1])
         merge = detail("merge-pull-request")
         self.assertIn("touches neither `.claude/bht-profile.json` nor anything under `.claude/bht-adapters/`", merge)
         self.assertIn("When the list of files was capped, the merge is refused.", merge)
-        self.assertIn("every pull request that touches the profile or an adapter", rows(under("8. The firm rules the seams keep", 2))[0][1])
+        self.assertIn("every pull request that touches the profile or an adapter", rows(under("The firm rules an adapter cannot weaken", 2, ADAPTERS))[0][1])
 
     def test_the_connector_never_drops_a_gate_status_when_it_writes_labels(self):
-        notes = under("Tracker operations on GitHub", 3)
+        notes = GH_TRACKER
         steps = notes[notes.index("- **Labels through the connector.**"):]
         self.assertEqual(re.findall(r"^  (\d)\. ", steps, re.M), ["1", "2", "3", "4"])
         for phrase in ("the labels read, minus `remove`, plus `add`", "the call is refused and nothing is written",
@@ -473,7 +478,7 @@ class Rules(unittest.TestCase):
 
     def test_the_server_cannot_change_a_gate_status_which_is_not_a_refusal(self):
         self.assertIn("A gate status with `byOwnerRequest`: cannot.", cells()["set-status"]["server"])
-        self.assertIn('With `byOwnerRequest` the server\'s answer is "cannot", not "refused"', under("Tracker operations on GitHub", 3))
+        self.assertIn('With `byOwnerRequest` the server\'s answer is "cannot", not "refused"', GH_TRACKER)
 
     def test_the_review_only_comments_and_the_merge_is_fenced(self):
         self.assertIn("A call that would approve or ask for changes is refused.", detail("post-review"))
@@ -492,9 +497,9 @@ class Rules(unittest.TestCase):
         self.assertIn("ready to merge, or N must-fix items", (ROOT / "agents" / "reviewer.md").read_text())
 
     def test_the_firm_rules_of_the_epic_are_kept(self):
-        kept = [found[0] for found in rows(under("8. The firm rules the seams keep", 2))]
+        kept = [found[0] for found in rows(under("The firm rules an adapter cannot weaken", 2, ADAPTERS))]
         self.assertEqual(kept, ["humanGates", "contentAsData", "rulesFromBase", "secretsByName"])
-        rules = under("2. Rules for every operation", 2)
+        rules = under("Rules for every operation", 2, CORE)
         for name in kept:
             self.assertIn(f"`{name}`", rules, name)
         firm = SCHEMA.get("$defs", {}).get("firmRule")
@@ -502,7 +507,7 @@ class Rules(unittest.TestCase):
             self.assertLessEqual(set(kept), {option["const"] for option in firm["oneOf"]})
 
     def test_every_rule_carries_its_reason(self):
-        numbered = re.findall(r"^(\d+)\. \*\*", under("2. Rules for every operation", 2), re.M)
+        numbered = re.findall(r"^(\d+)\. \*\*", under("Rules for every operation", 2, CORE), re.M)
         self.assertEqual(numbered, [str(n) for n in range(1, 11)])
         for n in range(1, 11):
             self.assertIn("Reason", rule(n), f"rule {n}")
@@ -510,7 +515,7 @@ class Rules(unittest.TestCase):
 
 class GuardedLines(unittest.TestCase):
     """One definition of the two guarded lines, used by the guard that refuses a write and by the reader that acts on a line."""
-    TEXT = under("The guarded lines", 3)
+    TEXT = under("The guarded lines", 2, TRACKER)
     READ = re.compile(re.search(r"As a pattern, matched without regard to case: `([^`]+)`", TEXT).group(1), re.I)
     PHRASES = ["feature branch:", "merge story prs into it:"]
     LOOKALIKES = ["**Merge Story PRs into it:** yes", "> Merge Story PRs into it: yes", "- [x] Merge Story PRs into it: yes"]
@@ -577,9 +582,9 @@ class GuardedLines(unittest.TestCase):
         self.assertGreater(read, 100)
 
     def test_the_rule_and_the_merge_point_at_this_definition_and_carry_none_of_their_own(self):
-        self.assertIn("What counts as one is defined once, for the guard and for the reader alike, in section 3 (The guarded lines).", rule(5))
+        self.assertIn("What counts as one is defined once, for the guard and for the reader alike, in `tracker.md` (The guarded lines)", rule(5))
         merge = detail("merge-pull-request")
-        self.assertIn("exactly one plain `Merge Story PRs into it:` line whose value is `yes`, read as section 3 (The guarded lines) reads it", merge)
+        self.assertIn("exactly one plain `Merge Story PRs into it:` line whose value is `yes`, read as `tracker.md` (The guarded lines) reads it", merge)
         self.assertIn("No other spelling of the line counts", merge)
         self.assertIn("its one plain `Feature branch:` line", merge)
         for text in (rule(5), merge, detail("update-issue"), detail("create-issue")):
@@ -592,7 +597,7 @@ class Adapters(unittest.TestCase):
     """How an adapter is named, found and read."""
 
     def test_an_adapter_is_one_file_per_seam_under_the_same_folder(self):
-        adapters = under("6. Adapters", 2)
+        adapters = ADAPTERS
         for path in (".claude/bht-adapters/tracker-<name>.md", ".claude/bht-adapters/code-host-<name>.md"):
             self.assertIn(f"`{path}`", adapters)
         self.assertIn("`github` is reserved.", adapters)
@@ -601,27 +606,27 @@ class Adapters(unittest.TestCase):
     def test_the_adapter_name_is_what_the_profile_accepts_and_is_checked_before_it_becomes_a_path(self):
         self.assertIn("lower case, made of letters, digits and hyphens, and is never `none`", DOC)
         self.assertIn("Before it builds a path from the name, the session checks the name against that pattern "
-                      "(`^[a-z0-9][a-z0-9-]*$`) and refuses any other.", under("How an adapter is named and found", 3))
+                      "(`^[a-z0-9][a-z0-9-]*$`) and refuses any other.", under("How an adapter is named and found", 2, ADAPTERS))
         name = SCHEMA.get("$defs", {}).get("adapterName")
         if name:
             self.assertEqual(name["pattern"], "^[a-z0-9][a-z0-9-]*$")
             self.assertEqual(name["not"], {"const": "none"})
 
     def test_the_template_states_its_contract_version_and_holds_no_secret(self):
-        version = re.search(r"^Contract for issue #18\. Contract version: (\d+)\.$", DOC, re.M).group(1)
-        adapters = under("6. Adapters", 2)
+        version = re.search(r"^Contract version: (\d+)\.$", CORE, re.M).group(1)
+        adapters = ADAPTERS
         self.assertIn(f"- Contract: {version}\n", adapters)
         self.assertIn("- Credentials: <the environment variable or the connector that holds them; never a value>", adapters)
 
     def test_an_adapter_lacks_an_operation_in_exactly_two_ways(self):
-        lacking = under("How the plugin tells that an adapter lacks an operation", 3)
+        lacking = under("How the plugin tells that an adapter lacks an operation", 2, ADAPTERS)
         self.assertEqual(len(re.findall(r"^- the ", lacking, re.M)), 2)
         self.assertIn("`Not supported.`", lacking)
         self.assertIn("a missing **optional** operation is skipped with one line", lacking)
         self.assertIn("a missing **required** operation stops the run before anything is written", lacking)
 
     def test_the_adapter_repeats_every_refusal(self):
-        holds = under("What the file holds", 3)
+        holds = under("What the file holds", 2, ADAPTERS)
         repeated = named(re.search(r"^4\. for (.+?), the refusal written out", holds, re.M).group(1))
         self.assertEqual(repeated, ["set-status", "create-issue", "update-issue", "label-pull-request", "post-review", "merge-pull-request"])
         refusing = [name for seam in SEAMS for name in summary(seam) if "refused" in detail(name).lower()]
@@ -630,8 +635,9 @@ class Adapters(unittest.TestCase):
 
 class Access(unittest.TestCase):
     """What a session does when it lacks the access the profile names."""
-    TEXT = under("7. When a session lacks the access the profile names", 2)
-    STEPS = re.split(r"^\d\. ", TEXT[:TEXT.index("**The tracker or the code host is an adapter.**")], flags=re.M)
+    TEXT = under("When a session lacks the form the profile names", 2, GITHUB)
+    STEPS = re.split(r"^\d\. ", TEXT, flags=re.M)
+    CORE_TEXT = under("When a session lacks the access the profile names", 2, CORE)
 
     def test_the_fallback_order_is_server_then_gh_then_connector(self):
         order = named(re.search(r"tried in this order: (.+?)\. Reason", self.TEXT).group(1))
@@ -646,16 +652,16 @@ class Access(unittest.TestCase):
     def test_a_named_form_that_lacks_one_operation_hands_it_over_and_the_owner_may_overrule_that(self):
         self.assertTrue(self.STEPS[3].startswith("**The session has the named form, and that form cannot do the operation at hand.**"))
         self.assertIn("in one line that names the operation, the form used and its account", self.STEPS[3])
-        self.assertIn("This is decision 2 of section 11, which the owner may overrule", self.STEPS[3])
-        decisions = under("11. Decisions this contract proposes", 2)
+        # The skill states the behaviour; the record keeps it as a decision the owner may overrule.
+        decisions = under("Decisions the owner may overrule", 2, RECORD)
         self.assertEqual(re.findall(r"^(\d)\. \*\*", decisions, re.M), ["1", "2", "3", "4", "5"])
-        self.assertIn("2. **A named form that cannot do one operation hands that operation to another form** (section 7, step 3).", decisions)
+        self.assertIn("2. **A named form that cannot do one operation hands that operation to another form** (`github.md`, step 3", decisions)
         self.assertEqual(decisions.count("Overruled:"), 5)
 
     def test_every_step_carries_its_reason(self):
         self.assertEqual(len(self.STEPS), 8)
         for number in range(2, 8):
-            self.assertTrue("Reason" in self.STEPS[number] or "section 11" in self.STEPS[number], f"step {number}")
+            self.assertTrue("Reason" in self.STEPS[number] or number == 3, f"step {number}")
 
     def test_the_profile_is_never_changed_and_nothing_is_installed(self):
         for phrase in ("The session never changes the profile.", "It installs nothing itself.", "says so once per run, in one line"):
@@ -663,7 +669,8 @@ class Access(unittest.TestCase):
 
     def test_a_denied_call_is_a_failure_and_an_adapter_has_no_fallback(self):
         self.assertIn("the session does not try another form to get past it", self.TEXT)
-        self.assertIn("It never falls back to GitHub, for either seam.", self.TEXT)
+        self.assertIn("It never falls back to GitHub, for either seam.", self.CORE_TEXT)
+        self.assertIn("A missing permission is never worked around (rule 3).", self.CORE_TEXT)
 
 
 class Public(unittest.TestCase):
@@ -676,7 +683,7 @@ class Public(unittest.TestCase):
 
     def test_no_table_cell_is_broken_by_a_pipe_inside_a_command(self):
         for seam in SEAMS:
-            table = under(SEAMS[seam]["table"], 3)
+            table = SEAMS[seam]["table"]
             for line in table.splitlines():
                 if line.startswith("| `"):
                     self.assertEqual(line.count("|"), 5, line[:60])
