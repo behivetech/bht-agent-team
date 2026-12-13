@@ -8,7 +8,7 @@ const key = (command, args) => [command, ...args].join(" ");
  * `programs` maps a command prefix ("gh auth status") to { status, stdout, stderr }, or to a function
  * of the args. Anything not listed is a missing program. Files under the package itself read from disk.
  */
-export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo" } = {}) => {
+export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo", links = {}, modes = {} } = {}) => {
   const calls = [];
   const out = [];
   const err = [];
@@ -36,6 +36,16 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
       store[path] = text;
     },
     makeDir: () => {},
+    remove: (path) => {
+      delete store[path];
+    },
+    chmod: (path, mode) => {
+      calls.push(`chmod ${mode.toString(8)} ${path}`);
+    },
+    // `modes` maps a path to its permission bits; anything else reads as 0644.
+    mode: (path) => modes[path] ?? 0o644,
+    // `links` maps a path to where it points, like a symlink (the target need not exist).
+    isLink: (path) => path in links,
     list: (path) => dirs[path] ?? [],
     env,
     nodeVersion,

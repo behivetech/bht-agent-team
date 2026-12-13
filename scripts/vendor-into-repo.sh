@@ -82,8 +82,8 @@ PY
 # The profile guide is generic, so it is refreshed here. The profile and the compliance doc are
 # the repo's own answers: this script never writes .claude/bht-profile.json or the compliance doc.
 cp "$HERE/templates/bht-profile.md.template" "$TARGET/.claude/bht-profile.md"
-# The source commit, or the package version when this copy of the team was installed from npm
-# (npx @behivetech/agent-team init --vendor) and so is not a git checkout.
+# The source commit, or the package version when this script runs from the npm package (not a git
+# checkout). A repo that uses `npx @behivetech/agent-team init` gets its copy that way instead.
 SOURCE="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || true)"
 [ -z "$SOURCE" ] || SOURCE="commit $SOURCE"
 [ -n "$SOURCE" ] || SOURCE="version $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/package.json" 2>/dev/null || echo unknown)"

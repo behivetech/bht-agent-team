@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { compareVersions, newerThan, parseVersion } from "./changelog.mjs";
 import { addMissingSections } from "./claude-md.mjs";
 import { CHECKS, describeFailure, findRepo, runChecks } from "./preflight.mjs";
+import { readManifest } from "./plan.mjs";
 import { currentMarketplace, pinPlugin, releaseRef } from "./plugin.mjs";
 import { CONTACT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
 
@@ -103,9 +104,13 @@ export const update = async (_flags, system) => {
   const version = packageVersion(system);
   const have = checks.ok ? installedVersion(system, found.ok ? found.root : null) : null;
   let code = 0;
+  const copy = checks.ok && found.ok ? readManifest(system, found.root) : null;
   if (!checks.ok) {
     system.error(describeFailure(system, checks.failure));
     code = 1;
+  } else if (copy) {
+    // A repo copy is updated through its own pull request, never in place.
+    log(`This repo carries its own copy of the team (${copy.version}), so update doesn't touch it. To move it to the newest release, run:\n\n  npx @behivetech/agent-team@latest init --update\n\nThat shows every change and opens a pull request for it.`);
   } else if (have && compareVersions(have, version) > 0) {
     // An older copy of this command (npx's cache, say) would vendor and set up an older release over a newer one.
     system.error(`agent-team stopped: this copy of the command is ${version}, older than the ${have} already installed, so it changed nothing. Run the newest one: npx @behivetech/agent-team@latest update\n\n${CONTACT}`);

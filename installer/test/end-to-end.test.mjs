@@ -1,4 +1,5 @@
-// The real command against the real scripts, in a throwaway repo, with stand-ins for gh, claude and pnpm on PATH.
+// The real command against real git and the real hook scripts, in a throwaway repo whose `origin` is a
+// bare repository on disk, with stand-ins for gh and claude on PATH.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,6 +9,8 @@ import { test } from "node:test";
 import { PACKAGE_ROOT } from "../lib/run.mjs";
 
 const BIN = join(PACKAGE_ROOT, "installer", "bin", "agent-team.mjs");
+const REMOTE = "https://github.com/acme/app.git";
+const hasPython = spawnSync("python3", ["--version"]).status === 0;
 
 const standIn = (dir, name, body) => {
   const path = join(dir, name);
@@ -15,86 +18,89 @@ const standIn = (dir, name, body) => {
   chmodSync(path, 0o755);
 };
 
-const setUp = (remote) => {
+const setUp = () => {
   const base = mkdtempSync(join(tmpdir(), "agent-team-"));
   const bin = join(base, "bin");
   const repo = join(base, "repo");
+  const bare = join(base, "origin.git");
   mkdirSync(bin);
   mkdirSync(repo);
-  // claude remembers the marketplace it was given, so update sees what init added.
-  standIn(
-    bin,
-    "claude",
-    `echo "claude $*" >> "$CALLS"
-added="$(dirname "$CALLS")/marketplace-ref"
-case "$*" in
-  "plugin marketplace list --json") if [ -f "$added" ]; then printf '[{"name":"bht-agent-team","source":"github","repo":"behivetech/bht-agent-team","ref":"%s"}]' "$(cat "$added")"; else echo "[]"; fi ;;
-  "plugin marketplace add "*) echo "\${4#*#}" > "$added" ;;
-  "plugin marketplace remove "*) rm -f "$added" ;;
-esac`,
-  );
-  standIn(bin, "pnpm", "echo 11.0.0");
+  standIn(bin, "claude", `[ "$1" = "--version" ] && echo "2.1.300 (Claude Code)"`);
+  // gh remembers the labels it was asked to create, so verify sees them.
   standIn(
     bin,
     "gh",
     `echo "gh $*" >> "$CALLS"
-case "$1 $2" in
+labels="$(dirname "$CALLS")/labels"
+touch "$labels"
+case "$*" in
   "auth status") echo "  - Token scopes: 'project', 'repo'" ;;
-  "api repos/acme/app") case "$*" in *owner.type*) echo Organization ;; *) echo acme/app ;; esac ;;
+  "api repos/acme/app --jq .default_branch") echo main ;;
+  "api repos/acme/app/labels?"*) echo bug; cat "$labels" ;;
+  "api repos/acme/app/labels -f name="*) echo "\${4#name=}" >> "$labels" ;;
+  "pr create "*) echo https://github.com/acme/app/pull/1 ;;
 esac`,
   );
   const git = (...args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
-  git("init", "-q");
-  git("remote", "add", "origin", remote);
-  writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "app", packageManager: "pnpm@11.0.0", dependencies: { next: "16", react: "19" } }));
+  spawnSync("git", ["init", "-q", "--bare", bare]);
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "noreply@example.com");
+  git("config", "user.name", "Test");
+  git("remote", "add", "origin", REMOTE);
+  git("config", `url.${bare}.pushInsteadOf`, REMOTE);
+  mkdirSync(join(repo, ".claude"));
+  writeFileSync(join(repo, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls)"] } }, null, 2));
+  writeFileSync(join(repo, "CLAUDE.md"), "# App\n");
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "app", dependencies: { next: "16", react: "19" } }));
+  writeFileSync(join(repo, "package-lock.json"), "{}");
+  git("add", "-A");
+  git("commit", "-qm", "First commit");
   const calls = join(base, "calls.log");
   writeFileSync(calls, "");
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls, HOME: base, CLAUDE_CONFIG_DIR: join(base, "config") } });
-  return { base, repo, git, run, calls: () => readFileSync(calls, "utf8") };
+  return { base, bare, repo, git, run, calls: () => readFileSync(calls, "utf8") };
 };
 
-test("init --yes --vendor sets a repo up from start to finish", { skip: !existsSync(join(PACKAGE_ROOT, "mcp", "dist", "index.js")) }, () => {
-  const { base, repo, git, run, calls } = setUp("https://github.com/acme/app.git");
-  const result = run("init", "--yes", "--vendor");
-  assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.match(calls(), /claude plugin marketplace add behivetech\/bht-agent-team#v\d+\.\d+\.\d+\nclaude plugin install bht-team@bht-agent-team/);
-  assert.match(calls(), /gh label create ready --repo acme\/app/);
-  assert.equal(calls().includes("auth token --"), false);
-  for (const path of ["CLAUDE.md", ".claude/bht-profile.json", ".github/ISSUE_TEMPLATE/feature.yml", ".claude/agents/frontend.md", ".claude/bht-team/VENDORED", ".mcp.json"]) {
-    assert.ok(existsSync(join(repo, path)), path);
-  }
-  const staged = git("diff", "--cached", "--name-only").stdout;
-  assert.match(staged, /\.claude\/agents\/frontend\.md/);
-  assert.match(staged, /\.mcp\.json/);
-  assert.match(readFileSync(join(repo, ".claude", "bht-team", "VENDORED"), "utf8"), /from (commit [0-9a-f]+|version \d+\.\d+\.\d+) on /);
-  assert.match(result.stdout, /Done\. The plugin is installed and this repo is set up\./);
-  const version = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")).version;
-  assert.equal(readFileSync(join(base, "config", "bht-team", "installed-version"), "utf8").trim(), version);
+test("init --yes puts the team in .claude/ through one pushed commit and one pull request, and verify passes", { skip: !hasPython }, () => {
+  const { bare, repo, git, run, calls } = setUp();
+  const dry = run("init", "--dry-run");
+  assert.equal(dry.status, 0, dry.stderr + dry.stdout);
+  assert.match(dry.stdout, /This repo uses npm\. pnpm is suggested, not required/);
+  assert.equal(existsSync(join(repo, ".claude", "bht")), false);
 
-  // update, in the same repo: the plugin, the vendored copy and the setup are refreshed, and a section
-  // the owner deleted comes back without touching one they filled in.
-  const claudeMd = join(repo, "CLAUDE.md");
-  const edited = readFileSync(claudeMd, "utf8").replace("- Figma: <on or off>", "- Figma: off").replace(/## Component registry\n[\s\S]*?(?=## Release and QA)/, "");
-  writeFileSync(claudeMd, edited);
-  const updated = run("update");
-  assert.equal(updated.status, 0, updated.stderr + updated.stdout);
-  // init already pinned this release, so update leaves the marketplace where it is.
-  const updateCalls = calls().split("claude plugin marketplace add")[1];
-  assert.match(updateCalls, /claude plugin marketplace list --json\nclaude plugin install bht-team@bht-agent-team/);
-  assert.doesNotMatch(updateCalls, /marketplace (add|remove)/);
-  assert.match(updated.stdout, /You already have the newest release/);
-  assert.match(updated.stdout, /The refreshed copy is staged/);
-  assert.match(updated.stdout, /Added to CLAUDE\.md.*"Component registry"/);
-  const after = readFileSync(claudeMd, "utf8");
-  assert.ok(after.includes("- Figma: off"));
-  assert.ok(after.indexOf("## Component registry") < after.indexOf("## Release and QA"));
+  const result = run("init", "--yes");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.equal(git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim(), "bht/agent-team");
+  const changed = git("show", "--name-only", "--format=", "HEAD").stdout.trim().split("\n");
+  assert.ok(changed.every((path) => path.startsWith(".claude/")), changed.join("\n"));
+  assert.equal(readFileSync(join(repo, "CLAUDE.md"), "utf8"), "# App\n");
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")).permissions, { allow: ["Bash(ls)"] });
+  assert.equal(spawnSync("git", ["--git-dir", bare, "rev-parse", "--verify", "--quiet", "refs/heads/bht/agent-team"]).status, 0);
+  assert.match(calls(), /gh api repos\/acme\/app\/labels -f name=in-progress/);
+  assert.match(calls(), /gh pr create --repo acme\/app --base main --head bht\/agent-team --title chore: add the BEhive Tech agent team/);
+  const body = readFileSync(join(repo, ".git", "BHT_PR_BODY.md"), "utf8");
+  assert.match(body, /\| Hook \| Fires \| What it does \| Reads \| Writes \| Network \| Secrets \|/);
+  assert.match(body, /### Uninstall\nRevert this commit/);
+  assert.match(result.stdout, /Opened the pull request: https:\/\/github\.com\/acme\/app\/pull\/1/);
+
+  const verify = run("verify");
+  assert.equal(verify.status, 0, verify.stderr + verify.stdout);
+  assert.match(verify.stdout, /guard-lint-config\.sh blocks an edit to eslint\.config\.js/);
+  assert.match(verify.stdout, /A missing hook script blocks \(fails closed\)/);
+  assert.match(verify.stdout, /All \d+ labels exist in acme\/app/);
+  assert.match(readFileSync(join(repo, ".claude", "bht", "logs", "hooks.log"), "utf8"), /guard-lint-config\.sh\tPreToolUse\tEdit\teslint\.config\.js\t2\tblocked/);
+  assert.equal(git("status", "--porcelain").stdout.trim(), "");
+
+  git("switch", "-q", "main");
+  git("merge", "-q", "bht/agent-team");
+  const again = run("init", "--yes");
+  assert.equal(again.status, 0, again.stderr + again.stdout);
+  assert.match(again.stdout, /Nothing to change/);
 });
 
-test("init stops on a remote that isn't GitHub, with nothing installed", () => {
-  const { repo, run, calls } = setUp("https://gitlab.com/acme/app.git");
-  const result = run("init", "--yes");
+test("verify in a repo without the team says to run init", () => {
+  const { run } = setUp();
+  const result = run("verify");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /not on github\.com/);
-  assert.equal(calls().includes("plugin"), false);
-  assert.equal(existsSync(join(repo, "CLAUDE.md")), false);
+  assert.match(result.stderr, /doesn't carry the team yet\. Run `npx @behivetech\/agent-team init` first/);
 });

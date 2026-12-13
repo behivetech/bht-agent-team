@@ -2,13 +2,24 @@
 
 What changed in each release of the BEhive Tech agent team, in plain words, and whether you need to do anything afterwards. Newest first.
 
-To update: `npx @behivetech/agent-team@latest update`. It shows the entries below that are new to you before it changes anything.
+To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behivetech/agent-team@latest init --update` (a repo's own copy). It shows the entries below that are new to you before it changes anything.
 
-## 1.1.0
+## 2.0.0
 
+`init` now puts the team in your repo instead of on your computer, through one pull request you review.
+
+- **One command, one pull request:** `npx @behivetech/agent-team init`, run in your repo, shows every file and line it would add and changes nothing until you say yes. It copies the agents, skills and hooks into `.claude/` under their own names, creates the GitHub labels the workflow needs, and opens one pull request. `--dry-run` shows the changes and stops.
+- **The pull request is the security review:** its description lists every hook, when it fires, what it reads and writes, whether it touches the network and which secrets it needs (none), and says how to uninstall: revert the commit.
+- **Nothing of yours is overwritten:** a file that's already there is skipped, with the difference shown. Your `.claude/settings.json`, `.claude/CLAUDE.md` and `.claude/.gitignore` only get lines added, and the root `CLAUDE.md` isn't touched.
+- **Hooks log and fail closed:** every hook run is logged to `.claude/bht/logs/hooks.log` (not committed), and a hook that breaks blocks the action instead of letting it through.
+- **`npx @behivetech/agent-team verify`** checks a repo's copy: the files, each hook firing, every agent and skill loading, and the label states an issue walks through (`--live` walks a real sample issue).
+- **pnpm is a suggestion:** a repo on npm, yarn or bun gets the reasons for pnpm, never a stop.
 - **Nothing left behind:** a change now counts as done only when what it replaced is removed, everything that describes it is updated, and the setup it needs outside the repo is accounted for. The reviewer searches for leftovers on every pull request (old code, scripts, workflows, settings and variables still in place; docs and agent instructions that still describe the old way; a "later" with no reason and no tracking issue; tests of what was removed) and none of them can pass review. The builders clear them before review, and each pull request says what was removed and what is left under **Removed / Left behind**.
+- **Changed:** `init` no longer installs the plugin, asks the setup questions or takes `--vendor`. To install the plugin, use the two commands in the README; for the plugin's repo setup, `/bht-team:setup-project`.
 
-**After updating:** nothing to do. Expect pull requests to carry a short "Removed / Left behind" section, and reviews to hold a pull request until its leftovers are gone.
+**Looking ahead:** the next major release, 3.0.0, changes how a repo is set up and moves the installer, the MCP server and the Codex second opinion into an optional add-on. Version 2 stays available on the `release/2.x` branch for security and breakage fixes; the README (Staying up to date) says how to stay on it.
+
+**After updating:** a repo that has its own copy from `init` updates with `npx @behivetech/agent-team@latest init --update`, which opens a pull request too. With the plugin, nothing changes: `npx @behivetech/agent-team@latest update` works as before. Expect pull requests to carry a short "Removed / Left behind" section, and reviews to hold a pull request until its leftovers are gone.
 
 ## 1.0.0
 

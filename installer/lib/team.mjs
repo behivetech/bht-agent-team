@@ -1,0 +1,251 @@
+// What `agent-team init` copies into a repo: the agents, skills, hook scripts and templates from this
+// package, renamed into the plugin's own namespace, plus the generated docs and the hook entries.
+// Everything here is pure: it reads only this package's own files, never the user's repo.
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { PACKAGE_ROOT } from "./run.mjs";
+
+export const PACKAGE_NAME = "@behivetech/agent-team";
+/** Everything the plugin owns sits under these, so it can't collide with the user's own files. */
+export const NS = ".claude/bht";
+export const AGENTS_DIR = ".claude/agents/bht";
+export const SKILL_PREFIX = "bht-";
+export const MANIFEST = `${NS}/manifest.json`;
+export const LOG_DIR = `${NS}/logs`;
+export const HOOK_RUNNER = `${NS}/scripts/run-hook.sh`;
+export const IMPORT_LINE = "@bht/STANDARDS.md";
+export const GITIGNORE_LINE = "bht/logs/";
+
+/** setup-project is the plugin's one-time bootstrap (it writes the root CLAUDE.md); init replaces it here. */
+const LEFT_OUT_SKILLS = new Set(["setup-project"]);
+/** Release and bootstrap tools of this repo, not hooks or agent tools. */
+const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh", "setup-project.sh"]);
+
+/** A path the team may own: relative, inside one of its own folders, with no way out of them. */
+export const isTeamPath = (path) =>
+  typeof path === "string" &&
+  !path.includes("\\") &&
+  !path.startsWith("/") &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..") &&
+  (path.startsWith(`${AGENTS_DIR}/`) || path.startsWith(`.claude/skills/${SKILL_PREFIX}`) || path.startsWith(`${NS}/`));
+
+export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+
+const walk = (dir, prefix = "", { hidden = false } = {}) =>
+  readdirSync(join(dir, prefix))
+    .filter((name) => !name.startsWith(".") || (hidden && name !== ".DS_Store"))
+    .sort()
+    .flatMap((name) => {
+      const rel = prefix ? `${prefix}/${name}` : name;
+      return statSync(join(dir, rel)).isDirectory() ? walk(dir, rel, { hidden }) : [rel];
+    });
+
+const own = (path) => readFileSync(join(PACKAGE_ROOT, path), "utf8");
+
+/** Plugin-only names and paths, rewritten for a repo's own copy. */
+export const rewrite = (text) =>
+  text
+    .replaceAll("mcp__plugin_bht-team_bht-cli__", "mcp__bht-cli__")
+    .replaceAll("bht-team:", SKILL_PREFIX)
+    .replaceAll("${CLAUDE_PLUGIN_ROOT}", `\${CLAUDE_PROJECT_DIR}/${NS}`);
+
+/** The frontmatter `name:` gets the prefix too: Claude Code names agents and skills only by it. */
+const renamed = (text) => {
+  const end = text.startsWith("---\n") ? text.indexOf("\n---", 4) : -1;
+  return end === -1 ? text : text.slice(0, end).replace(/^name:\s*(\S+)\s*$/m, (_line, name) => `name: ${SKILL_PREFIX}${name.replace(/^bht-/, "")}`) + text.slice(end);
+};
+
+/** `name` from a markdown file's frontmatter, or null. */
+export const frontmatterField = (text, field) => {
+  const end = text.startsWith("---\n") ? text.indexOf("\n---", 4) : -1;
+  const match = end === -1 ? null : new RegExp(`^${field}:\\s*(.+?)\\s*$`, "m").exec(text.slice(4, end));
+  return match ? match[1].replace(/^["']|["']$/g, "") : null;
+};
+
+export const agentNames = () => walk(join(PACKAGE_ROOT, "agents")).filter((file) => file.endsWith(".md")).map((file) => `${SKILL_PREFIX}${file.replace(/\.md$/, "")}`);
+export const skillNames = () =>
+  readdirSync(join(PACKAGE_ROOT, "skills"))
+    .filter((name) => !LEFT_OUT_SKILLS.has(name) && statSync(join(PACKAGE_ROOT, "skills", name)).isDirectory())
+    .sort()
+    .map((name) => `${SKILL_PREFIX}${name}`);
+
+/** The hook script a plugin hook command runs, e.g. "guard-lint-config.sh". */
+const scriptOf = (command) => (/scripts\/([\w.-]+)"?\s*$/.exec(command) ?? [])[1] ?? null;
+
+/**
+ * The hook entries for the repo's .claude/settings.json: the plugin's hooks.json, each command run
+ * through run-hook.sh (logging, fail closed).
+ */
+export const hookGroups = () => {
+  const { hooks } = JSON.parse(own("hooks/hooks.json"));
+  return Object.fromEntries(
+    Object.entries(hooks).map(([event, groups]) => [
+      event,
+      groups.map((group) => ({
+        ...group,
+        hooks: group.hooks.map((hook) => ({
+          ...hook,
+          command: `bash "$CLAUDE_PROJECT_DIR/${HOOK_RUNNER}" ${scriptOf(hook.command)}`,
+        })),
+      })),
+    ]),
+  );
+};
+
+/** Every hook as { event, matcher, script }, in the order Claude Code lists them. */
+export const hookList = () =>
+  Object.entries(JSON.parse(own("hooks/hooks.json")).hooks).flatMap(([event, groups]) =>
+    groups.flatMap((group) => group.hooks.map((hook) => ({ event, matcher: group.matcher ?? "(every)", script: scriptOf(hook.command), statusMessage: hook.statusMessage ?? null }))),
+  );
+
+export const labels = () => JSON.parse(own("templates/labels.json"));
+
+/**
+ * The label state machine, as the walks a sample issue takes. `verify` walks them; ISSUE-WORKFLOW.md
+ * prints them. Each step is the label set the issue carries after the move, and who makes the move.
+ */
+export const WALKS = [
+  {
+    name: "No gates",
+    steps: [
+      { labels: ["ready"], by: "planning (plan-feature, refine-issue)" },
+      { labels: ["ready", "in-progress"], by: "work-issue claims it; builders work and the branch is reviewed privately" },
+      { labels: ["in-review"], by: "work-issue, when it opens the PR after a clean review" },
+      { labels: [], closed: true, by: "you, by merging the PR (Closes #n)" },
+    ],
+  },
+  {
+    name: "Contract gate",
+    steps: [
+      { labels: ["needs-contract"], by: "planning" },
+      { labels: ["needs-contract", "in-progress"], by: "backend claims it and drafts the contract PR" },
+      { labels: ["contract-review"], by: "backend, at its handoff" },
+      { labels: ["contract-review", "contract-approved"], by: "you, after reading the contract PR" },
+      { labels: ["contract-approved", "in-progress"], by: "work-issue builds on the approved contract" },
+      { labels: ["contract-approved", "in-review"], by: "work-issue, when it opens the PR" },
+      { labels: [], closed: true, by: "you, by merging the PR" },
+    ],
+  },
+  {
+    name: "Design gate (Figma on)",
+    steps: [
+      { labels: ["needs-design"], by: "planning" },
+      { labels: ["needs-design", "in-progress"], by: "ux claims it and designs in Figma" },
+      { labels: ["design-review"], by: "ux, at its handoff" },
+      { labels: ["design-review", "design-approved"], by: "you, after reviewing the frames" },
+      { labels: ["design-approved", "in-progress"], by: "work-issue builds to the approved frames" },
+      { labels: ["design-approved", "in-review"], by: "work-issue, when it opens the PR" },
+      { labels: [], closed: true, by: "you, by merging the PR" },
+    ],
+  },
+];
+
+const issueWorkflow = () => {
+  const rows = labels().map((label) => `| \`${label.name}\` | ${label.description}${label.humanOnly ? " (yours only)" : ""} |`);
+  const walks = WALKS.map(
+    (walk) => `### ${walk.name}\n\n${walk.steps.map((step, at) => `${at + 1}. ${step.closed ? "closed" : step.labels.map((name) => `\`${name}\``).join(" + ")}: ${step.by}`).join("\n")}`,
+  );
+  return `# Issue workflow
+
+The agent team's status board is the labels on each GitHub issue. Every agent reads them to pick its
+next step and keeps them true as it works. \`npx ${PACKAGE_NAME} verify\` walks a sample issue through
+the paths below. The full rules are in the \`${SKILL_PREFIX}issue-spec\` skill.
+
+## Labels
+
+| Label | Meaning |
+| --- | --- |
+${rows.join("\n")}
+
+## Paths
+
+${walks.join("\n\n")}
+
+## Rules
+
+- Gates run in parallel; nothing is built until every gate on the issue is approved.
+- \`design-approved\` and \`contract-approved\` are yours: an agent adds one only when you ask it to in so many words.
+- A pull request opens only after a clean private review of the pushed branch, and only you merge it.
+- \`blocked\` replaces \`in-progress\` the moment work can't go on, with a handoff comment saying why.
+`;
+};
+
+const standards = () => {
+  const text = own("skills/coding-standards/SKILL.md");
+  const end = text.indexOf("\n---", 4);
+  return `<!-- Copied from the ${SKILL_PREFIX}coding-standards skill by ${PACKAGE_NAME} init. Refreshed by init --update; edit your own rules in .claude/CLAUDE.md or the root CLAUDE.md instead. -->\n${rewrite(text.slice(end + 4).replace(/^\n+/, "\n"))}`;
+};
+
+export const gettingStarted = () => `# Getting started with the agent team
+
+The BEhive Tech agent team is in this repo's \`.claude/\` folder. Once the pull request that added it is
+merged, try these in order.
+
+1. Check that it works. In a terminal, in this repo:
+
+   \`\`\`
+   npx ${PACKAGE_NAME} verify
+   \`\`\`
+
+2. Open Claude Code in this folder (the Claude desktop app's Code tab, VS Code, or \`claude\` in a
+   terminal). The first session on a computer opens a short welcome; type this to see it any time:
+
+   \`\`\`
+   /${SKILL_PREFIX}welcome
+   \`\`\`
+
+3. Plan a first small piece of work as a GitHub issue:
+
+   \`\`\`
+   /${SKILL_PREFIX}plan-feature <one sentence on a small change you want>
+   \`\`\`
+
+4. Let the team build it, up to a reviewed pull request for you to merge:
+
+   \`\`\`
+   /${SKILL_PREFIX}work-issue <the issue number>
+   \`\`\`
+
+5. Any time, see where everything stands:
+
+   \`\`\`
+   /${SKILL_PREFIX}status
+   \`\`\`
+
+How issues move is in \`.claude/bht/ISSUE-WORKFLOW.md\`. Hook activity is logged to
+\`.claude/bht/logs/hooks.log\` (not committed). To update the team later, run
+\`npx ${PACKAGE_NAME}@latest init --update\`; it opens a pull request too. If this computer also has the
+bht-team plugin installed, turn the plugin off for this repo (\`/plugin\`) so the hooks don't run twice.
+
+Stuck? BEhive Tech can help: https://www.behivetech.com/contact
+`;
+
+/**
+ * Every file the plugin owns in the repo, as { path, content, executable }, paths relative to the
+ * repo root. The manifest (written last, by the plan) is not in this list.
+ */
+export const teamFiles = () => {
+  const agents = walk(join(PACKAGE_ROOT, "agents"))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => ({ path: `${AGENTS_DIR}/${SKILL_PREFIX}${file}`, content: renamed(rewrite(own(`agents/${file}`))) }));
+  const skills = skillNames().flatMap((name) => {
+    const source = name.slice(SKILL_PREFIX.length);
+    return walk(join(PACKAGE_ROOT, "skills", source)).map((rel) => {
+      const text = own(`skills/${source}/${rel}`);
+      // SKILL.md is rewritten for the new names; reference files are written for people and copied as they are.
+      return { path: `.claude/skills/${name}/${rel}`, content: rel === "SKILL.md" ? renamed(rewrite(text)) : text };
+    });
+  });
+  const scripts = walk(join(PACKAGE_ROOT, "scripts"))
+    .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
+    .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(own(`scripts/${file}`)), executable: true }));
+  // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
+  const templates = walk(join(PACKAGE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: own(`templates/${rel}`) }));
+  const docs = [
+    { path: `${NS}/STANDARDS.md`, content: standards() },
+    { path: `${NS}/ISSUE-WORKFLOW.md`, content: issueWorkflow() },
+    { path: `${NS}/GETTING-STARTED.md`, content: gettingStarted() },
+  ];
+  return [...agents, ...skills, ...scripts, ...templates, ...docs];
+};
