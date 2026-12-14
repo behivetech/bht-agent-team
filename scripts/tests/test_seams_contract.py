@@ -547,6 +547,25 @@ class GuardedLines(unittest.TestCase):
         found = self.READ.match(line)
         return (found.group(1).casefold(), found.group(2).casefold()) if found else None
 
+    def kept(self, body):
+        """The guarded lines of a body, exactly as written: what `update-issue` compares."""
+        return [line for line in body.split("\n") if self.guarded(line)]
+
+    def test_update_issue_compares_the_guarded_lines_exactly_as_written(self):
+        self.assertIn("The comparison above only finds the lines; once found, they are compared exactly as written, character for character.", self.TEXT)
+        self.assertIn("an agent could turn the first into the second", self.TEXT)
+        plain = "- Merge Story PRs into it: yes"
+        for unread in self.LOOKALIKES:
+            before, after = f"## Decisions\n{unread}\n", f"## Decisions\n{plain}\n"
+            self.assertIsNone(self.read(unread))
+            self.assertIsNotNone(self.read(plain))
+            # Stripped, the two lines look alike; as written they differ, so the rewrite is refused.
+            self.assertNotEqual(self.kept(before), self.kept(after), unread)
+        same = "- Feature branch: feat/1-x\n- Merge Story PRs into it: no\n"
+        self.assertEqual(self.kept("# Old title\n" + same), self.kept("# New title\nmore text\n" + same))
+        self.assertNotEqual(self.kept(same), self.kept("- Merge Story PRs into it: no\n- Feature branch: feat/1-x\n"))
+        self.assertNotEqual(self.kept(same), self.kept(same.replace(": no", ": yes")))
+
     def test_the_document_words_the_guard_as_these_tests_run_it(self):
         for phrase in ("A line is guarded when it contains either phrase anywhere.",
                        "after folding case, removing every `*`, `_` and `>` and every `[ ]` and `[x]`, and turning each run of spaces into one space",

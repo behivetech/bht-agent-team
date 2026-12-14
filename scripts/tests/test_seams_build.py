@@ -221,7 +221,7 @@ class TheCodeHost(unittest.TestCase):
 
     def test_the_reviewer_reads_and_posts_through_operations(self):
         reviewer = text("agents/reviewer.md")
-        for name in ("read-pull-request", "read-diff", "read-checks", "read-issue", "post-review"):
+        for name in ("read-pull-request", "read-diff", "read-checks", "read-issue", "post-review", "comment-on-pull-request"):
             self.assertIn(f"`{name}`", reviewer, name)
         self.assertIn("Post the review with `post-review`. It only comments: never approve and never ask for changes", reviewer)
         self.assertIn("One review per verdict", reviewer)
@@ -248,8 +248,60 @@ class TheCodeHost(unittest.TestCase):
             self.assertIn(phrase, rule)
         for rel in ["agents/reviewer.md", "agents/qa.md", "agents/e2e-runner.md"]:
             self.assertIn("An agent that cannot reach the implementation", text(rel), rel)
-        self.assertIn("post it yourself with `post-review`, the body unchanged", text("skills/work-issue/SKILL.md"))
-        self.assertIn("post the report with `comment-on-pull-request` and set the label yourself", text("skills/qa-release/SKILL.md"))
+
+    def test_the_orchestrator_carries_reads_in_and_every_handed_back_write_out(self):
+        work = text("skills/work-issue/SKILL.md")
+        carry = work[work.index("\n### When an agent cannot reach the code host\n"):work.index("\n### The review step\n")]
+        into = next(line for line in carry.splitlines() if line.startswith("- **Into the brief.**"))
+        for needed in ("the reviewer's publish pass", "the security-reviewer", "the e2e-runner", "`read-pull-request`", "`read-checks`", "each author's `trusted`"):
+            self.assertIn(needed, into, needed)
+        out = next(line for line in carry.splitlines() if line.startswith("- **Out of the return.**"))
+        self.assertIn("Post every operation the agent hands back, in the order it gives them, each with its inputs unchanged", out)
+        # The order: the request comments, then the review; and the end-to-end label, so the gate can be met.
+        self.assertLess(out.index("second-opinion request comments (`comment-on-pull-request`) first"), out.index("then its review (`post-review`)"))
+        self.assertIn("the e2e-runner's label change (`label-pull-request`)", out)
+        self.assertIn("read the `e2e` check yourself with `read-checks` until it concludes: do not launch the runner again", out)
+        self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
+        publish = next(line for line in work.splitlines() if line.startswith("2. **One review.**"))
+        self.assertIn("post all of it, in its order", publish)
+        self.assertIn("the second-opinion request comments first and then the review with `post-review`, the body unchanged", publish)
+
+    def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
+        publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("2. **One review.**"))
+        self.assertIn("check with `read-pull-request` that the newest review from a trusted author ends in the marker", publish)
+        self.assertNotIn("that the newest review ends in the marker", publish)
+
+    def test_qa_release_posts_a_returned_report_before_it_looks_for_one(self):
+        release = text("skills/qa-release/SKILL.md")
+        post = release.index("- First post what the agent handed back.")
+        check = release.index("- A complete report comment exists on the PR")
+        self.assertLess(post, check)
+        first = release[post:check]
+        self.assertLess(first.index("post the report with `comment-on-pull-request`"), first.index("then set the label with `label-pull-request`"))
+        self.assertIn("Only then check the rest of this list.", first)
+        self.assertIn("add what `read-pull-request` returned, since the agent cannot read it itself", release)
+
+    def test_an_approval_whose_time_is_unknown_needs_a_confirmation_on_the_issue(self):
+        confirmation = "a comment on the issue by a trusted author that quotes the link"
+        reviewer = next(line for line in text("agents/reviewer.md").splitlines() if line.startswith("6. **Design match**"))
+        self.assertIn("When `statusAdded` gives `unknown` for `design-approved`, nothing shows what the approval covered: a UI build from a "
+                      "`Design:` line is then a must-fix unless the issue carries a confirmation of that link, which is " + confirmation, reviewer)
+        work = text("skills/work-issue/SKILL.md")
+        self.assertIn("build no UI from a `Design:` line until the design team or the owner confirms the link. The confirmation is recorded "
+                      "on the issue: " + confirmation + ". It is what the reviewer looks for.", work)
+
+    def test_another_repository_is_never_looked_up_on_this_checkouts_remote(self):
+        for rel in ["skills/status/SKILL.md", "skills/work-issue/SKILL.md"]:
+            self.assertIn("That holds for `find-branch` too: it looks at the named repository, never at this checkout's remote.", text(rel), rel)
+        self.assertIn("in a `git` cell put that repository's address (`https://github.com/<owner>/<repo>.git`) where the cell says `origin`",
+                      (SEAMS / "github.md").read_text())
+
+    def test_the_starting_status_is_not_called_a_gate_status(self):
+        for rel in PLANNING[1:3]:
+            self.assertIn("its starting status (`needs-design`, `needs-contract` or `ready`)", text(rel), rel)
+        for rel, body in outside():
+            for sentence in re.findall(r"[^.\n]*gate status[^.\n]*", body):
+                self.assertNotRegex(sentence, r"needs-design|needs-contract|`ready`", rel)
 
 
 class TheBoard(unittest.TestCase):

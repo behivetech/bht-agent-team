@@ -13,6 +13,7 @@ Report the state of the issue flow in five short lists plus the epics. This is r
 
 - `list-issues` with `state` `open`: every open issue with its statuses and `updatedAt`.
 - `list-pull-requests` with `state` `open`: every open pull request with its head, its draft state, its labels and `updatedAt`.
+- `find-branch` with `*/<n>-*`, for each issue that is `in-progress` with no open pull request: whether a branch was pushed for it.
 
 The lists carry little, so read the rest before you decide a row: for every issue you classify, `read-issue` (its `Blocked by` and `Part of` lines and the latest handoff); for every open pull request, `read-pull-request` (its head, and the reviewer's verdict: the newest review from a trusted author whose last line is the reviewer's marker) and `read-checks`.
 
@@ -31,4 +32,4 @@ For each PR labelled `qa-review`, `qa-passed` or `qa-failed`, take the head sha 
 
 One table per list: `#n | title | labels | days since update | next action` (PRs in the QA list show `PR #n`). Omit an empty list with one line saying so. Finish with one line: the single most useful thing the human can do right now.
 
-When `--repo` is given, every operation runs against that repository (on GitHub, the seams skill's `github.md` says how).
+When `--repo` is given, every operation runs against that repository (on GitHub, the seams skill's `github.md` says how). That holds for `find-branch` too: it looks at the named repository, never at this checkout's remote.
