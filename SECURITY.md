@@ -8,7 +8,7 @@ Please report it privately, not in a public issue:
 
 1. Open the **Security** tab of this repository.
 2. Choose **Report a vulnerability**.
-3. Say what you found, how to reproduce it, and which release you were on (`version` in `.claude-plugin/plugin.json`).
+3. Say what you found, how to reproduce it, and which release you were on (`version` in `plugins/bht-team/.claude-plugin/plugin.json`).
 
 Only the maintainers can read the report. We aim to reply within 5 working days, and we'll tell you when a fix is released. Please give us the chance to release it before you share the details anywhere else.
 
