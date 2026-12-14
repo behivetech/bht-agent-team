@@ -42,7 +42,7 @@ FIRM = ("humanGates", "rulesFromBase", "contentAsData", "secretsByName", "person
 SECTIONS = {
     CODING: {"Shape of the code": "codeShape", "Generators first": "key:generators",
              "Don't repeat yourself, and build for the next change": EVERY,
-             "Limits (lint enforces them; design to stay well under)": "codeShape", "Naming and documentation": "codeShape",
+             "Limits (the house lint config enforces them; design to stay well under)": "codeShape", "Naming and documentation": "codeShape",
              "Lint and formatting": EVERY, "Tests": EVERY, "Existing code": EVERY},
     FRONT: {"Class names": "styling", "Blocks": "styling", "Components written before blocks": "styling", "Stylesheets": "styling",
             "Markup and accessibility": EVERY, "Text, styles and tokens": EACH, "Text with Lingui": "key:standards.i18n",
@@ -63,7 +63,7 @@ RULES = {
     CODING: {"Shape of the code": [[C], [C], [C], [C, EVERY], [C], [C], [C], [C, EVERY], [C, EVERY]],
              "Generators first": [["key:generators"]] * 4,
              "Don't repeat yourself, and build for the next change": [[EVERY]] * 5 + [[C]],
-             "Limits (lint enforces them; design to stay well under)": [[C]] * 5 + [[EVERY]],
+             "Limits (the house lint config enforces them; design to stay well under)": [[C]] * 5 + [[EVERY]],
              "Naming and documentation": [[C]] * 4 + [["key:standards.i18n"]],
              "Lint and formatting": [[EVERY], [C], [EVERY], [C], [EVERY], [EVERY]],
              "Tests": [[EVERY], [C], [EVERY], [EVERY]],
@@ -316,7 +316,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                     self.assertGreater(len(said.split()), 5, (rel, said))
 
     def test_the_limits_give_a_reason_each(self):
-        rows = [[cell.strip() for cell in row.strip("|").split("|")] for row in items(sections(CODING)["Limits (lint enforces them; design to stay well under)"])]
+        rows = [[cell.strip() for cell in row.strip("|").split("|")] for row in items(sections(CODING)["Limits (the house lint config enforces them; design to stay well under)"])]
         self.assertEqual([row[0] for row in rows], ["Cyclomatic complexity", "Nesting depth", "Parameters", "Function length", "File length", "Circular imports"])
         for row in rows:
             self.assertEqual(len(row), 4, row[0])
