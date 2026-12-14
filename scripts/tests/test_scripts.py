@@ -232,13 +232,15 @@ class ScanMode(unittest.TestCase):
         self.assertEqual(code, 0, "version 2 has no such key, and nothing reads it")
         self.assertNotIn("codexAllowed", (SCRIPTS / "codex-review.py").read_text())
 
+    PASSED = "codex CLI not found"  # on the CLI path, the gate after the health gates: reaching it means they passed
+
     def test_health_data_needs_the_agreement_in_the_compliance_doc(self):
         """Naming the tool is not enough with health data: its row in the doc on the base branch records the BAA."""
         health = {"compliance": {"data": ["health"]}}
         covered = self.VENDORS.format(row="| OpenAI (Codex) | diffs | second opinion | yes, 2026-02-01 | yes, 2026-02-01 |")
         saved = os.environ.pop("CODEX_PHI_ALLOWED", None)
         try:
-            code, out = self.run_scan(self.CLEAN, health)
+            code, out = self.run_scan(self.CLEAN, health, scan=False)
             self.assertEqual(code, 3)
             self.assertIn("health data, and the compliance doc on the base branch records no agreement", out)
             os.environ["CODEX_PHI_ALLOWED"] = "1"
@@ -246,23 +248,94 @@ class ScanMode(unittest.TestCase):
                     "| Codex | diffs | second opinion | yes, 2026-02-01 | <yes, date> |",
                     "| Codex | diffs | second opinion | yes, 2026-02-01 | no |", "| Codex | diffs | second opinion | yes |"]
             for row in rows:
-                code, out = self.run_scan(self.CLEAN, health, doc=self.VENDORS.format(row=row))
+                code, out = self.run_scan(self.CLEAN, health, doc=self.VENDORS.format(row=row), scan=False)
                 self.assertEqual((code, "records no agreement" in out), (3, True), row)
-            code, out = self.run_scan(self.CLEAN, health, doc=None)
+            code, out = self.run_scan(self.CLEAN, health, doc=None, scan=False)
             self.assertEqual((code, "records no agreement" in out), (3, True), "no doc on the base branch")
-            code, out = self.run_scan(self.CLEAN, health, doc=covered)
-            self.assertEqual(code, 0)
-            code, out = self.run_scan(self.CLEAN, doc=covered, phi=True)
-            self.assertEqual(code, 0, "the issue names health data, the profile does not")
-            code, out = self.run_scan(self.CLEAN, phi=True)
+            code, out = self.run_scan(self.CLEAN, health, doc=covered, scan=False)
+            self.assertIn(self.PASSED, out)
+            code, out = self.run_scan(self.CLEAN, doc=covered, phi=True, scan=False)
+            self.assertIn(self.PASSED, out, "the issue names health data, the profile does not")
+            code, out = self.run_scan(self.CLEAN, phi=True, scan=False)
             self.assertEqual((code, "records no agreement" in out), (3, True))
             del os.environ["CODEX_PHI_ALLOWED"]
-            code, out = self.run_scan(self.CLEAN, health, doc=covered)
+            code, out = self.run_scan(self.CLEAN, health, doc=covered, scan=False)
             self.assertEqual((code, "CODEX_PHI_ALLOWED=1 is not set" in out), (3, True))
         finally:
             os.environ.pop("CODEX_PHI_ALLOWED", None)
             if saved is not None:
                 os.environ["CODEX_PHI_ALLOWED"] = saved
+
+    def with_phi_allowed(self, run):
+        """Runs `run` with CODEX_PHI_ALLOWED=1, and puts the variable back as it was."""
+        saved = os.environ.get("CODEX_PHI_ALLOWED")
+        os.environ["CODEX_PHI_ALLOWED"] = "1"
+        try:
+            return run()
+        finally:
+            os.environ.pop("CODEX_PHI_ALLOWED", None)
+            if saved is not None:
+                os.environ["CODEX_PHI_ALLOWED"] = saved
+
+    def test_health_data_never_takes_the_app_path_or_the_copilot_fallback(self):
+        """The App and Copilot read the whole pull request, and the agreement in the doc covers Codex alone."""
+        covered = self.VENDORS.format(row="| Codex | diffs | second opinion | yes | yes, 2026-02-01 |")
+        health = {"compliance": {"data": ["health"]}}
+
+        def checks():
+            for profile, phi in ((health, False), (None, True)):
+                code, out = self.run_scan(self.CLEAN, profile, doc=covered, phi=phi, risk="high")
+                self.assertEqual(code, 3)
+                self.assertIn("the Codex App path is never taken with health data", out)
+                self.assertEqual(self.asked, [], "refused before the doc or the diff is read")
+            paused = {"extras": {"codex": {"pausedUntil": "2999-01-01", "copilotFallback": True}}}
+            code, out = self.run_scan(self.CLEAN, {**health, **paused}, doc=covered, scan=False)
+            self.assertEqual(code, 3)
+            self.assertIn("paused Codex until 2999-01-01", out)
+            self.assertNotIn("FALLBACK", out, "Copilot is never offered with health data")
+            code, out = self.run_scan(self.CLEAN, paused, doc=covered, phi=True, scan=False)
+            self.assertNotIn("FALLBACK", out, "nor when only the issue names it")
+            code, out = self.run_scan(self.CLEAN, paused, scan=False)
+            self.assertIn("FALLBACK: copilot", out, "without health data the fallback is offered as before")
+        self.with_phi_allowed(checks)
+
+    def test_the_codex_settings_are_read_from_extras_codex(self):
+        """Issue #22 review: a version 2 profile keeps them under `extras.codex`, and the owner's pause must hold."""
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"pausedUntil": "2999-01-01"}}})
+        self.assertEqual(code, 3)
+        self.assertIn("CODEX: skipped: the owner paused Codex until 2999-01-01 (extras.codex.pausedUntil)", out)
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"pausedUntil": "2999-01-01"}}}, scan=False)
+        self.assertEqual((code, "paused Codex until 2999-01-01" in out), (3, True), "on the CLI path too")
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"appWeekly": 2, "accounts": ["o", "o-org"]}}}, requests=2, risk="high")
+        self.assertEqual(code, 3)
+        self.assertIn("weekly cap of 2", out)
+        self.assertIn("across o, o-org", out)
+        settings = cr.codex_settings({"extras": {"codex": {"app": True, "appWeekly": 3}}}, {})
+        self.assertEqual(settings, {"app": True, "appWeekly": 3})
+
+    def test_the_old_names_under_compliance_still_hold_when_extras_has_none(self):
+        old = {"codexApp": True, "codexAccounts": ["o"], "codexAppWeekly": 4, "codexPausedUntil": "2999-01-01", "copilotFallback": True}
+        self.assertEqual(cr.codex_settings({}, old),
+                         {"app": True, "accounts": ["o"], "appWeekly": 4, "pausedUntil": "2999-01-01", "copilotFallback": True})
+        self.assertEqual(cr.codex_settings({"extras": {"codex": {"pausedUntil": "2000-01-01"}}}, old)["pausedUntil"], "2000-01-01",
+                         "the key under extras.codex wins")
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "2999-01-01"}})
+        self.assertEqual((code, "paused Codex until 2999-01-01" in out), (3, True))
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 1}}, requests=1, risk="high")
+        self.assertEqual((code, "weekly cap of 1" in out), (3, True))
+
+    def test_a_profile_value_of_the_wrong_shape_is_a_skip_and_never_a_crash(self):
+        for profile, said in [({"compliance": ["health"]}, "`compliance` in the profile on the base branch is not an object"),
+                              ({"compliance": "none"}, "`compliance` in the profile on the base branch is not an object"),
+                              ({"compliance": {"data": "health"}}, "`compliance.data` in the profile on the base branch is not a list"),
+                              ({"compliance": {"data": [["health"]]}}, "`compliance.data` in the profile on the base branch is not a list"),
+                              ({"extras": "codex"}, "`extras.codex` in the profile on the base branch is not an object"),
+                              ({"extras": {"codex": ["pausedUntil"]}}, "`extras.codex` in the profile on the base branch is not an object")]:
+            for scan in (True, False):
+                code, out = self.run_scan(self.CLEAN, profile, scan=scan)
+                self.assertEqual(code, 3, profile)
+                self.assertIn("CODEX: skipped: " + said, out, profile)
+                self.assertEqual(self.asked, [], "nothing is fetched")
 
     def test_the_profile_is_read_from_the_base_branch_and_must_be_an_object(self):
         pull = json.dumps({"base": {"ref": "feat/13 x"}, "head": {"sha": "b" * 40}})
@@ -305,14 +378,14 @@ class ScanMode(unittest.TestCase):
             cr.github_get = saved
 
     def test_weekly_app_cap_refuses_and_offers_the_fallback(self):
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 2, "copilotFallback": True}},
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"appWeekly": 2, "copilotFallback": True}}},
                                   requests=2, risk="high")
         self.assertEqual(code, 3)
         self.assertIn("weekly cap of 2", out)
         self.assertIn("FALLBACK: copilot", out)
 
     def test_past_half_the_cap_only_high_risk_asks(self):
-        profile = {"compliance": {"codexAppWeekly": 4}}
+        profile = {"extras": {"codex": {"appWeekly": 4}}}
         code, out = self.run_scan(self.CLEAN, profile, requests=2)
         self.assertEqual(code, 0, "exactly half is not past half")
         code, out = self.run_scan(self.CLEAN, profile, requests=3)
@@ -322,26 +395,26 @@ class ScanMode(unittest.TestCase):
         code, out = self.run_scan(self.CLEAN, profile, requests=3, risk="high")
         self.assertEqual(code, 0)
         self.assertIn("App requests this week 3 of 4", out)
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 1}})
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"appWeekly": 1}}})
         self.assertEqual(code, 0, "a cap of 1 still allows the first request")
 
     def test_any_wording_after_the_command_counts(self):
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 1}}, requests=1,
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"appWeekly": 1}}}, requests=1,
                                   wording="@codex review this please", risk="high")
         self.assertEqual(code, 3)
         self.assertIn("weekly cap of 1", out)
 
     def test_the_cap_counts_every_repo_of_the_account(self):
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": ["o", "o-org"]}}, risk="high")
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"accounts": ["o", "o-org"]}}}, risk="high")
         self.assertEqual(code, 0)
         self.assertIn("across o, o-org", out)
         self.assertIn("user%3Ao%20user%3Ao-org", self.searches[0])
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": "o"}})
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"accounts": "o"}}})
         self.assertEqual(code, 3)
-        self.assertIn("codexAccounts is not a list", out)
+        self.assertIn("extras.codex.accounts is not a list", out)
 
     def test_the_repo_owner_is_always_counted_and_a_stray_hit_fails_closed(self):
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAccounts": ["other"]}}, risk="high")
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"accounts": ["other"]}}}, risk="high")
         self.assertIn("across other, o", out)
         saved = cr.github_get
         def stray(path, accept=""):
@@ -357,18 +430,18 @@ class ScanMode(unittest.TestCase):
 
     def test_a_cap_that_is_not_a_count_fails_closed(self):
         for bad in ("5", -1, True, 2.5):
-            code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": bad}})
+            code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"appWeekly": bad}}})
             self.assertEqual(code, 3, repr(bad))
             self.assertIn("not a non-negative integer", out)
 
     def test_a_budget_skip_still_reports_a_secret_on_the_app_path(self):
         diff = f"diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n"
-        code, out = self.run_scan(diff, {"compliance": {"codexPausedUntil": "2999-01-01"}})
+        code, out = self.run_scan(diff, {"extras": {"codex": {"pausedUntil": "2999-01-01"}}})
         self.assertEqual(code, 3)
         self.assertIn("secret-like string", out)
 
     def test_the_fallback_keeps_every_guard_of_the_app_path(self):
-        profile = {"compliance": {"codexPausedUntil": "2999-01-01", "copilotFallback": True}}
+        profile = {"extras": {"codex": {"pausedUntil": "2999-01-01", "copilotFallback": True}}}
         secret = f"diff --git a/prisma/seed.ts b/prisma/seed.ts\n@@ -0,0 +1 @@\n+T={self.TOKEN}\n"
         sensitive = "diff --git a/prisma/seed.ts b/prisma/seed.ts\n@@ -1 +1 @@\n-x\n+y\n"
         for scan in (True, False):
@@ -390,12 +463,12 @@ class ScanMode(unittest.TestCase):
         self.assertIn("could not count", out)
 
     def test_owner_pause_applies_until_the_date(self):
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "2999-01-01"}})
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"pausedUntil": "2999-01-01"}}})
         self.assertEqual(code, 3)
         self.assertIn("paused Codex until 2999-01-01", out)
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "2000-01-01"}})
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"pausedUntil": "2000-01-01"}}})
         self.assertEqual(code, 0)
-        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexPausedUntil": "next week"}})
+        code, out = self.run_scan(self.CLEAN, {"extras": {"codex": {"pausedUntil": "next week"}}})
         self.assertEqual(code, 3)
 
     def test_a_spent_local_snapshot_gates_the_app_too(self):

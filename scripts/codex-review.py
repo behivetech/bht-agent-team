@@ -139,10 +139,28 @@ def say(status, budget, extra=None):
     sys.exit(0 if status == "ran" else 3)
 
 
-def paused_until(compliance):
-    """The owner's pause date (compliance.codexPausedUntil, YYYY-MM-DD) while it is still ahead, else None.
+# The Codex settings live under `extras.codex` in the profile. Plugin 2.x kept them under `compliance`,
+# by these names; they are still read from there when `extras.codex` does not hold the key, so a pause
+# or a cap written under the old name keeps holding.
+OLD_NAMES = {"app": "codexApp", "accounts": "codexAccounts", "appWeekly": "codexAppWeekly",
+             "pausedUntil": "codexPausedUntil", "copilotFallback": "copilotFallback"}
+
+
+def codex_settings(profile, compliance):
+    """The Codex settings by their `extras.codex` names, or None when `extras` or `extras.codex` is there
+    and is not an object: the owner's pause is one of them, and a gate that cannot be read fails closed."""
+    extras = profile.get("extras", {})
+    own = extras.get("codex", {}) if isinstance(extras, dict) else None
+    if not isinstance(own, dict):
+        return None
+    old = {new: compliance[was] for new, was in OLD_NAMES.items() if was in compliance}
+    return {**old, **own}
+
+
+def paused_until(settings):
+    """The owner's pause date (extras.codex.pausedUntil, YYYY-MM-DD) while it is still ahead, else None.
     A value that is not a date pauses as well: an unreadable gate fails closed."""
-    value = compliance.get("codexPausedUntil")
+    value = settings.get("pausedUntil")
     if not value:
         return None
     try:
@@ -155,13 +173,13 @@ def paused_until(compliance):
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 
 
-def account_owners(repo, compliance):
-    """The GitHub owners whose repos share one ChatGPT account's Codex limits: compliance.codexAccounts
+def account_owners(repo, settings):
+    """The GitHub owners whose repos share one ChatGPT account's Codex limits: extras.codex.accounts
     plus the repo's own owner, always (a list that leaves it out would undercount). None when the list is
     not a list of valid owner names."""
-    listed = compliance.get("codexAccounts", [])
+    listed = settings.get("accounts", [])
     ok = isinstance(listed, list) and all(isinstance(o, str) and OWNER.match(o) for o in listed)
-    if not ok or ("codexAccounts" in compliance and not listed):
+    if not ok or ("accounts" in settings and not listed):
         return None
     own = repo.split("/")[0]
     return listed + ([own] if own.lower() not in {o.lower() for o in listed} else [])
@@ -211,17 +229,17 @@ def requests_on(repo, number, since):
         page += 1
 
 
-def weekly_cap(compliance):
-    """compliance.codexAppWeekly, else CODEX_APP_WEEKLY, else 5; None when the value is not a non-negative integer."""
-    cap = compliance.get("codexAppWeekly", env_int("CODEX_APP_WEEKLY", 5))
+def weekly_cap(settings):
+    """extras.codex.appWeekly, else CODEX_APP_WEEKLY, else 5; None when the value is not a non-negative integer."""
+    cap = settings.get("appWeekly", env_int("CODEX_APP_WEEKLY", 5))
     return cap if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else None
 
 
-def budget_reason(a, tier, compliance, repo):
+def budget_reason(a, tier, settings, repo):
     """(reason, budget note): why Codex must not run now for budget, or None, plus what to add to the BUDGET line."""
-    paused = paused_until(compliance)
+    paused = paused_until(settings)
     if paused:
-        return f"skipped: the owner paused Codex until {paused} (compliance.codexPausedUntil)", ""
+        return f"skipped: the owner paused Codex until {paused} (extras.codex.pausedUntil)", ""
     # The App spends the same ChatGPT limits, so the local snapshot gates it too when there is one.
     if tier == "skip":
         return "skipped: usage budget nearly spent", ""
@@ -229,12 +247,12 @@ def budget_reason(a, tier, compliance, repo):
         return "skipped: budget is lean and this PR is not high-risk", ""
     if not a.scan:
         return None, ""
-    cap = weekly_cap(compliance)
+    cap = weekly_cap(settings)
     if cap is None:
-        return "skipped: compliance.codexAppWeekly is not a non-negative integer", ""
-    owners = account_owners(repo, compliance)
+        return "skipped: extras.codex.appWeekly is not a non-negative integer", ""
+    owners = account_owners(repo, settings)
     if owners is None:
-        return "skipped: compliance.codexAccounts is not a list of GitHub owner names", ""
+        return "skipped: extras.codex.accounts is not a list of GitHub owner names", ""
     used = app_requests_this_week(repo, owners)
     if used is None:
         return "skipped: could not count this week's Codex App requests", ""
@@ -767,8 +785,22 @@ def main():
         say("skipped: could not read the pull request or the repo profile on its base branch", budget)
     if not second_opinion_tool(profile):
         say(no_tool_reason(profile), budget)
+    # The profile's own text decides what leaves, so a value of the wrong shape is a skip, never a guess
+    # and never a crash: whether the repo holds health data must be known before anything is sent.
     compliance = profile.get("compliance", {})
-    phi = a.phi or "health" in compliance.get("data", [])
+    if not isinstance(compliance, dict):
+        say("skipped: `compliance` in the profile on the base branch is not an object", budget)
+    data = compliance.get("data", [])
+    if not isinstance(data, list) or not all(isinstance(each, str) for each in data):
+        say("skipped: `compliance.data` in the profile on the base branch is not a list of data classes", budget)
+    settings = codex_settings(profile, compliance)
+    if settings is None:
+        say("skipped: `extras.codex` in the profile on the base branch is not an object", budget)
+    phi = a.phi or "health" in data
+    # The Codex App reads the whole pull request on GitHub and cannot be told to leave a file out, so a
+    # repo or an issue with health data never takes the App path, whatever agreement covers the CLI.
+    if phi and a.scan:
+        say("skipped: the repo or issue declares health data, and the Codex App path is never taken with health data", budget)
     # With health data, naming the tool is not enough: the agreement that covers it is recorded in its
     # row of the compliance doc on the base branch. CODEX_PHI_ALLOWED=1 stays as well, because the
     # agreement covers one account and only the person at this computer knows which one Codex uses here.
@@ -777,11 +809,12 @@ def main():
             "records no agreement (BAA) that covers Codex", budget)
     if phi and os.environ.get("CODEX_PHI_ALLOWED") != "1":
         say("skipped: the repo or issue declares health data, and CODEX_PHI_ALLOWED=1 is not set on this computer", budget)
-    deferred, note = budget_reason(a, tier, compliance, repo)
+    deferred, note = budget_reason(a, tier, settings, repo)
     budget += note
     # A budget skip with copilotFallback goes on to the guards: Copilot reads the whole PR, so the
-    # fallback is offered only for a diff the App path would have accepted.
-    fallback = bool(deferred) and bool(compliance.get("copilotFallback"))
+    # fallback is offered only for a diff the App path would have accepted. Never with health data:
+    # the agreement in the compliance doc covers Codex, and nobody checked one for Copilot.
+    fallback = bool(deferred) and bool(settings.get("copilotFallback")) and not phi
     # On the App path the guards run first even when the budget says no: a secret in the diff is
     # reported either way.
     if deferred and not fallback and not a.scan:

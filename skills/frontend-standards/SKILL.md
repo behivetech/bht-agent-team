@@ -234,7 +234,7 @@ Every component is one of five levels, and the level decides what it may use: hi
 ## Tests
 
 - Unit tests with the project's runner, testing behaviour through the rendered output and user events, not through internals.
-- Every user flow in an issue's acceptance criteria gets a Playwright spec; the e2e-runner runs them against the dev server or a preview the owner deployed (`hosting.previewCommand` in the profile).
+- When the profile has an `e2e` step, every user flow in an issue's acceptance criteria gets an end-to-end spec, written for the tool `e2e.tool` names (Playwright when the key is missing); the e2e-runner runs them against the dev server or a preview the owner deployed (`hosting.previewCommand` in the profile). With `e2e: none`, or no `e2e` key, no spec is written and none is asked for: say `e2e skipped: the profile names no end-to-end tool` once.
 - Snapshot tests only for generated class name output, never for whole components.
 
 ## Checklist before handing off UI

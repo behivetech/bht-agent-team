@@ -93,7 +93,7 @@ QA checks the release pull request from `branches.staging` into `branches.produc
 | --- | --- | --- | --- |
 | `generators[].creates`, `generators[].command` | what a generator creates, and the command that runs it | pm, frontend, backend, reviewer | none: a repo without generators has nothing to enforce |
 | `prRules.changeset.paths`, `prRules.changeset.skipLabel` | the paths whose changes need a changeset, and the label that skips it | reviewer, frontend, backend | none: not every repo releases packages |
-| `prRules.qaNotes` | the QA documents a user-visible change must update | reviewer | none: a repo without QA notes has none to keep true |
+| `prRules.qaNotes` | the QA documents a user-visible change must update | frontend and backend, which update them; reviewer, which checks it | none: a repo without QA notes has none to keep true |
 | `prRules.requiredLabels` | the labels every pull request needs | reviewer | none: the workflow's own labels are set by the agents |
 
 ### Compliance

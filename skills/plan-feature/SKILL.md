@@ -20,7 +20,7 @@ Then three planning facts (planning-breakdown):
 - **The design step.** Read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
   - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
   - `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
-  - `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <link>` line on the issue, and that team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
+  - `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <https link>` line on the issue, posted from an account that may write to the repo: a line from anyone else does not count (work-issue, "The design step"). That team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
 
 Delegate a broad sweep to an Explore agent when the area is large; keep the conclusions, not the file dumps.
 
