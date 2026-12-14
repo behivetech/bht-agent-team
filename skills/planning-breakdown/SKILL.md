@@ -6,7 +6,7 @@ user-invocable: false
 
 # Planning breakdown
 
-The issue-spec skill says what goes inside one issue. This skill says how issues relate: what type each one is, which one is its parent, which project it sits in and which phase it ships in. The owner is a solo developer working with an agent team. Take SAFe's sizing and hierarchy, and leave out its ceremony (release trains, PI planning events, WSJF scoring, business-case templates). They exist for many teams and would only slow this one down.
+The issue-spec skill says what goes inside one issue. This skill says how issues relate: what type each one is, which one is its parent, which project it sits in and which phase it ships in. It is written for a small team working with agents. Take SAFe's sizing and hierarchy, and leave out its ceremony (Agile Release Trains, PI planning events, WSJF scoring, business-case templates). That ceremony exists to keep many teams in step, and would only slow a small one down.
 
 ## The four types
 
