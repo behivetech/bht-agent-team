@@ -258,7 +258,7 @@
     },
     "extras": {
       "type": "object",
-      "description": "Settings that belong to an optional plugin, one object per plugin or tool (for example `extras.codex`, the Codex budget of the extras plugin). No agent, skill or hook of the core plugin reads inside it, so nothing here can change a core rule. It is the one place this schema does not check key by key: each optional plugin describes and checks its own object.",
+      "description": "Settings that belong to an optional plugin, one object per plugin or tool (for example `extras.codex`, the Codex budget of the extras plugin). The core plugin reads inside it in one place only, the reviewer's extras path (section 6 of the reviewer, the Codex second opinion): there it reads `extras.codex` (`app`, `copilotFallback` and the budget keys), and only when `secondOpinion.tool` is `codex` and the extras plugin is installed. No other agent, skill or hook of the core reads it to decide anything (setup's upgrade only moves old keys into it), and nothing here changes a core rule. It is the one place this schema does not check key by key: each optional plugin describes and checks its own object.",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" },
       "additionalProperties": { "type": "object", "description": "One optional plugin's or tool's settings." }
     }

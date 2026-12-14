@@ -30,7 +30,10 @@ Releases fix mistakes the agents were making and add what people asked for. Noth
    ```
    claude plugin install bht-team-extras@bht-agent-team
    ```
-   **Not pinned:** update in place (and `bht-team-extras@bht-agent-team` the same way when you have it):
+   **Not pinned:** refresh the marketplace, then update in place (and `bht-team-extras@bht-agent-team` the same way when you have it):
+   ```
+   claude plugin marketplace update bht-agent-team
+   ```
    ```
    claude plugin update bht-team@bht-agent-team
    ```

@@ -654,6 +654,42 @@ class Upgrade(unittest.TestCase):
         self.assertIn("remove the listed lines from `CLAUDE.md`", showing)
 
 
+class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
+    """Closing review of #13: the schema and the guide used to say no core agent reads inside `extras`, while the
+    reviewer's section 6 reads `extras.codex.app` and `extras.codex.copilotFallback`. The claim now says where the
+    core reads it, and this holds the code to the claim: no other core agent or skill reads an `extras.` key."""
+    KEY = re.compile(r"extras\.[a-z][A-Za-z0-9-]*")
+    # setup's upgrade moves old keys into `extras` and its questions say where the budget lives; neither decides by it.
+    MOVES_ONLY = {"skills/setup-project/upgrade.md", "skills/setup-project/questions.md"}
+
+    def test_the_claim_names_the_extras_path_and_its_conditions(self):
+        schema = SCHEMA["properties"]["extras"]["description"]
+        extras = GUIDE[GUIDE.index("### Extras"):GUIDE.index("## What `none` does")]
+        for text in [schema, extras]:
+            for phrase in ["section 6", "`secondOpinion.tool` is `codex`", "the extras plugin is installed", "`extras.codex`"]:
+                self.assertIn(phrase, text, phrase)
+            self.assertRegex(text, r"nothing (here|there) changes a core rule")
+        for text in [schema, GUIDE]:
+            self.assertNotIn("No agent, skill or hook of the core plugin reads inside it", text)
+            self.assertNotIn("The core never reads inside it", text)
+            self.assertNotIn("that plugin only; nothing in the core plugin", text)
+
+    def test_only_the_reviewers_section_6_reads_extras(self):
+        reviewer = (ROOT / "agents" / "reviewer.md").read_text()
+        start, end = reviewer.index("## 6. Second opinion"), reviewer.index("## 7. Output")
+        found = [m.start() for m in self.KEY.finditer(reviewer)]
+        self.assertTrue(found, "the reviewer's Codex path reads extras.codex")
+        self.assertTrue(all(start < at < end for at in found), "an extras key is read outside the reviewer's section 6")
+        self.assertIn("`extras.codex.app: true`", reviewer[start:end])
+        self.assertIn("`extras.codex.copilotFallback`", reviewer[start:end])
+        readers = []
+        for path in sorted(list((ROOT / "agents").glob("*.md")) + list((ROOT / "skills").rglob("*.md")) + list((ROOT / "hooks").rglob("*"))):
+            rel = str(path.relative_to(ROOT))
+            if path.is_file() and rel != "agents/reviewer.md" and rel not in self.MOVES_ONLY and self.KEY.search(path.read_text()):
+                readers.append(rel)
+        self.assertEqual(readers, [])
+
+
 class Setup(unittest.TestCase):
     """The setup-project skill is the conversation the contract describes. One test per acceptance criterion
     of the Story, then what the skill creates once the profile is written."""

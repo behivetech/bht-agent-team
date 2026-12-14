@@ -1157,6 +1157,53 @@ class SetupProjectLeavesVersion2Alone(unittest.TestCase):
             self.assertTrue(pathlib.Path(repo, ".claude", "bht-profile.md").exists())
 
 
+class SetupProjectSyncOnlyOnYes(unittest.TestCase):
+    """Closing review of #13: the project sync workflow goes into a repo only on the owner's yes (repo-setup.md). The
+    installer's `update` runs the script with --refresh, so a refresh adds no workflow to a repo that has none,
+    refreshes one the repo already has, and --project-sync is the explicit yes."""
+
+    def run_setup(self, repo, *flags):
+        with tempfile.TemporaryDirectory() as bindir:
+            fake_gh(bindir, "exit 0\n")
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            return subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo, *flags], capture_output=True, text=True, env=env)
+
+    def test_refresh_adds_no_workflow_to_a_repo_that_has_none(self):
+        for flags in [["--refresh"], []]:
+            with tempfile.TemporaryDirectory() as repo:
+                r = self.run_setup(repo, *flags)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertFalse(pathlib.Path(repo, ".github", "workflows", "bht-project-sync.yml").exists())
+                self.assertFalse(pathlib.Path(repo, ".github", "bht-project-sync.py").exists())
+                lines = [line for line in r.stdout.splitlines() if "Project sync" in line or "project sync" in line]
+                self.assertEqual(len(lines), 1, r.stdout)
+                self.assertIn("Project sync: not added", lines[0])
+                self.assertIn("--project-sync", lines[0])
+
+    def test_refresh_refreshes_an_existing_workflow(self):
+        with tempfile.TemporaryDirectory() as repo:
+            workflow = pathlib.Path(repo, ".github", "workflows", "bht-project-sync.yml")
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("old copy\n")
+            r = self.run_setup(repo, "--refresh")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(workflow.read_text(), (CORE / "templates" / ".github" / "workflows" / "bht-project-sync.yml").read_text())
+            self.assertEqual(pathlib.Path(repo, ".github", "bht-project-sync.py").read_text(), find_script("project-sync.py").read_text())
+            self.assertNotIn("not added", r.stdout)
+
+    def test_project_sync_flag_is_the_explicit_yes(self):
+        with tempfile.TemporaryDirectory() as repo:
+            r = self.run_setup(repo, "--refresh", "--project-sync")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(pathlib.Path(repo, ".github", "workflows", "bht-project-sync.yml").exists())
+            self.assertTrue(pathlib.Path(repo, ".github", "bht-project-sync.py").exists())
+            self.assertIn("(commit both)", r.stdout)
+
+    def test_the_docs_say_update_refreshes_only_a_workflow_already_there(self):
+        updating = locate("docs/updating.md").read_text()
+        self.assertIn("the GitHub Project sync workflow only where the repo already has it", updating)
+
+
 class SetupProjectProjects(unittest.TestCase):
     def run_setup(self, owner_type, claude_md=None):
         with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:

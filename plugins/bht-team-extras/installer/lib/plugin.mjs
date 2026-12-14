@@ -22,19 +22,39 @@ export const currentMarketplace = (system) => {
 /** Added from GitHub (and so pinnable), as opposed to a local checkout someone develops in. */
 const fromGitHub = (marketplace) => ["github", "git"].includes(marketplace?.source);
 
-/** Both plugins: the core one, and the extras one that carries the bht-cli server and the Codex second opinion, as the one plugin did before the split. */
+/** The plugin ids Claude Code lists as installed (`claude plugin list --json`, or its text when JSON isn't there). */
+const listedPlugins = (system) => {
+  const fromText = () => [PLUGIN, EXTRAS_PLUGIN].filter((plugin) => (system.capture("claude", ["plugin", "list"]).stdout || "").includes(plugin));
+  const asJson = system.capture("claude", ["plugin", "list", "--json"]);
+  let ids = null;
+  try {
+    const parsed = asJson.status === 0 ? JSON.parse(asJson.stdout || "[]") : null;
+    ids = Array.isArray(parsed) ? parsed.map((plugin) => plugin?.id).filter(Boolean) : null;
+  } catch {
+    ids = null;
+  }
+  return ids ?? fromText();
+};
+
+/** Whether the extras plugin is installed now. Read before the marketplace is moved, since removing it can uninstall its plugins. */
+export const hasExtras = (system) => listedPlugins(system).includes(EXTRAS_PLUGIN);
+
 const installedOne = (system, plugin) => system.passthrough("claude", ["plugin", "install", plugin]).status === 0 || system.capture("claude", ["plugin", "list"]).stdout.includes(plugin);
-const installed = (system) => [PLUGIN, EXTRAS_PLUGIN].every((plugin) => installedOne(system, plugin));
+/** The core plugin always; the extras plugin only when it was installed before the move. Update never adds the extras to a computer that chose the core alone. */
+const installed = (system, withExtras) => (withExtras ? [PLUGIN, EXTRAS_PLUGIN] : [PLUGIN]).every((plugin) => installedOne(system, plugin));
 
 /**
- * Point Claude Code at this release: the marketplace pinned to v<version>, and the plugin installed from it.
+ * Point Claude Code at this release: the marketplace pinned to v<version>, and the core plugin installed from it,
+ * with the extras plugin installed again only when it was installed before.
  * A marketplace pinned elsewhere is removed and added again at this tag (Claude Code can't move a pin in place;
  * the plugin keeps no data of its own, so nothing is lost). One added from a local checkout is left alone.
- * Returns { ok, failed, note }: `failed` names the step that failed ("remove", "add" or "install").
+ * Returns { ok, failed, note, extras }: `failed` names the step that failed ("remove", "add" or "install"), and
+ * `extras` says whether the extras plugin was part of the install.
  */
 export const pinPlugin = (system, version) => {
   const ref = releaseRef(version);
   const current = currentMarketplace(system);
+  const withExtras = hasExtras(system);
   let result = { ok: true, failed: null, note: null };
   if (current && !fromGitHub(current)) {
     result.note = `The bht-agent-team marketplace on this computer comes from a local folder, so it was left as it is (not pinned to ${ref}).`;
@@ -46,8 +66,8 @@ export const pinPlugin = (system, version) => {
   if (needsAdd && system.passthrough("claude", ["plugin", "marketplace", "add", `${MARKETPLACE}#${ref}`]).status !== 0) {
     result = { ok: false, failed: "add", note: null };
   }
-  if (result.ok && !installed(system)) {
+  if (result.ok && !installed(system, withExtras)) {
     result = { ok: false, failed: "install", note: null };
   }
-  return result;
+  return { ...result, extras: withExtras };
 };

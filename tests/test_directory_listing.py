@@ -375,5 +375,58 @@ class TheUpdateNoticeNamesAMajor(unittest.TestCase):
             self.assertNotIn("CHANGELOG", line)
 
 
+
+class ClosingReview(unittest.TestCase):
+    """The closing review of epic #13 before it merges: the docs say what the tools do."""
+
+    def test_the_changelog_points_at_the_manual_path_first(self):
+        intro = (ROOT / "CHANGELOG.md").read_text().split("\n## ")[0]
+        self.assertIn("To update, follow `docs/updating.md`", intro)
+        self.assertNotIn("To update: `npx @behivetech/agent-team@latest update` (the plugin)", intro)
+        self.assertLess(intro.index("docs/updating.md"), intro.index("npx @behivetech/agent-team@latest update"))
+
+    def test_the_installer_section_says_the_extras_plugin_is_kept_only_when_installed(self):
+        updating = (ROOT / "docs" / "updating.md").read_text()
+        self.assertNotIn("which does the same in one command", updating)
+        self.assertIn("installs `bht-team-extras` again only when that plugin was installed before the move", updating)
+        self.assertIn("`init`, which installs no plugin", updating)
+        self.assertNotIn("moves both plugins", (EXTRAS / "README.md").read_text())
+
+    def test_staying_on_2x_says_2_1_0_was_never_tagged(self):
+        for text in [(ROOT / "CHANGELOG.md").read_text(), (ROOT / "docs" / "updating.md").read_text()]:
+            self.assertIn("never tagged or published", text)
+            self.assertIn("v2.0.0", text)
+
+    def test_the_hooks_doc_names_every_tool_the_matcher_names(self):
+        hooks = json.loads((CORE / "hooks" / "hooks.json").read_text())["hooks"]
+        doc = (ROOT / "docs" / "hooks.md").read_text()
+        self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Edit|Write|MultiEdit")
+        self.assertIn("(PreToolUse on Edit, Write and MultiEdit)", doc)
+        self.assertIn("(PostToolUse on Edit, Write and MultiEdit)", doc)
+
+    def test_the_human_gate_is_the_merge_into_the_base_with_the_child_exception(self):
+        gate = next(line for line in (CORE / "skills" / "issue-spec" / "SKILL.md").read_text().splitlines() if line.startswith("- **Human gates.**"))
+        self.assertIn("merging a pull request into the base branch", gate)
+        self.assertIn("a child pull request into a feature branch", gate)
+        self.assertIn("Child pull requests into a feature branch", (CORE / "skills" / "work-issue" / "SKILL.md").read_text())
+
+    def test_the_team_doc_speaks_to_users(self):
+        team = (ROOT / "docs" / "the-team.md").read_text()
+        self.assertNotIn("a skill here, commit", team)
+        self.assertNotIn("connector or the plugin's server", team)
+        self.assertIn("connector or the extras plugin's server", team)
+        self.assertIn("## Maintaining the agents", (ROOT / "CLAUDE.md").read_text())
+
+    def test_the_follow_up_title_takes_the_type_in_a_personal_repo(self):
+        work = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+        self.assertIn("`Story: deferred review items from #<issue>`", work)
+        self.assertIn("`chore: deferred review items from #<issue>`", work)
+
+    def test_the_updating_guide_refreshes_the_marketplace_before_updating(self):
+        guide = (CORE / "skills" / "setup-guides" / "guides" / "updating.md").read_text()
+        not_pinned = guide[guide.index("**Not pinned:**"):]
+        self.assertLess(not_pinned.index("claude plugin marketplace update bht-agent-team"), not_pinned.index("claude plugin update bht-team@bht-agent-team"))
+
+
 if __name__ == "__main__":
     unittest.main()

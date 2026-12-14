@@ -2,7 +2,7 @@
 
 What changed in each release of the BEhive Tech agent team, in plain words, and whether you need to do anything afterwards. Newest first.
 
-To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behivetech/agent-team@latest init --update` (a repo's own copy). It shows the entries below that are new to you before it changes anything.
+To update, follow `docs/updating.md` in the repository: for a marketplace install that means moving the marketplace to the new release tag with `claude plugin` commands, and each entry's **After updating** says what else to do. The extras plugin's installer is an optional shortcut that needs Node: `npx @behivetech/agent-team@latest update` moves the plugins and refreshes a repo's setup, and `npx @behivetech/agent-team@latest init --update` refreshes a repo's own copy; both show the entries below that are new to you before they change anything.
 
 ## 3.0.0
 
@@ -27,7 +27,7 @@ A new major release. The team now fits a repo it has never seen: nothing to inst
 3. Read the house style in the README and list under `standards.off` any group your team declines. The CI, release and cost rules are now defaults a repo can change the same way (`ciBudget`, `manualDeploys`, `toolchainPins`); no setting lets an agent deploy.
 4. The hooks act only in a repo with `.claude/bht-profile.json`, so a repo gets no lint-on-write and no lint-config guard until step 2 has written it. To edit lint configuration yourself, start Claude Code with `BHT_ALLOW_LINT_CONFIG=1` set.
 5. A repo with its own copy of the team (from `init`): run `npx @behivetech/agent-team@latest init --update` in the repo; it needs Node and git, and opens a pull request. Don't install the plugins in that repo as well: the extras plugin brings the core with it, and the hooks would run twice.
-6. To stay on version 2 instead, add the marketplace at `#release/2.x`; it gets security and breakage fixes only. `docs/updating.md` in the repository says how.
+6. To stay on version 2 instead, add the marketplace at `#release/2.x`; it gets security and breakage fixes only. Version 2.1.0 (the review-flow release below) was merged to `main` but never tagged or published, so staying on version 2 means v2.0.0: the `v2.0.0` tag, or the `release/2.x` branch, which starts there. `docs/updating.md` in the repository says how.
 
 ## 2.1.0
 
