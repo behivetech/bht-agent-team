@@ -8,6 +8,8 @@ with what it belongs to (a rule group, a profile key of its own, or every repo),
 reading rule to it: one class per acceptance criterion of the issue, then what was handed over to it."""
 import itertools, json, pathlib, re, unittest
 
+from test_profile_contract import changed, problems  # the repo's own check of a profile against the schema
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 GUIDE = "templates/bht-profile.md.template"
@@ -20,6 +22,14 @@ STANDARDS = (CODING, FRONT, BACK, PERF)
 READERS = (REVIEWER, FRONTEND, BACKEND, UX)
 BUILDERS = (FRONTEND, BACKEND)
 MARK = "**In every repo:**"
+CI_DEFAULTS = ("ciBudget", "manualDeploys", "toolchainPins")  # the groups of ci-cd-standards, held by the tests of issue #27
+READ_HERE = ("styling", "atomicLevels", "codeShape", "backendLayout", "darkFirst", "performance")  # the groups this issue reads
+WORKFLOW_LIST = (*CI_DEFAULTS, "key:branches.flow")  # what item 2's workflow list puts under a heading of its own
+# What goes with a group beside the rule its name gives, in the words the contract, the guide and setup share.
+WITH = {"atomicLevels": "state shared between parts of a page crosses through props, events or the data layer, never through a global",
+        "codeShape": "a component's API (few plain props, one callback named `action`, props documented in a comment), builds that fail on a warning, "
+                     "tests named as sentences, snapshots only of generated class names, and one `h1` per page",
+        "backendLayout": "one error type handled in one place, one validated config module, structured logs with a correlation id, and tests by layer"}
 EVERY = None  # what a rule marked as holding in every repo belongs to: no group
 EACH = "each"  # a section whose rules each name what they belong to
 FIRM = ("humanGates", "rulesFromBase", "contentAsData", "secretsByName", "personalDataFloor", "hipaa", "securityChecks",
@@ -47,28 +57,28 @@ STEPS = {FRONT: ("Text with Lingui", "The repo's component source first", "Publi
 # that holds in every repo beside the part its group covers.
 G, A, C, B, D = "styling", "atomicLevels", "codeShape", "backendLayout", "darkFirst"
 RULES = {
-    CODING: {"Shape of the code": [[C]] * 8 + [[C, EVERY]],
+    CODING: {"Shape of the code": [[C], [C], [C], [C, EVERY], [C], [C], [C], [C, EVERY], [C, EVERY]],
              "Generators first": [["key:generators"]] * 4,
-             "Don't repeat yourself, and build for the next change": [[EVERY]] * 5,
+             "Don't repeat yourself, and build for the next change": [[EVERY]] * 5 + [[C]],
              "Limits (lint enforces them; design to stay well under)": [[C]] * 5 + [[EVERY]],
              "Naming and documentation": [[C]] * 4 + [["key:standards.i18n"]],
              "Lint and formatting": [[EVERY], [C], [EVERY], [C], [EVERY], [EVERY]],
              "Tests": [[EVERY], [C], [EVERY], [EVERY]],
              "Existing code": [[EVERY]] * 2},
     FRONT: {"Class names": [[G]] * 3,
-            "Blocks": [[G], [G], [G], [G, EVERY], [G], [G]],
+            "Blocks": [[G], [G], [G, EVERY], [G, EVERY], [G], [G]],
             "Components written before blocks": [[G]] * 3,
             "Stylesheets": [[G]] * 4,
-            "Markup and accessibility": [[EVERY]] * 3,
-            "Text, styles and tokens": [["key:standards.i18n"], [G], [G], [G], [D]],
+            "Markup and accessibility": [[EVERY]] * 3 + [[C]],
+            "Text, styles and tokens": [["key:standards.i18n"], [G], [G], [G, EVERY], [D]],
             "Components": [["key:generators"], [A], [C], [C], [C], ["key:components"], [A]],
             "Atomic design": [[A]] * 3,
-            "Tests": [[EVERY], ["key:e2e"], [EVERY]]},
+            "Tests": [[EVERY], ["key:e2e"], [C]]},
     BACK: {"Structure": [[B]] * 5,
            "Boundaries": [[EVERY], [B, EVERY], [EVERY], [B]],
            "Data": [[EVERY]] * 7,
            "Operations": [[B, EVERY], [B], [EVERY], [EVERY]],
-           "Tests": [[B], [B, EVERY], [B]],
+           "Tests": [[B], [B, EVERY], [B, EVERY]],
            "The contract": []},
     PERF: {"A page loads only what it renders": [["performance"]] * 3 + [["performance", EVERY]] + [["performance"]],
            "Every instance is a whole app": [["performance"]] * 3,
@@ -189,25 +199,52 @@ def every_profile():
     return [set(picked) for size in range(len(names) + 1) for picked in itertools.combinations(names, size)]
 
 
-def reviewer_checks():
-    """The checks of the reviewer's section 5, as {name: what it belongs to}. A numbered item is one check, named by
-    its number and title. Item 9 holds the house style, so each of its checks is read by itself, named by its first
-    words."""
+def reviewer_lines():
+    """Every line of the reviewer's section 5, as (item, line, what it belongs to): a numbered item, and each bullet
+    and paragraph under it. A line belongs to the group or key it names. A line that names none goes with the line it
+    sits under: in item 9 the lines under a check go with the check, and in item 2's workflow list the lines under a
+    default's heading go with that default. Every other line belongs to no group."""
     lines = text(REVIEWER).splitlines()
-    start = lines.index("## 5. Checks, in order of severity")
-    found, standards = {}, False
-    for each in lines[start + 1:]:
-        numbered = re.match(r"(\d+)\. \*\*(.+?)\*\*", each)
+    found, item, above = [], None, {}
+    for each in lines[lines.index("## 5. Checks, in order of severity") + 1:]:
         if each.startswith("Verify before you report"):
             break
+        if not each.strip():
+            continue
+        numbered = re.match(r"(\d+)\. \*\*(.+?)\*\*", each)
+        indent = 0 if numbered else len(each) - len(each.lstrip())
         if numbered:
-            standards = numbered.group(2) == "Standards"
-            if not standards:
-                found[f"{numbered.group(1)} {numbered.group(2)}"] = belonging(each) if belonging(each) != "unsaid" else EVERY
-        elif standards and each.startswith("   - "):
-            said = belonging(each)
-            assert said not in ("unsaid", EACH), each[:60]  # every check of item 9 says what it belongs to
-            found[re.match(r"   - ([A-Za-z ]+?) ?[,.(]", each).group(1)] = said
+            item, above = f"{numbered.group(1)} {numbered.group(2)}", {}
+        said = belonging(each)
+        heading = re.match(r" +- `([A-Za-z]+)` \(", each)
+        if said in ("unsaid", EACH) and heading:
+            said = heading.group(1)
+        elif said in ("unsaid", EACH) and each.strip().startswith("- The flow (no group:"):
+            said = "key:branches.flow"
+        elif said in ("unsaid", EACH):
+            under = [belongs for at, belongs in above.items() if at < indent]
+            said = under[-1] if under else EVERY
+        above = {at: belongs for at, belongs in above.items() if at < indent}
+        above[indent] = said
+        found.append((item, each, said))
+    return found
+
+
+def reviewer_checks():
+    """The checks of the reviewer's section 5, as {name: what it belongs to}. Item 9 holds the house style, so each of
+    its checks is read by itself, named by its first words. Every other numbered item is one check, named by its
+    number and title: it belongs to no group only when no line of it does, sub-bullets included. The one exception is
+    item 2's workflow list, where the three CI defaults and the flow have their own lines."""
+    found = {}
+    for item, each, belongs in reviewer_lines():
+        if item == "9 Standards":
+            if each.startswith("   - "):
+                assert belonging(each) not in ("unsaid", EACH), each[:60]  # every check of item 9 says what it belongs to
+                found[re.match(r"   - ([A-Za-z ]+?) ?[,.(]", each).group(1)] = belongs
+        elif belongs is not EVERY and not (item == "2 Security" and belongs in WORKFLOW_LIST):
+            found[item] = belongs
+        else:
+            found.setdefault(item, EVERY)
     return found
 
 
@@ -250,7 +287,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                     self.assertIn(", because ", tail, (rel, heading, item[:70]))
                 counted[rel] = counted.get(rel, 0) + 1
         # Every rule was read: a list the parser missed would pass by holding nothing.
-        self.assertEqual(counted, {CODING: 41, FRONT: 37, BACK: 23, PERF: 16})
+        self.assertEqual(counted, {CODING: 42, FRONT: 38, BACK: 23, PERF: 16})
 
     def test_a_section_of_steps_gives_the_reason_of_the_rule_it_carries_out(self):
         for rel, headings in STEPS.items():
@@ -327,13 +364,14 @@ class CodeShapeOff(unittest.TestCase):
                     else:
                         self.assertTrue(raised(part, self.OFF), item[:60])
                         other += 1
-        self.assertEqual(shape, 24)
+        self.assertEqual(shape, 27)
         self.assertGreater(other, 90)
         for start in ["- **Lookup objects, not branches.**", "- **One return per function.**", "| Function length | 40 lines |", "- **JSDoc on every export**",
                       "- Builds fail on any warning.", "- Name tests as sentences"]:
             self.assertEqual(rule(CODING, start)[0], "codeShape", start)
         # The component rules of frontend-standards that are about shape go with the group too.
-        for start in ["- Prefer fewer, dumber components", "- Action callbacks are named `action`", "- Props are documented with JSDoc"]:
+        for start in ["- Prefer fewer, dumber components", "- Action callbacks are named `action`", "- Props are documented with JSDoc",
+                      "- One `h1` per page.", "- Snapshot tests only for generated class name output"]:
             self.assertEqual(rule(FRONT, start), ["codeShape"], start)
 
     def test_the_reviewer_raises_nothing_under_the_group_and_still_raises_the_others(self):
@@ -351,7 +389,9 @@ class CodeShapeOff(unittest.TestCase):
         shape = line(REVIEWER, "   - Code shape (")
         self.assertIn("Lookup objects over switch chains, one return, braces, 40-line functions, 300-line files, no magic numbers, JSDoc on exports.", shape)
         self.assertIn("With `codeShape` off none of these is raised.", shape)
-        self.assertIn("What coding-standards marks as holding in every repo still is:", shape)
+        self.assertIn("Names that say what a thing is and comments that say why, and a new case as one new entry in a lookup.", shape)
+        self.assertIn("What coding-standards marks as holding in every repo still is, under the items that hold it (1, 2, 8 and 14): those marks are the one list. "
+                      "Any wrong result a breach causes is among them (item 1).", shape)
 
     def test_off_is_not_raised_in_any_form(self):
         rule_ = sections(SPEC)["Rule groups"]
@@ -380,7 +420,8 @@ class CodeShapeOff(unittest.TestCase):
         self.assertIn("Accessibility never falls away: it holds in every repo, to the level `standards.a11y` names.", away)
         away = line(BACKEND, "- **What falls away with a group.**")
         self.assertIn("`backendLayout` (the three layers and their one-way dependencies, one error type with a central handler, one config module, structured logs, tests by layer)", away)
-        self.assertIn("What keeps data safe never falls away:", away)
+        self.assertIn("What keeps data correct or safe never falls away: backend-architecture marks each such rule as holding in every repo, "
+                      "and those marks are the one list of them.", away)
         # The lines of the builders that carry a group's rule name the group, so the builder knows which fall away.
         for start, group in {"- **Decide each new component's atomic level before you write it**": "atomicLevels", "- No inline styles, no raw colors": "styling",
                              "- **A new component's styles are a block**": "styling", "- A component written before blocks keeps its own way": "styling"}.items():
@@ -488,34 +529,95 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
             self.assertIsNone(pattern.match(level), level)
         self.assertIsNotNone(pattern.match("WCAG 2.1 AA"))
 
-    def test_under_every_list_the_profile_can_hold_every_firm_rule_is_still_raised(self):
-        checks = reviewer_checks()
+    def firm_lines(self):
+        """The lines of the reviewer's section 5 that hold a firm rule: every line of the personal-data, accessibility
+        and leftovers items, and of the security item every line above its list of defaults."""
+        held, defaults = [], False
+        for item, each, belongs in reviewer_lines():
+            defaults = defaults and item == "2 Security" or each.startswith("     - The defaults (ci-cd-standards)")
+            if item in self.HELD.values() and not defaults:
+                held.append((item, each, belongs))
+        return held
+
+    def test_the_lists_the_schema_accepts_are_the_sets_of_rule_groups_and_no_other(self):
         profiles = every_profile()
         self.assertEqual(len(profiles), 2 ** len(rule_groups()))
-        self.assertEqual(sorted({*self.HELD, *self.STATED}), sorted(FIRM))
-        for firm, check in self.HELD.items():
-            self.assertIsNone(checks[check], firm)  # the check sits under no group
-            for off in profiles:
-                self.assertTrue(raised(checks[check], off), (firm, off))
-        for firm, stated in self.STATED.items():
-            found = [each for each in text(REVIEWER).splitlines() if stated in each]
-            self.assertEqual(len(found), 1, firm)
-            self.assertEqual(belonging(found[0]), "unsaid", firm)  # no group and no key beside it
-            self.assertNotIn("standards.off", found[0], firm)
-        # Every numbered check but the house style is under no group, and none of them is reached through a key.
-        self.assertEqual({name: belongs for name, belongs in checks.items() if name[0].isdigit()},
-                         dict.fromkeys(["1 Correctness", "2 Security", "3 Personal data", "4 Accessibility", "5 Spec match", "6 Design match", "7 Contract match",
-                                        "8 Design and code health", "10 Generators", "11 Repo rules", "12 CI prediction", "13 Leftovers", "14 Tests"]))
         for off in profiles:
-            still = {name for name, belongs in checks.items() if raised(belongs, off)}
-            self.assertLessEqual({name for name in checks if name[0].isdigit()} | {"Lint", "Text", "Components"}, still, off)
+            self.assertEqual(problems(SCHEMA, changed("standards.off", sorted(off))), [], off)
+        for refused in [[firm] for firm in FIRM] + [["styling", "styling"], ["security"], ["a11y"], ["i18n"], ["all"], "styling"]:
+            self.assertTrue(problems(SCHEMA, changed("standards.off", refused)), refused)
+
+    def test_under_every_list_the_profile_can_hold_every_firm_rule_is_still_raised(self):
+        lines = reviewer_lines()
+        firm = self.firm_lines()
+        self.assertEqual({item for item, _, _ in firm}, set(self.HELD.values()))
+        self.assertEqual(sorted({*self.HELD, *self.STATED}), sorted(FIRM))
+        self.assertGreater(len(firm), 40)
+        for off in every_profile():
+            turned_off = [(item, each) for item, each, belongs in lines if not raised(belongs, off)]
+            # A line is turned off by a group the list names, and by nothing else: each line is read for itself,
+            # so a group written beside one firm line would turn that line off under every list that names the group.
+            for item, each, _ in firm:
+                self.assertNotIn((item, each), turned_off, (sorted(off), each[:60]))
+            # What a list turns off is a check of the house style, or one of the CI defaults in the workflow list.
+            self.assertLessEqual({item for item, _ in turned_off}, {"9 Standards", "2 Security"}, sorted(off))
+        for firm_rule, stated in self.STATED.items():
+            found = [each for each in text(REVIEWER).splitlines() if stated in each]
+            self.assertEqual(len(found), 1, firm_rule)
+            self.assertEqual(belonging(found[0]), "unsaid", firm_rule)  # no group and no key beside it
+            self.assertNotIn("standards.off", found[0], firm_rule)
+
+    def test_with_every_group_off_what_is_left_is_everything_that_is_not_style(self):
+        everything = set(rule_groups())
+        left = {name for name, belongs in reviewer_checks().items() if raised(belongs, everything)}
+        self.assertEqual(left, {"1 Correctness", "2 Security", "3 Personal data", "4 Accessibility", "5 Spec match", "6 Design match", "7 Contract match",
+                                "8 Design and code health", "10 Generators", "11 Repo rules", "12 CI prediction", "13 Leftovers", "14 Tests",
+                                "Lint", "Text", "Components"})
+        for item, each, belongs in self.firm_lines():
+            self.assertTrue(raised(belongs, everything), each[:60])
+
+    def test_the_checks_outside_the_house_style_name_no_group_and_no_rule_of_one(self):
+        """Items 1 to 8 and 10 to 14 hold in every repo, sub-bullets included. The one exception is item 2's workflow
+        list, where the three CI defaults have a heading each."""
+        # Words that only a rule of a style group uses, so a clause moved out of item 9 is seen.
+        style = [r"names? (that )?say what", r"comments? (that )?say why", r"\blayers?\b", r"\blookup\b", r"one return", r"\bbraces\b", r"JSDoc", r"magic number",
+                 r"\d+-line", r"\batomic\b", r"\bBEM\b", r"\bmodifier\b", r"inline style", r"\bdark\b", r"import upward", r"\.block\.", r"\btoken pairs?\b",
+                 r"one new entry"]
+        outside = [(item, each, belongs) for item, each, belongs in reviewer_lines() if item != "9 Standards"]
+        self.assertEqual(len({item for item, _, _ in outside}), 13)
+        defaults = False
+        for item, each, belongs in outside:
+            defaults = defaults and item == "2 Security" or each.startswith("     - The defaults (ci-cd-standards)")
+            self.assertNotIn("**Group:**", each, each[:60])
+            self.assertNotRegex(each, r"(?i)rule group `", each[:60])
+            for group in READ_HERE:
+                self.assertNotIn(f"`{group}`", each, each[:60])
+            for word in style:
+                self.assertNotRegex(each, word, each[:60])
+            if defaults:
+                self.assertIn(belongs, (EVERY, *WORKFLOW_LIST), each[:60])
+            else:
+                self.assertIsNone(belongs, each[:60])
+        # The clauses that were style moved to the check of their group.
+        self.assertIn("Names that say what a thing is and comments that say why, and a new case as one new entry in a lookup.", line(REVIEWER, "   - Code shape ("))
+        self.assertIn("code in the wrong layer (a business rule in a route or in a repository)", line(REVIEWER, "   - Backend layout ("))
+        self.assertEqual(line(REVIEWER, "   - Design: does the change belong here,"),
+                         "   - Design: does the change belong here, in this package, and fit the system's existing patterns? Would a smaller change do?")
+        self.assertEqual(line(REVIEWER, "   - Maintainability:"),
+                         "   - Maintainability: tests and docs change with the behaviour, and a value or a rule is changed in one place, not by edits in many files.")
 
     def test_under_every_list_every_rule_a_skill_marks_as_holding_in_every_repo_is_still_raised(self):
-        marked = [(rel, item, belongs) for rel in STANDARDS for _, item, belongs in rules(rel) if EVERY in belongs]
-        self.assertEqual(len(marked), 37)
+        every = [(rel, item, belongs) for rel in STANDARDS for _, item, belongs in rules(rel)]
+        marked = [(rel, item, belongs) for rel, item, belongs in every if EVERY in belongs]
+        self.assertEqual(len(marked), 41)
+        size = {group: sum(belongs.count(group) for _, _, belongs in every) for group in rule_groups()}
+        self.assertEqual({group: count for group, count in size.items() if count}, {"styling": 19, "atomicLevels": 5, "codeShape": 27, "backendLayout": 12, "darkFirst": 1, "performance": 16})
+        total = sum(len(belongs) for _, _, belongs in every)
         for off in every_profile():
-            for rel, item, belongs in marked:
-                self.assertTrue(any(raised(part, off) for part in belongs if part is EVERY), (rel, item[:60], off))
+            left = [(item, part) for _, item, belongs in every for part in belongs if raised(part, off)]
+            # A list turns off the rules of the groups it names and not one more.
+            self.assertEqual(len(left), total - sum(size[group] for group in off), sorted(off))
+            self.assertFalse([part for _, part in left if part in off], sorted(off))
         # The firm rules that live in a standards skill are among them, each under the mark and under no group.
         for rel, heading in [(FRONT, "Markup and accessibility"), (BACK, "Data"), (BACK, "The contract"), (CODING, "Existing code")]:
             self.assertEqual(belonging(opening(sections(rel)[heading])), EVERY, heading)
@@ -564,29 +666,67 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
         self.assertIn("No group turns that off, nor the two hard rules above, nor an accessibility rule", text(UX))
 
     def test_the_contract_says_what_each_group_never_covers(self):
-        never = {"styling": "It never covers accessibility: contrast, a visible focus style and target size are held to `standards.a11y` in every repo.",
-                 "codeShape": "It never covers a rule that is not about shape:",
-                 "backendLayout": "It never covers a rule that keeps data correct or safe:",
+        never = {"styling": "It never covers accessibility: contrast, a visible focus style, target size, text that follows the size a person set and the state "
+                            "of a control are held to `standards.a11y` in every repo.",
+                 "codeShape": "It never covers a rule that is not about shape: the coding-standards skill marks each one as holding in every repo, "
+                              "and those marks are the one list.",
+                 "backendLayout": "It never covers a rule that keeps data correct or safe: the backend-architecture skill marks each one as holding in every repo, "
+                                  "and those marks are the one list.",
                  "darkFirst": "It never covers the color rules: while `styling` is on, a color still comes from a token.",
-                 "performance": "It never covers what must not be public: a secret or a personal field in a client bundle is raised in every repo."}
+                 "performance": "It never covers what must not be public: anything not meant to be public in a client bundle is raised in every repo."}
         described = {**choices("styleGroup"), **choices("defaultGroup")}
         for group, said in never.items():
-            self.assertIn(said, described[group], group)
-        for group in ("styling", "atomicLevels", "codeShape", "backendLayout", "darkFirst", "performance"):
+            self.assertTrue(described[group].endswith(said), group)
+        for group in READ_HERE:
             self.assertIn(" Off: ", described[group], group)
             self.assertIn(f"With `{group}` off", text(GUIDE), group)
-        # What a description says the group never covers is a rule its skill marks as holding in every repo.
+
+    def test_what_a_group_never_covers_is_listed_once_in_its_skill(self):
+        # The marks in the skill are the one list. The contract, the guide, the reviewer and the builder point at them
+        # and repeat none of it, so the four cannot disagree.
+        described = {**choices("styleGroup"), **choices("defaultGroup")}
+        guide = line(GUIDE, "A group covers its own reason and nothing else.")
+        pointers = {"backendLayout": [described["backendLayout"].split(" Off: ")[1],
+                                      re.search(r"With `backendLayout` off [^.]+\.", guide).group(0),
+                                      line(REVIEWER, "   - Backend layout (").split("With `backendLayout` off none of these is raised.")[1],
+                                      line(BACKEND, "- **What falls away with a group.**").split("never falls away:")[1]],
+                    "codeShape": [described["codeShape"].split(" Off: ")[1],
+                                  re.search(r"With `codeShape` off [^.]+\.", guide).group(0),
+                                  line(REVIEWER, "   - Code shape (").split("With `codeShape` off none of these is raised.")[1]]}
+        skills = {"backendLayout": "backend-architecture", "codeShape": "coding-standards"}
+        for group, said in pointers.items():
+            for each in said:
+                self.assertRegex(each, rf"{skills[group]}(?: skill)? marks (each|as holding in every repo)", (group, each))
+                for listed in ["parameterized", "transactions", "idempotency", "timeouts", "migrations", "validation", "circular", "second copy", "no bound", "`eval`"]:
+                    self.assertNotIn(listed, each, (group, listed))
+        # Each rule those pointers stand for carries the mark in its skill.
         for rel, start in [(CODING, "| Circular imports | 0 |"), (CODING, "- **One source of truth.**"), (CODING, "- **Scale with the data, not the demo.**"),
                            (CODING, "- A test asserts behaviour through the public interface"), (CODING, "- The ESLint and Stylelint configs are the repo's own"),
                            (CODING, "- `// eslint-disable-next-line <rule> -- <reason>`"), (BACK, "- **Validate at the entry point"),
                            (BACK, "- **Auth is checked at the entry point**"), (BACK, "- Parameterized queries only"), (BACK, "- **Reversible migrations**"),
-                           (BACK, "- Transactions around every set of writes"), (BACK, "- **Idempotency keys**"), (BACK, "- Timeouts on every outbound call")]:
+                           (BACK, "- **Cursor pagination**"), (BACK, "- Transactions around every set of writes"), (BACK, "- **Idempotency keys**"),
+                           (BACK, "- Timeouts on every outbound call"), (BACK, "- Health and readiness endpoints")]:
             self.assertEqual(rule(rel, start), [EVERY], start)
-        # And what a description says goes with the layout is a rule that names the group.
-        self.assertIn("With it go the conventions the layout carries: one error type handled in one place, one validated config module, "
-                      "structured logs with a correlation id, and tests by layer.", described["backendLayout"])
-        for start in ["- **One error type**", "- Configuration comes from the environment", "- **Structured logs**", "- Domain: unit tests"]:
-            self.assertEqual(rule(BACK, start)[0], "backendLayout", start)
+        self.assertIn("This holds where the host runs a long-lived process", line(BACK, "- Health and readiness endpoints"))
+
+    def test_what_goes_with_a_group_is_said_the_same_in_the_contract_the_guide_and_setup(self):
+        described = choices("styleGroup")
+        asked = sections("skills/setup-project/SKILL.md")["4. The house style"]
+        for group, carried in WITH.items():
+            self.assertIn(f"{carried}. Reason:", described[group], group)
+            self.assertIn(f"{carried}. |", line(GUIDE, f"| `{group}` | style |"), group)
+            self.assertIn(f"{carried} (`{group}`).", asked, group)
+        # Each thing the wider meaning names is a rule that names the group where it is written.
+        carried = {"atomicLevels": [(FRONT, "- Micro-frontend boundaries:")],
+                   "codeShape": [(FRONT, "- Prefer fewer, dumber components"), (FRONT, "- Action callbacks are named `action`"), (FRONT, "- Props are documented with JSDoc"),
+                                 (CODING, "- Builds fail on any warning."), (CODING, "- Name tests as sentences"),
+                                 (FRONT, "- Snapshot tests only for generated class name output"), (FRONT, "- One `h1` per page.")],
+                   "backendLayout": [(BACK, "- **One error type**"), (BACK, "- Configuration comes from the environment"), (BACK, "- **Structured logs**"),
+                                     (BACK, "- Domain: unit tests"), (BACK, "- Entry points: integration tests"), (BACK, "- Data access: tested against a real database")]}
+        for group, held in carried.items():
+            for rel, start in held:
+                self.assertEqual(rule(rel, start)[0], group, start)
+        self.assertEqual(sorted(carried), sorted(WITH))
 
 
 class NoCompanyInTheDescriptions(unittest.TestCase):
@@ -648,7 +788,8 @@ class OneHomeForTheReadingRule(unittest.TestCase):
                      "A rule that belongs to another group than its section names that group on its own line.",
                      "A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason; the same mark under a heading "
                      "says it of every rule of that section that names no group of its own.",
-                     "A `**Belongs to:**` line names the profile key a rule follows where that key is not a group:",
+                     "A `**Belongs to:**` line names the profile key a rule follows where that key is not a group: the text rule follows `standards.i18n`, "
+                     "component reuse follows `components`, generators first follows `generators`, end-to-end specs follow `e2e`, and the release rules follow `branches.flow`.",
                      "A rule that names no group has no switch in `standards.off`."]:
             self.assertIn(said, where, said)
         self.assertIn('The rule for reading it is written once, for every group, in issue-spec, "Rule groups"', text(CI))
@@ -685,7 +826,9 @@ class OneHomeForTheReadingRule(unittest.TestCase):
         check = line(REVIEWER, "   - Performance,")
         self.assertIn("**Group:** `performance`.", check)
         self.assertIn("With `performance` off none of this is raised and no number is asked for.", check)
-        self.assertIn("A secret or a personal field in a client bundle is no part of this group: it is raised in every repo (items 2 and 3).", check)
+        self.assertIn("Anything not meant to be public in a client bundle is no part of this group: it is raised in every repo (items 2 and 3).", check)
+        self.assertIn("**In every repo:** anything not meant to be public never reaches a client bundle, a secret or a personal field least of all",
+                      line(PERF, "- Server-only data"))
         # It is no longer a line of the security item, where no group could reach it.
         lines = text(REVIEWER).splitlines()
         security = lines[next(i for i, each in enumerate(lines) if each.startswith("2. **Security**")):next(i for i, each in enumerate(lines) if each.startswith("3. **Personal data**"))]
@@ -723,11 +866,18 @@ class RuleByRule(unittest.TestCase):
     # Rules that sit in a group's section and hold in every repo, by the group a heading would have given them.
     NOT_THE_GROUP_S = {
         "codeShape": [(CODING, "- **Crockford's bad and awful parts are errors**", "`eval`, and any other way of running a string as code, is a security finding"),
+                      (CODING, "- **Crockford's bad and awful parts are errors**", "a case that falls through or an implied global that gives a wrong result is a correctness finding"),
+                      (CODING, "- **Braces always**", "a line that runs outside the condition it was written for is a wrong result"),
+                      (CODING, "- **No mutation of inputs.**", "data a caller still uses, changed behind its back, is a wrong result"),
                       (CODING, "| Circular imports | 0 |", "no circular import"),
                       (FRONT, "- Every component has an atomic level", None)],
-        "styling": [(FRONT, "- **The build checks accessibility.**", "contrast, a visible focus style and target size are held to the repo's accessibility target")],
-        "backendLayout": [(BACK, "- Entry points: integration tests", "one test per acceptance criterion plus the error cases from the contract")],
-        "performance": [(PERF, "- Server-only data", "a secret or a personal field never reaches a client bundle")],
+        "styling": [(FRONT, "- **The build checks accessibility.**", "contrast, a visible focus style, target size and the state of a control (disabled, loading, selected) "
+                                                                   "exposed to assistive technology are held to the repo's accessibility target"),
+                    (FRONT, "- **Units**", "text follows the font size a person set in their browser, to the repo's accessibility target"),
+                    (FRONT, "- **`block check` is the gate.**", "a generated file that does not match its block is a wrong result")],
+        "backendLayout": [(BACK, "- Entry points: integration tests", "one test per acceptance criterion plus the error cases from the contract"),
+                          (BACK, "- Data access: tested against a real database", "a query that fails or returns the wrong rows against the real database is a wrong result")],
+        "performance": [(PERF, "- Server-only data", "anything not meant to be public never reaches a client bundle")],
     }
 
     def test_a_rule_in_a_group_s_section_whose_reason_is_not_the_group_s_stays(self):
@@ -750,10 +900,21 @@ class RuleByRule(unittest.TestCase):
                 if section not in rule_groups():
                     continue
                 if any(EVERY in parts(item, section) for item in items(body)):
-                    self.assertRegex(opening(body), r"marked as holding in every repo is .+ and belongs to no group\.", (rel, heading))
+                    self.assertRegex(opening(body), r"marked as holding in every repo (is|are) .+ and belongs? to no group\.", (rel, heading))
+
+    def test_a_wrong_result_a_breach_causes_is_raised_under_correctness_whatever_the_group_says(self):
+        for rel, start in [(CODING, "- **Braces always**"), (CODING, "- **No mutation of inputs.**"), (FRONT, "- **`block check` is the gate.**"),
+                           (BACK, "- Data access: tested against a real database")]:
+            item = next(item for _, item, _ in rules(rel) if item.startswith(start))
+            self.assertIn("is a wrong result", item.partition(MARK)[2], start)
+            self.assertIn("is raised as one whatever this group says (the reviewer's item 1)", item.partition(MARK)[2], start)
+        self.assertIn("is a correctness finding in the same way (the reviewer's item 1)", line(CODING, "- **Crockford's bad and awful parts are errors**"))
+        # The reason left with the group is a reason of style, so the two do not overlap.
+        self.assertIn("Reason: with one rule for units nobody chooses per property", line(FRONT, "- **Units**"))
 
     def test_a_rule_in_an_every_repo_section_that_is_house_style_names_its_group(self):
-        for rel, start, group in [(CODING, "- Builds fail on any warning.", "codeShape"), (CODING, "- Where Airbnb's 2021 choices are outdated", "codeShape"),
+        for rel, start, group in [(CODING, "- Builds fail on any warning.", "codeShape"), (CODING, "- A new case is a new entry in a lookup or a registry", "codeShape"),
+                                  (FRONT, "- One `h1` per page.", "codeShape"), (FRONT, "- Snapshot tests only for generated class name output", "codeShape"), (CODING, "- Where Airbnb's 2021 choices are outdated", "codeShape"),
                                   (CODING, "- Name tests as sentences", "codeShape"), (BACK, "- **One error type**", "backendLayout"),
                                   (BACK, "- Authorization decisions that depend on data (ownership) live in the domain.", "backendLayout"),
                                   (BACK, "- **Structured logs**", "backendLayout"), (BACK, "- Configuration comes from the environment", "backendLayout")]:

@@ -299,7 +299,7 @@ class UnpinnedAction(unittest.TestCase):
         groups = line(REVIEWER, "- **Rule groups**:")
         self.assertIn("A rule belongs to a group only where the rule says so", groups)
         self.assertIn("A wrong result (item 1) and a security finding (item 2) are no group's rule either, and are raised whatever the list says.",
-                      line(REVIEWER, "  - What no group turns off is one list:"))
+                      line(REVIEWER, "  - What the three CI groups never cover is one list:"))
 
     def test_the_toolchain_pins_are_not_the_action_pins(self):
         pins = [check for check, group in reviewer_checks() if group == "toolchainPins"]
@@ -535,7 +535,10 @@ class NotAboutCost(unittest.TestCase):
         self.assertEqual(kept_in_the_reviewer(), list(KEPT))
         self.assertLessEqual(set(self.REVIEW_NAMED), set(KEPT))
         how = sections()["Defaults a repo can change"]
-        self.assertIn("This is the one list of them: the reviewer repeats it in full (its section 5, item 2), and every other place points here.", how)
+        self.assertIn("This is the one list of what `ciBudget`, `manualDeploys` and `toolchainPins` never cover: the reviewer repeats it in full "
+                      "(its section 5, item 2), and every other place that speaks of these three groups points here.", how)
+        # It is this skill's list and no other group's: the full list is where the reading rule is (issue #25).
+        self.assertIn('It is not the list for the other groups: what holds in every repo, for every group, is in issue-spec, "Rule groups".', how)
         self.assertIn("Ten rules of this skill sit in a section whose group can be turned off, and belong to no group themselves.", how)
         self.assertEqual(len(KEPT), 10)
         lead = line(REVIEWER, "   - Any change to workflows, git hooks")
@@ -543,7 +546,8 @@ class NotAboutCost(unittest.TestCase):
                       "a breach of any of them is must-fix in every repo, and the finding gives the rule's own reason:", lead)
 
     def test_every_other_place_points_at_the_list(self):
-        self.assertIn('What no group turns off is one list: ci-cd-standards, "What no group turns off", repeated in full in section 5, item 2.', text(REVIEWER))
+        self.assertIn('What the three CI groups never cover is one list: ci-cd-standards, "What no group turns off", repeated in full in section 5, item 2. '
+                      "It speaks for `ciBudget`, `manualDeploys` and `toolchainPins` only.", text(REVIEWER))
         check = line(SKILL, "- In every repo: walk")
         self.assertIn('walk "What no group turns off", above, item by item', check)
         for rel in BUILDERS:

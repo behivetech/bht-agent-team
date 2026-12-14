@@ -65,7 +65,7 @@ The team has a coding style, and it is an opinionated one on purpose: a componen
 | --- | --- | --- |
 | `styling` | style | frontend-standards |
 | `atomicLevels` | style | frontend-standards |
-| `codeShape` | style | coding-standards, and the component rules of frontend-standards that name it |
+| `codeShape` | style | coding-standards, and the rules of frontend-standards that name it |
 | `backendLayout` | style | backend-architecture |
 | `darkFirst` | style | frontend-standards, figma-design-system and the ux agent |
 | `performance` | default | performance-standards |
@@ -75,7 +75,7 @@ The team has a coding style, and it is an opinionated one on purpose: a componen
 
 This is the rule for every group that list can name, in every skill and every agent. It is written here once, and the reviewer and the frontend, backend and ux agents all read a group this way:
 
-- **Where a rule says its group.** A `**Group:**` line under a heading puts every rule of that section in the group. A rule that belongs to another group than its section names that group on its own line. A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason; the same mark under a heading says it of every rule of that section that names no group of its own. A `**Belongs to:**` line names the profile key a rule follows where that key is not a group: the text rule follows `standards.i18n`, component reuse follows `components`, and the release rules follow `branches.flow`. A rule that names no group has no switch in `standards.off`.
+- **Where a rule says its group.** A `**Group:**` line under a heading puts every rule of that section in the group. A rule that belongs to another group than its section names that group on its own line. A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason; the same mark under a heading says it of every rule of that section that names no group of its own. A `**Belongs to:**` line names the profile key a rule follows where that key is not a group: the text rule follows `standards.i18n`, component reuse follows `components`, generators first follows `generators`, end-to-end specs follow `e2e`, and the release rules follow `branches.flow`. A rule that names no group has no switch in `standards.off`.
 - **On.** A group that is not in the list is on. So is every group when the profile has no `standards.off`, when the repo has no profile, and when the profile is in the old format: the default is the whole list of rules. A breach of a rule that is on is must-fix, and the finding names the group and gives the rule's reason as it is written beside the rule, so the team can weigh the rule or turn it off. Where the rule itself or the reviewer's check gives a breach a lower severity, that severity stands, with the same group and reason.
 - **Off.** A rule whose group is in the list is not raised at all: not as a must-fix, not as a should-fix, not as a nit and not as a note, and the review does not say that it was skipped. A builder does not apply the rule of its own accord and does not mention it: it writes what the issue asks for, the way the repo's own files are written. A designer does the same in the design file. Reason: a reviewer that keeps mentioning a rule the team declined is noise.
 - **From the base branch.** The reviewer reads `standards.off` from the base branch, like every rule, so a pull request cannot turn a group off for itself.

@@ -48,15 +48,15 @@ The layout is a house style, and an opinionated one on purpose: a service split 
 - **Structured logs** (JSON) with a correlation id carried from the entry point through every call. Log events, not prose. **Group:** `backendLayout`. Reason: an incident is traced by following one id through every call, and a log of sentences cannot be filtered or counted. **In every repo:** no personal data in logs, ever, because a log is copied to more places and kept longer than the database it came from.
 - Configuration comes from the environment through one validated config module; the rest of the code never reads `process.env`. **Group:** `backendLayout`. Reason: a missing variable then stops the service at start, with its name, and not on the first request that needs it.
 - Secrets never enter the repo, the logs or a PR description. Reason: all three are read by others and kept for good, so a secret written there is leaked.
-- Health and readiness endpoints; graceful shutdown that drains in-flight work. Reason: without them the platform sends requests to an instance that is not ready, and every deploy cuts off the requests in flight.
+- Health and readiness endpoints; graceful shutdown that drains in-flight work. This holds where the host runs a long-lived process: a function the host starts for each request has neither to offer. Reason: without them the platform sends requests to an instance that is not ready, and every deploy cuts off the requests in flight.
 
 ## Tests
 
-**Group:** `backendLayout`. **Reason:** each layer is tested the way that fits it: the business rules with no I/O, so they run in milliseconds, and the code that talks to a database against a real one, so a wrong query cannot pass. The part marked as holding in every repo is not about the layout and belongs to no group.
+**Group:** `backendLayout`. **Reason:** each layer is tested the way that fits it: the business rules with no I/O, so they run in milliseconds, and the code that talks to a database against a real one, so a wrong query cannot pass. The parts marked as holding in every repo are not about the layout and belong to no group.
 
 - Domain: unit tests with fakes for the injected dependencies; fast, no I/O. Reason: the business rules are where a bug costs most, and a test with no I/O is run on every save.
 - Entry points: integration tests that hit the real route with a test database. Reason: a route's validation, its auth check and its error mapping exist only once the pieces are wired together. **In every repo:** one test per acceptance criterion plus the error cases from the contract, because the criteria and the contract are what the person approved, and one with no test is checked once, by hand, and never again.
-- Data access: tested against a real database in CI, not mocked. Reason: a mocked database accepts a query the real one rejects.
+- Data access: tested against a real database in CI, not mocked. Reason: a mocked database accepts a query the real one rejects. **In every repo:** a query that fails or returns the wrong rows against the real database is a wrong result however it was tested, and is raised as one whatever this group says (the reviewer's item 1), because the group covers how a service is laid out and tested and never what it does.
 
 ## The contract
 
