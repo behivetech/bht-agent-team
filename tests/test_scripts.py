@@ -2059,9 +2059,9 @@ class GoPublic(unittest.TestCase):
         self.assertEqual(plugin["network"]["hosts"], ["api.github.com", "registry.npmjs.org"])
         self.assertEqual(plugin["supportUrl"], "https://www.behivetech.com/contact")
         entry = json.loads(self.text(".claude-plugin/marketplace.json"))["plugins"][0]
-        self.assertIn("nine AI agents", entry["description"])
+        self.assertIn("ten AI agents", entry["description"])
         agents = sorted(p.stem for p in (CORE / "agents").glob("*.md"))
-        self.assertEqual(len(agents), 9, agents)
+        self.assertEqual(len(agents), 10, agents)
 
     def test_nothing_names_an_internal_repo_or_a_person(self):
         pattern = re.compile("gal" + "axy", re.I)

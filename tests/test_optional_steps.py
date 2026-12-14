@@ -227,7 +227,7 @@ class SecondOpinionNone(unittest.TestCase):
         return line(self.REVIEWER, "- **`none`**, and also a missing key, no profile on the base, and a profile in the old format:")
 
     def test_the_reviewer_reads_the_key_before_it_weighs_the_risk(self):
-        section = between(self.REVIEWER, "## 6. Second opinion (once per PR, at the end)", "## 7. Output")
+        section = between(self.REVIEWER, "## 6. Second opinion from Codex (once per PR, at the start of round 1)", "## 7. Output")
         self.assertLess(section.index("Read it before anything else in this section"), section.index("It is **high-risk** when"))
         self.assertIn("`secondOpinion` in the base branch's profile", section)
         self.assertIn("- The profile names the tool, as above.", section)
@@ -288,14 +288,14 @@ class SecondOpinionNone(unittest.TestCase):
 
 
 class E2eNone(unittest.TestCase):
-    """Given `e2e: none`, when a build is reviewed clean, then the pull request opens without waiting for an
-    end-to-end check, and the handoff says the step was skipped."""
+    """Given `e2e: none`, when a build is reviewed clean, then the pull request is marked ready without waiting for
+    an end-to-end check, and the handoff says the step was skipped."""
     SKILL = "skills/work-issue/SKILL.md"
 
     def test_the_pull_request_opens_and_nothing_waits(self):
         when = between(self.SKILL, "### When e2e runs", "E2E is the slowest and costliest check")
         for phrase in ["Read `e2e` in the profile first", "in a profile in the old format, when it has no `e2e` object",
-                       "the pull request opened on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
+                       "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:
             self.assertIn(phrase, when, phrase)
         gate = line(self.SKILL, "| `in-review`, the posted verdict is clean and stands for the current head (including")
@@ -303,7 +303,7 @@ class E2eNone(unittest.TestCase):
         self.assertTrue(gate.endswith("| **gate**: ready for the human to review and merge | none |"))
         self.assertEqual(len([row for row in text(self.SKILL).splitlines() if row.startswith("| `in-review`, the profile has an `e2e` object,")]), 1,
                          "the E2E row runs only with an `e2e` object")
-        opening = between(self.SKILL, "### Opening the pull request", "### Child pull requests into a feature branch")
+        opening = between(self.SKILL, "### The closing review", "### Child pull requests into a feature branch")
         self.assertIn("With `e2e: none` the pull request is open and nothing waits for an end-to-end result", opening)
 
     def test_the_handoff_says_the_step_was_skipped(self):

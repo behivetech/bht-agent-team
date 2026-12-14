@@ -106,7 +106,6 @@ Each one in full: `tracker.md`.
 | `update-issue` | Required | Replace the title, the body or the type of an issue. |
 | `set-status` | Required | Add and remove status names on an issue, refusing the gate statuses. |
 | `comment-on-issue` | Required | Post one comment on an issue. |
-| `edit-comment` | Optional | Replace the text of a comment the team posted earlier. |
 | `link-child` | Optional | Make one issue the child of another in the tracker's own hierarchy. |
 | `list-phases` | Optional | List the phases the tracker knows. |
 | `set-phase` | Optional | Put an issue in a phase, or take it out. |

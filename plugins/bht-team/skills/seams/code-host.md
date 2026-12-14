@@ -116,7 +116,7 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 
 ## `mark-ready`
 
-**Optional.** A contract's draft becomes the build's pull request once the review is clean.
+**Optional.** Every build's pull request opens as a draft (a contract's draft becomes the build's) and is marked ready once the review is clean (work-issue, "The closing review").
 
 - **Inputs:** `pullRequest`.
 - **Result:** `draft`, now false.

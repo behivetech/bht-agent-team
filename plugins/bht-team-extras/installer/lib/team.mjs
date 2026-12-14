@@ -115,8 +115,8 @@ export const WALKS = [
     name: "No gates",
     steps: [
       { labels: ["ready"], by: "planning (plan-feature, refine-issue)" },
-      { labels: ["ready", "in-progress"], by: "work-issue claims it; builders work and the branch is reviewed privately" },
-      { labels: ["in-review"], by: "work-issue, when it opens the PR after a clean review" },
+      { labels: ["ready", "in-progress"], by: "work-issue claims it; builders push, the draft PR opens and is reviewed privately" },
+      { labels: ["in-review"], by: "work-issue, when it marks the draft PR ready after a clean review" },
       { labels: [], closed: true, by: "you, by merging the PR (Closes #n)" },
     ],
   },
@@ -128,7 +128,7 @@ export const WALKS = [
       { labels: ["contract-review"], by: "backend, at its handoff" },
       { labels: ["contract-review", "contract-approved"], by: "you, after reading the contract PR" },
       { labels: ["contract-approved", "in-progress"], by: "work-issue builds on the approved contract" },
-      { labels: ["contract-approved", "in-review"], by: "work-issue, when it opens the PR" },
+      { labels: ["contract-approved", "in-review"], by: "work-issue, when it marks the PR ready after a clean review" },
       { labels: [], closed: true, by: "you, by merging the PR" },
     ],
   },
@@ -140,7 +140,7 @@ export const WALKS = [
       { labels: ["design-review"], by: "ux, at its handoff" },
       { labels: ["design-review", "design-approved"], by: "you, after reviewing the frames" },
       { labels: ["design-approved", "in-progress"], by: "work-issue builds to the approved frames" },
-      { labels: ["design-approved", "in-review"], by: "work-issue, when it opens the PR" },
+      { labels: ["design-approved", "in-review"], by: "work-issue, when it marks the PR ready after a clean review" },
       { labels: [], closed: true, by: "you, by merging the PR" },
     ],
   },
@@ -171,7 +171,7 @@ ${walks.join("\n\n")}
 
 - Gates run in parallel; nothing is built until every gate on the issue is approved.
 - \`design-approved\` and \`contract-approved\` are yours: an agent adds one only when you ask it to in so many words.
-- A pull request opens only after a clean private review of the pushed branch, and only you merge it.
+- A pull request opens as a draft once the build is pushed, is reviewed privately, is marked ready only after a clean review, and only you merge it.
 - \`blocked\` replaces \`in-progress\` the moment work can't go on, with a handoff comment saying why.
 `;
 };

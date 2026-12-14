@@ -74,15 +74,6 @@ Two phrases are guarded: `Feature branch:` and `Merge Story PRs into it:`. This 
 - **Fails when:** the issue does not exist or is locked. The implementation adds nothing to the body and removes nothing from it.
 - **Not supported:** the caller stops and names the operation.
 
-## `edit-comment`
-
-**Optional.** The deferred review list is one comment kept up to date, not a new comment per round.
-
-- **Inputs:** `comment` (the `id` that `read-issue` or `comment-on-issue` gave), `body`.
-- **Result:** `id` and `url`.
-- **Fails when:** the comment is gone, or was written by someone else and the tracker does not let it be changed.
-- **Not supported:** the caller posts a new comment with the same heading and the whole new text, and says in one line that the newest comment with that heading is the current one.
-
 ## `link-child`
 
 **Optional.** The tree of Epic, Feature, Story and Task shows in the tracker's own views.
