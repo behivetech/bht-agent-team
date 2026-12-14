@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The installer's `update` command runs this; the setup-project skill does not (it sets a repo up in a
-# conversation, with no script). Creates the labels, adds the feature issue template, writes the repo
-# profile (detected keys only; never overwrites), its guide, the compliance doc template, and a
-# CLAUDE.md from the template if none exists. Safe to re-run (--refresh). The branch flow, the design
+# conversation, with no script). Creates the labels, adds the feature issue template, the guide to the
+# repo profile, the compliance doc template, and a CLAUDE.md from the template if none exists. It never
+# writes the profile itself: /bht-team:setup-project writes it (version 2), on the owner's yes. Safe to re-run (--refresh). The branch flow, the design
 # step, QA and hosting are profile keys the skill asks about, so this script says nothing of them.
 # Usage: setup-project.sh <owner/repo> [<local checkout path>]
 set -eu
@@ -12,6 +12,10 @@ set -- ${ARGS[@]+"${ARGS[@]}"}
 REPO="${1:?usage: setup-project.sh <owner/repo> [<path>] [--refresh]}"
 DIR="${2:-.}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+# The team's templates: beside scripts/ in a repo's own copy of the team (.claude/bht), else in the core
+# bht-team plugin's folder next to this one (plugins/ in a checkout of the repo and in the npm package).
+TEAM="$HERE"
+[ -d "$TEAM/templates" ] || TEAM="$(cd "$HERE/../bht-team" 2>/dev/null && pwd)" || TEAM="$HERE"
 
 # Every stop ends with the help line, and names the setup guide that fixes it when one does
 # (skills/setup-guides/guides/), so an owner who isn't technical is never left with a bare error.
@@ -22,7 +26,7 @@ fail() { # <what went wrong> [<guide>]
   exit 1
 }
 command -v gh >/dev/null 2>&1 || fail "gh, the GitHub CLI, is not installed." "github.md (part A)"
-command -v python3 >/dev/null 2>&1 || fail "python3 is not installed; the repo profile needs it."
+command -v python3 >/dev/null 2>&1 || fail "python3 is not installed; reading the labels needs it."
 gh auth token >/dev/null 2>&1 || fail "gh is not signed in to GitHub." "github.md (part A)"
 # Only a 404 means a wrong name or no access; any other failure (network, proxy, rate limit, 5xx)
 # shows gh's own message instead of sending the owner to fix a repo name that is right.
@@ -45,7 +49,7 @@ trap 'fail "the step on line $LINENO failed; the lines above say why."' ERR
 echo "Labels on $REPO"
 # Parsed first, so a broken labels.json stops the script instead of creating no labels quietly.
 LABELS="$(python3 -I -c 'import json,sys
-for l in json.load(open(sys.argv[1])): print("\t".join([l["name"], l["color"], l["description"]]))' "$HERE/templates/labels.json")" ||
+for l in json.load(open(sys.argv[1])): print("\t".join([l["name"], l["color"], l["description"]]))' "$TEAM/templates/labels.json")" ||
   fail "templates/labels.json could not be read; the lines above say why."
 while IFS=$'\t' read -r name color desc; do
   gh label create "$name" --repo "$REPO" --color "$color" --description "$desc" --force >/dev/null ||
@@ -56,7 +60,7 @@ done <<< "$LABELS"
 mkdir -p "$DIR/.github/ISSUE_TEMPLATE"
 # feature.yml is a common name, so one already there is replaced only when it is the team's own: it
 # starts with the team's marker line, or it is the 1.0.0 copy, which had no marker. Anything else is the owner's.
-TEAM_TEMPLATE="$HERE/templates/.github/ISSUE_TEMPLATE/feature.yml"
+TEAM_TEMPLATE="$TEAM/templates/.github/ISSUE_TEMPLATE/feature.yml"
 OWN_TEMPLATE="$DIR/.github/ISSUE_TEMPLATE/feature.yml"
 if [ ! -f "$OWN_TEMPLATE" ] || head -n 1 "$OWN_TEMPLATE" | grep -q '^# bht-team issue template' ||
   [ "$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$OWN_TEMPLATE")" = "5c01d7169370712ab0f7ac14c09bdc55aa5c877d11d67f5a5e5a8d3d5762fd43" ]; then
@@ -71,32 +75,29 @@ else
 fi
 
 mkdir -p "$DIR/.claude"
-cp "$HERE/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"
-# A version 2 profile was written in the setup conversation, on the owner's yes. This script knows only
-# version 1, so it leaves a version 2 profile exactly as it is and says so.
-if grep -Eq '"version"[[:space:]]*:[[:space:]]*2([^0-9.]|$)' "$DIR/.claude/bht-profile.json" 2>/dev/null; then
-  echo "Profile: $DIR/.claude/bht-profile.json is version 2 and was left as it is; /bht-team:setup-project keeps it up to date."
+cp "$TEAM/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"
+# The profile is written in the setup conversation (version 2), on the owner's yes. This script knows only
+# the old format, so it never writes one: it leaves the file as it is, or its absence, and says so.
+if [ -f "$DIR/.claude/bht-profile.json" ]; then
+  echo "Profile: $DIR/.claude/bht-profile.json was left as it is; /bht-team:setup-project keeps it up to date."
 else
-  REPORT="$(mktemp "${TMPDIR:-/tmp}/bht-profile-report.XXXXXX")"
-  python3 -I "$HERE/scripts/repo-profile.py" write "$DIR" > "$REPORT" ||
-    fail "the repo profile could not be written; the lines above say why (often a malformed .claude/bht-profile.json or package.json)."
-  echo "Profile: $DIR/.claude/bht-profile.json (detection report: $REPORT)"
+  echo "Profile: none yet. Run /bht-team:setup-project in a Claude Code session to write it."
 fi
 if [ ! -f "$DIR/.claude/bht-compliance.md" ]; then
-  cp "$HERE/templates/bht-compliance.md.template" "$DIR/.claude/bht-compliance.md"
+  cp "$TEAM/templates/bht-compliance.md.template" "$DIR/.claude/bht-compliance.md"
   echo "Compliance doc: $DIR/.claude/bht-compliance.md created from template; fill it in"
 fi
 
 # Project placement from cloud sessions: the dispatch-only relay workflow and the script it runs.
 mkdir -p "$DIR/.github/workflows"
-cp "$HERE/templates/.github/workflows/bht-project-sync.yml" "$DIR/.github/workflows/bht-project-sync.yml"
+cp "$TEAM/templates/.github/workflows/bht-project-sync.yml" "$DIR/.github/workflows/bht-project-sync.yml"
 cp "$HERE/scripts/project-sync.py" "$DIR/.github/bht-project-sync.py"
 echo "Project sync: $DIR/.github/workflows/bht-project-sync.yml and $DIR/.github/bht-project-sync.py (commit both)"
 echo "  Cloud sessions place issues in your GitHub Project through it once the BHT_PROJECT_TOKEN repo secret exists (setup-guides: github.md, part E)."
 echo "  Free baseline: in the Project, open Workflows, turn on Auto-add to project with the filter is:issue label:epic."
 
 if [ ! -f "$DIR/CLAUDE.md" ]; then
-  cp "$HERE/templates/CLAUDE.md.template" "$DIR/CLAUDE.md"
+  cp "$TEAM/templates/CLAUDE.md.template" "$DIR/CLAUDE.md"
   echo "CLAUDE.md created from template; fill in the placeholders"
 else
   echo "CLAUDE.md exists; add the 'Agent team', 'Repo facts for the agents', 'Projects', 'Deploy', 'Component registry' and 'Release and QA' sections from templates/CLAUDE.md.template if missing"
