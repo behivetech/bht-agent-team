@@ -24,10 +24,10 @@ The code must read the same no matter which agent wrote it, and a human must be 
 
 A generator carries the conventions: the skeleton, the package config, the docs and the class names. Something written by hand misses the files the build, the docs site and the reviewer expect, and nothing warns about it.
 
-- Before creating a component, package, app, page or doc, check the repo's generators: `generators` in `.claude/bht-profile.json` (detected from `gen:*` scripts, or from the plop config's generator names). Where the repo uses plop, read the generator names from its plopfile and generator folders. Never run bare `pnpm gen` to list them: it opens an interactive menu and waits.
+- Before creating a component, package, app, page or doc, check the repo's generators: `generators` in `.claude/bht-profile.json` (detected from `gen:*` scripts, or from the plop config's generator names). Where the repo uses plop, read the generator names from its plopfile and generator folders. Never run the generator command with no generator named to list them: it opens an interactive menu and waits.
 - Run the matching generator non-interactively, with its answers as arguments in order. Then edit what it wrote. Never rename or move a generated file.
 - When no generator fits, stop and ask the owner. Never write a new generator, hand-build the skeleton or copy an existing package as a starting point unless the owner says to.
-- A new repo starts from a public starter, not from scratch and not from a copy: `npx create-bht-component-registry` for a component registry, and `npx create-bht-app` for an app once it's published (until then, the official Turborepo starter setup-project suggests).
+- A new repo starts from a public starter, not from scratch and not from a copy: `create-bht-component-registry` for a component registry, and `create-bht-app` for an app once it's published (until then, the official Turborepo starter setup-project suggests). setup-project gives the command for each.
 
 ## Don't repeat yourself, and build for the next change
 

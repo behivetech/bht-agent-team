@@ -17,6 +17,8 @@ SETUP_COMMAND = re.compile(r"(?<![\w-])gh (?:label|project)(?![\w-])")
 SERVER_NAMES = ["issue-labels.sh", "bht-cli", "pr_context", "pr_diff", "post_review", "issue_read", "issue_list", "issue_comment",
                 "issue_labels", "github_get", "project_add_item", "project_set_field"]
 GUARDED = ["`Feature branch:`", "`Merge Story PRs into it:`"]
+# Starters that are run with npx; they begin like an operation and are not one.
+NOT_OPERATIONS = {"create-next-app", "create-bht-app", "create-bht-component-registry"}
 PLANNING = ["skills/planning-breakdown/SKILL.md", "skills/plan-epic/SKILL.md", "skills/plan-feature/SKILL.md", "agents/pm.md"]
 
 
@@ -109,7 +111,7 @@ class EveryActionIsAnOperation(unittest.TestCase):
     def test_nothing_shaped_like_an_operation_is_named_that_is_not_one(self):
         for rel, body in outside():
             for name in named(body):
-                if VERB.match(name) and name != "create-next-app":
+                if VERB.match(name) and name not in NOT_OPERATIONS:
                     self.assertIn(name, OPERATIONS, f"{rel}: {name}")
 
     def test_every_agent_that_names_an_operation_has_the_skill_loaded(self):

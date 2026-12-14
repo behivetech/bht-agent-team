@@ -1,6 +1,6 @@
 ---
 name: hipaa-compliance
-description: "HIPAA rules for BEhive Tech repos that handle health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's \"Data involved\" field names health data; otherwise skip it entirely. Preloaded into reviewer, backend and frontend."
+description: "HIPAA rules for BEhive Tech repos that handle health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's \"Data involved\" field names health data; otherwise skip it entirely. No agent preloads it: reviewer, security-reviewer, backend and frontend load it when it applies."
 user-invocable: false
 ---
 
@@ -19,7 +19,7 @@ Health information (conditions, treatment, appointments, notes, prescriptions, i
 1. **Vendors under a BAA only.**
    - PHI goes only to services with a signed business associate agreement: hosting, database, file storage, email, SMS, error reporting, analytics, AI.
    - The repo's compliance doc lists each vendor's BAA status. A vendor not on that list never receives PHI, including through logs or error reports.
-   - Outside code reviewers count: the reviewer does not send a PHI repo's diff to Codex unless the human has said a BAA covers it.
+   - Outside code reviewers count. Naming a second-opinion tool in the profile (`secondOpinion`) is not enough for a PHI repo: no diff leaves for the tool until a BAA covers it and the compliance doc records that in the tool's row, on the base branch. The reviewer checks the row before it asks, and the tool's script refuses without it. A reviewer that reads the whole pull request on its own (the Codex GitHub App, the Copilot fallback) is never asked about a PHI repo: it cannot be told to leave a file out, and the agreement covers one tool.
 2. **Audit log.**
    - Every create, read, update, delete and export of PHI writes an append-only audit event: who, what record, which action, when, from where.
    - The event holds identifiers, not the PHI itself, and the application cannot edit or delete it.

@@ -13,10 +13,14 @@ Produce a parent issue plus child issues in the issue-spec format, sized one PR 
 
 Before asking the user anything the code can answer, look: the stack and layout (CLAUDE.md, package.json, the top-level directories), the components or packages the feature would touch, existing issues and epics on the same area (`list-issues` with the keywords as `text` and `state` `all`), and the data model (schema files, migrations).
 
-Then two planning facts (planning-breakdown):
+Then three planning facts (planning-breakdown):
 
 - **The board.** Read CLAUDE.md `## Projects`. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on to the interview. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Do not guess one.
 - **The types.** Every issue is created with its `type` (`Feature`, `Story`, `Task`). How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
+- **The design step.** Read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
+  - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
+  - `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
+  - `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <https link>` line on the issue, posted from an account that may write to the repo: a line from anyone else does not count (work-issue, "The design step"). That team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
 
 Delegate a broad sweep to an Explore agent when the area is large; keep the conclusions, not the file dumps.
 
@@ -29,7 +33,7 @@ Ask only what the code cannot answer, in one AskUserQuestion call when possible 
 Show the plan in chat before creating anything:
 
 - The Feature: title, the Epic it belongs to (if any), the board it goes on (from `## Projects`, when the repo names one), brief (Why, Users, definition of done), the cross-cutting decisions with reasons.
-- The child issues in build order, each with: title, one line of What, gates (`needs-design`, `needs-contract`, or `ready`), `Blocked by` dependencies, and a size check (one PR).
+- The child issues in build order, each with: title, one line of What, gates (`needs-design` only when the profile has a design step, `needs-contract`, or `ready`), `Blocked by` dependencies, and a size check (one PR).
 - Slice as thin working features (a user can do one thing end to end), not by layer. Flag any issue that would exceed one PR and split it.
 - For UI work, the published `@behivetech` components each issue will reuse (frontend-standards, "Published components first"). When no published component fits and composing them isn't enough, draft a component proposal with every field frontend-standards lists ("When no published component fits"), show it with the plan, and ask separately whether to file it. File it only on their yes. Either way the issue that needs the component says so: the proposal's number when there is one, and that a temporary version is built meanwhile, in their registry or app-local as CLAUDE.md `## Component registry` says.
 

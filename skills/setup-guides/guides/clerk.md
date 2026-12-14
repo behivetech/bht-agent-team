@@ -21,7 +21,7 @@ Any page that needs a signed-in user, and any server code that checks who is cal
 
 ## Check it worked
 
-Restart the app (`pnpm dev`) and open the sign-in page. Sign up with a test address. The new user should appear in the Clerk dashboard under **Users** for the Development instance, and the app should show you as signed in.
+Restart the app (stop the dev server and start it again; the agent gives you the command, `commands.dev` in your repo's profile) and open the sign-in page. Sign up with a test address. The new user should appear in the Clerk dashboard under **Users** for the Development instance, and the app should show you as signed in.
 
 ## Common errors
 
