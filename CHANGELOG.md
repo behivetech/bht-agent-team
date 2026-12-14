@@ -2,7 +2,7 @@
 
 What changed in each release of the BEhive Tech agent team, in plain words, and whether you need to do anything afterwards. Newest first.
 
-To update, follow `docs/updating.md` in the repository: for a marketplace install that means moving the marketplace to the new release tag with `claude plugin` commands, and each entry's **After updating** says what else to do. The extras plugin's installer is an optional shortcut that needs Node: `npx @behivetech/agent-team@latest update` moves the plugins and refreshes a repo's setup, and `npx @behivetech/agent-team@latest init --update` refreshes a repo's own copy; both show the entries below that are new to you before they change anything.
+To update, follow `docs/updating.md` in the repository: for a marketplace install that means moving the marketplace to the new release tag with `claude plugin` commands, and each entry's **After updating** says what else to do. The extras plugin's installer is an optional shortcut that needs Node: `npx @behivetech/agent-team@latest update` moves the core plugin (and the extras when installed) and refreshes a repo's setup, and `npx @behivetech/agent-team@latest init --update` refreshes a repo's own copy; both show the entries below that are new to you before they change anything.
 
 ## 3.0.0
 

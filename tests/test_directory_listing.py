@@ -410,6 +410,27 @@ class ClosingReview(unittest.TestCase):
         self.assertIn("a child pull request into a feature branch", gate)
         self.assertIn("Child pull requests into a feature branch", (CORE / "skills" / "work-issue" / "SKILL.md").read_text())
 
+    def test_every_statement_of_the_human_gate_agrees(self):
+        schema = json.loads((CORE / "templates" / "bht-profile.schema.json").read_text())
+        firm = next(choice for choice in schema["$defs"]["firmRule"]["oneOf"] if choice.get("const") == "humanGates")["description"]
+        lines = lambda rel, start: [line for line in rel.read_text().splitlines() if line.startswith(start)]
+        statements = {
+            "schema humanGates": firm,
+            "setup-project table": lines(CORE / "skills" / "setup-project" / "SKILL.md", "| `humanGates` |")[0],
+            "CLAUDE.md template": lines(CORE / "templates" / "CLAUDE.md.template", "- Gates are the human's:")[0],
+            "issue-spec firm rule": lines(CORE / "skills" / "issue-spec" / "SKILL.md", "- **Human gates.**")[0],
+            "issue-spec status": lines(CORE / "skills" / "issue-spec" / "SKILL.md", "The human's labels (`design-approved`, `contract-approved`)")[0],
+            "README": lines(ROOT / "README.md", "- **Human gates.**")[0],
+        }
+        exception = "a child pull request into a feature branch, which an agent may merge when the owner authorized merging children for that Feature or epic"
+        for name, text in statements.items():
+            self.assertRegex(text, r"merg(e|ing) a pull request into the base branch", name)
+            self.assertIn(exception, text, name)
+        self.assertNotIn("and never merge.", statements["CLAUDE.md template"])
+        work = lines(CORE / "skills" / "work-issue" / "SKILL.md", "- Never add or remove `design-approved`")[0]
+        self.assertIn("Never merge, with one exception: a child PR into a feature branch", work)
+        self.assertIn("A PR into the base branch is always the human's to merge.", work)
+
     def test_the_team_doc_speaks_to_users(self):
         team = (ROOT / "docs" / "the-team.md").read_text()
         self.assertNotIn("a skill here, commit", team)

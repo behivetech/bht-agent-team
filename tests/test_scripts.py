@@ -1191,6 +1191,17 @@ class SetupProjectSyncOnlyOnYes(unittest.TestCase):
             self.assertEqual(pathlib.Path(repo, ".github", "bht-project-sync.py").read_text(), find_script("project-sync.py").read_text())
             self.assertNotIn("not added", r.stdout)
 
+    def test_a_leftover_script_without_the_workflow_does_not_bring_it_back(self):
+        with tempfile.TemporaryDirectory() as repo:
+            leftover = pathlib.Path(repo, ".github", "bht-project-sync.py")
+            leftover.parent.mkdir(parents=True)
+            leftover.write_text("leftover\n")
+            r = self.run_setup(repo, "--refresh")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse(pathlib.Path(repo, ".github", "workflows", "bht-project-sync.yml").exists())
+            self.assertEqual(leftover.read_text(), "leftover\n")
+            self.assertIn("Project sync: not added", r.stdout)
+
     def test_project_sync_flag_is_the_explicit_yes(self):
         with tempfile.TemporaryDirectory() as repo:
             r = self.run_setup(repo, "--refresh", "--project-sync")

@@ -97,7 +97,8 @@ fi
 # goes into a repo only on the owner's yes (--project-sync), or as a refresh of the copy the repo already has.
 SYNC_WORKFLOW="$DIR/.github/workflows/bht-project-sync.yml"
 SYNC_SCRIPT="$DIR/.github/bht-project-sync.py"
-if [ "$PROJECT_SYNC" = 1 ] || [ -f "$SYNC_WORKFLOW" ] || [ -f "$SYNC_SCRIPT" ]; then
+# The workflow alone decides a refresh: a leftover script without it does not bring the workflow back.
+if [ "$PROJECT_SYNC" = 1 ] || [ -f "$SYNC_WORKFLOW" ]; then
   mkdir -p "$DIR/.github/workflows"
   cp "$TEAM/templates/.github/workflows/bht-project-sync.yml" "$SYNC_WORKFLOW"
   cp "$HERE/scripts/project-sync.py" "$SYNC_SCRIPT"

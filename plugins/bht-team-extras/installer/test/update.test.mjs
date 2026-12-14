@@ -172,3 +172,32 @@ test("update reads the plain plugin list when the JSON one isn't there, and keep
   assert.equal(code, 0);
   assert.ok(system.calls.includes("claude plugin install bht-team-extras@bht-agent-team"));
 });
+
+test("when neither plugin list can be read, update does not claim the extras are absent", async () => {
+  const programs = { ...PROGRAMS, "claude plugin list --json": { status: 1 }, "claude plugin list": { status: 1 } };
+  const { code, system, text } = await run({ programs, files: { [MARKER]: "0.9.0\n" } });
+  assert.equal(code, 0);
+  assert.equal(system.calls.some((call) => call.startsWith("claude plugin install bht-team-extras")), false);
+  assert.match(text, /could not tell whether bht-team-extras@bht-agent-team was installed; if you had it, install it with `claude plugin install bht-team-extras@bht-agent-team`/);
+  assert.doesNotMatch(text, /isn't installed on this computer/);
+});
+
+test("an extras plugin that was installed but turned off is installed again and turned off again", async () => {
+  const listed = { stdout: JSON.stringify([{ id: "bht-team@bht-agent-team", enabled: true }, { id: "bht-team-extras@bht-agent-team", enabled: false }]) };
+  const { code, system, text } = await run({ programs: { ...PROGRAMS, "claude plugin list --json": listed, "claude plugin disable": {} }, files: { [MARKER]: "0.9.0\n" } });
+  assert.equal(code, 0);
+  const install = system.calls.indexOf("claude plugin install bht-team-extras@bht-agent-team");
+  const disable = system.calls.indexOf("claude plugin disable bht-team-extras@bht-agent-team");
+  assert.ok(install !== -1 && disable > install, system.calls.join("\n"));
+  assert.equal(system.calls.some((call) => call.startsWith("claude plugin enable")), false);
+  assert.match(text, /installed but turned off, so it was installed again and left off/);
+});
+
+test("a turned-off extras plugin in the plain list counts as installed, and a failed disable is reported", async () => {
+  const plain = "Installed plugins:\n\n  \u276f bht-team@bht-agent-team\n    Status: \u2714 enabled\n\n  \u276f bht-team-extras@bht-agent-team\n    Status: \u2718 disabled\n";
+  const programs = { ...PROGRAMS, "claude plugin list --json": { status: 1 }, "claude plugin list": { stdout: plain }, "claude plugin disable": { status: 1 } };
+  const { code, system, text } = await run({ programs, files: { [MARKER]: "0.9.0\n" } });
+  assert.equal(code, 0);
+  assert.ok(system.calls.includes("claude plugin install bht-team-extras@bht-agent-team"));
+  assert.match(text, /run `claude plugin disable bht-team-extras@bht-agent-team` to keep it off/);
+});
