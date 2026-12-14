@@ -226,5 +226,83 @@ class SetupScriptRegistryLine(unittest.TestCase):
         self.assertNotIn("Planning stops", r.stdout)
 
 
+def core(rel):
+    return (CORE / rel).read_text()
+
+
+def line_starting(rel, start):
+    return next(l for l in core(rel).splitlines() if l.lstrip().startswith(start))
+
+
+EXEMPT = "a component that never had a `getClassName` call"
+KIND = ("where the repo has no generator for that kind of thing", "where it has generators for that kind and none fits")
+
+
+class AStrangersRepo(unittest.TestCase):
+    """The behaviour the paper walk of a stranger's repo (criterion 4) changed, each held where it is written."""
+
+    def test_an_older_component_without_getclassname_keeps_its_own_way_in_every_place_that_reads_styles(self):
+        note = core("skills/frontend-standards/SKILL.md")
+        note = note[note.index("## Components written before blocks"):note.index("## Stylesheets")]
+        for phrase in ["**What \"its own way\" covers for a component that never had a `getClassName` call**", "how it builds its classes, the shape of its stylesheet, and the values that stylesheet already uses",
+                       "they do not apply to such a component", "uses the repo's design tokens where the repo has them",
+                       "Accessibility holds whatever its way, contrast included, in every repo", "A component the change adds is still a block while `styling` is on"]:
+            self.assertIn(phrase, note, phrase)
+        places = {
+            "frontend-standards, Stylesheets": line_starting("skills/frontend-standards/SKILL.md", "These are for the BEM `.module.scss`"),
+            "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/SKILL.md", "- **Fix what you open.**"),
+            "frontend-standards, tokens": line_starting("skills/frontend-standards/SKILL.md", "- **Colors only through design tokens**"),
+            "frontend agent": line_starting("agents/frontend.md", "- A component written before blocks keeps its own way"),
+            "reviewer, Blocks": line_starting("agents/reviewer.md", "- Blocks, on every component file"),
+            "reviewer, Inline styles and tokens": line_starting("agents/reviewer.md", "- Inline styles and tokens"),
+            "reviewer, Stylesheets": line_starting("agents/reviewer.md", "- Stylesheets, on every `.scss` file"),
+        }
+        for name, text in places.items():
+            self.assertIn(EXEMPT, text.lower().replace("`getclassname`", "`getClassName`"), name)
+        self.assertIn("that is the BEM `.module.scss` of a `getClassName` component", places["reviewer, Stylesheets"])
+        self.assertIn("It holds in every repo: the level is a setting and having a target is not", core("agents/reviewer.md"))
+
+    def test_generators_are_read_kind_by_kind_everywhere(self):
+        for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
+            for phrase in KIND:
+                self.assertIn(phrase, core(rel), (rel, phrase))
+        self.assertIn("Where the repo has generators for components and none fits", core("skills/frontend-standards/SKILL.md"))
+        item_10 = line_starting("agents/reviewer.md", "10. **Generators**")
+        self.assertIn("A repo with no generator for that kind gets no finding here at all", item_10)
+        self.assertNotIn("When no generator fits the thing added, the PR body", item_10)
+        for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
+            self.assertNotIn("When no generator fits, stop", core(rel), rel)
+
+    def test_the_follow_up_issue_is_a_story_that_planning_says_is_one_pr(self):
+        follow = line_starting("skills/work-issue/SKILL.md", "- Title `chore: deferred review items from #<issue>`")
+        kind = re.search(r"the type `(\w+)`", follow).group(1)
+        self.assertEqual(kind, "Story")
+        row = line_starting("skills/planning-breakdown/SKILL.md", f"| **{kind}** |")
+        self.assertIn("**one PR**", row)
+        rule = line_starting("skills/planning-breakdown/SKILL.md", "- **The follow-up of a review**")
+        self.assertIn("is a Story: it is one PR and carries `ready`", rule)
+        self.assertIn("The follow-up of a review", core("skills/issue-spec/SKILL.md"))
+        self.assertIn("A review's follow-up Story", core("skills/audit-planning/SKILL.md"))
+        self.assertIn("that issue's Feature when it is a Story under one", follow)
+
+    def test_a_personal_repo_title_swaps_the_conventional_prefix_for_the_type(self):
+        tracker = core("skills/seams/github-tracker.md")
+        self.assertIn("in place of the conventional type and scope before the title's first colon", tracker)
+        self.assertIn("`feat(ui): Add a toggle` both become `Story: Add a toggle`", tracker)
+        self.assertIn("the type takes the place of the conventional type and scope before the first colon, `Story: <title>`", core("skills/plan-feature/SKILL.md"))
+
+    def test_an_in_review_draft_is_read_as_waiting_on_the_owner(self):
+        status = core("skills/status/SKILL.md")
+        self.assertIn("listed with the next action \"mark PR #<n> ready\" and never as ready to merge", status)
+        labels = {label["name"]: label["description"] for label in json.loads(core("templates/labels.json"))}
+        self.assertIn("left a draft for the owner to mark ready", labels["in-review"])
+        self.assertLessEqual(len(labels["in-review"]), 100)
+        step_4 = line_starting("skills/issue-spec/SKILL.md", "4. **Last action: release.**")
+        self.assertIn("with the PR still a draft and the handoff asking the owner to mark it ready", step_4)
+        self.assertTrue(line_starting("skills/work-issue/SKILL.md", "| `in-review` and the PR is still a draft").count("**gate**"))
+        walks = (EXTRAS / "installer/lib/team.mjs").read_text()
+        self.assertEqual(walks.count("(where it cannot, you mark it ready)"), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
