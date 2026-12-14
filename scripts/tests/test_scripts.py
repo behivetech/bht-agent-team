@@ -1391,9 +1391,9 @@ class ComponentsFirst(unittest.TestCase):
 
     def test_the_reviewer_flags_duplicates_upward_imports_and_wrong_levels(self):
         t = self.text("agents/reviewer.md")
-        line = next(l for l in t.splitlines() if "Published components first" in l)
-        for phrase in ["duplicates a published `@behivetech` component", "import upward", "wrong level"]:
-            self.assertIn(phrase, line, phrase)
+        check = t[t.index("   - Components, on every new or changed component file"):t.index("   - Stylesheets, on every `.scss` file")]
+        for phrase in ['"Published components first"', "duplicates a published `@behivetech` component", "import upward", "wrong level"]:
+            self.assertIn(phrase, check, phrase)
 
     def test_setup_project_offers_the_base_packages_and_wires_the_styles(self):
         t = self.text("skills/setup-project/repo-setup.md")
