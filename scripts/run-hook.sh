@@ -21,7 +21,7 @@
 
 NAME=${1:-}
 case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
-# .claude/bht/scripts -> .claude/bht/logs, and the repo that carries the copy three folders up.
+# From .claude/bht/scripts: the log folder is beside it, and the profile sits in .claude/, two folders up.
 LOGS=$HERE/../logs
 LOG=$LOGS/hooks.log
 PROFILE=$HERE/../../bht-profile.json

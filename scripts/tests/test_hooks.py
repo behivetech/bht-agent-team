@@ -30,6 +30,8 @@ HOSTILE_NAMES = ["a b.js", "it's.js", 'say "hi".js', "new\nline.js", "tab\there.
 
 WORK = None
 WORLDS = []
+# The first PATH folder of each awk: what reads the input is awk, whichever shell started it.
+AWKS = []
 
 
 def setUpModule():
@@ -48,6 +50,8 @@ def setUpModule():
                 continue
             seen.add(key)
             WORLDS.append((f"{shell_name}+{awk_name}", make_bin(f"{shell_name}-{awk_name}", shell, awk)))
+            if key[1] not in {os.path.realpath(os.path.join(folder, "awk")) for _name, folder in AWKS}:
+                AWKS.append(WORLDS[-1])
 
 
 def tearDownModule():
@@ -205,6 +209,65 @@ class Wiring(HookCase):
         for name, folder in WORLDS:
             for tool in FORBIDDEN:
                 self.assertIsNone(shutil.which(tool, path=folder), f"{name}: {tool}")
+
+
+class Reader(HookCase):
+    """_hook-lib.sh: the JSON reader and the path helper every hook stands on, held against Python's own."""
+    GET = '. "$1"; BHT_INPUT=$(cat); bht_json_get "$2"; status=$?; printf "%s" "$BHT_VALUE"; exit "$status"'
+    NORMALIZE = '. "$1"; bht_normalize "$2"; status=$?; printf "%s" "$BHT_PATH"; exit "$status"'
+    WORDS = ["file_path", "tool_input", "cwd", "a.b", "tool_input.file_path", "", "k", "\u00e9", 'q"', "b\\", "new\nline", "x y"]
+    PIECES = ["a", "/", ".", "..", " ", "\n", "\t", "\r", '"', "\\", "'", "$(x)", "`x`", "{", "}", "[", "]", ":", ",", "\u00e9", "\U0001f600", "\x1b", "\x7f", "\\n", '\\"',
+              "file_path", "\\u0041", "%s", "*", "-", "\x08", "\x0c", "\x01", "\x02", "\x1d"]
+
+    def shell(self, script, *args, raw=b"", bin_dir=None):
+        bin_dir = bin_dir or default_bin()
+        return subprocess.run([os.path.join(bin_dir, "sh"), "-c", script, "sh", str(SCRIPTS / "_hook-lib.sh"), *args], input=raw, capture_output=True, env={"PATH": bin_dir}, timeout=60)
+
+    def text(self, rng):
+        return "".join(rng.choice(self.PIECES) for _ in range(rng.randint(0, 12)))
+
+    def value(self, rng, depth=0):
+        kind = rng.randint(0, 9 if depth < 4 else 5)
+        if kind <= 2:
+            return self.text(rng)
+        if kind == 3:
+            return rng.choice([True, False, None])
+        if kind == 4:
+            return rng.choice([0, -1, 3.5, 1e21, -2.5e-7, 12345678901234567890])
+        if kind == 5:
+            return rng.choice([{}, [], "", "/"])
+        if kind <= 7:
+            return [self.value(rng, depth + 1) for _ in range(rng.randint(0, 4))]
+        return {rng.choice(self.WORDS + [self.text(rng)]): self.value(rng, depth + 1) for _ in range(rng.randint(0, 5))}
+
+    def test_it_reads_the_string_a_json_parser_reads(self):
+        rng = random.Random(28)
+        seen = {0: 0, 3: 0, 5: 0}
+        for round_ in range(260):
+            doc = self.value(rng, 3) if round_ % 9 == 0 else {rng.choice(self.WORDS): self.value(rng, 1) for _ in range(rng.randint(0, 4))}
+            if round_ % 3 and isinstance(doc, dict):
+                doc["tool_input"] = self.value(rng, 2) if round_ % 5 == 0 else {**{w: self.value(rng, 2) for w in rng.sample(self.WORDS, 3)}, "file_path": self.value(rng, 3 if round_ % 4 else 0)}
+            text = json.dumps(doc, ensure_ascii=bool(round_ % 2), indent=rng.choice([None, None, 1, "\t"]), separators=rng.choice([None, (",", ":"), (" , ", " : ")]))
+            inner = doc.get("tool_input") if isinstance(doc, dict) else None
+            found = inner.get("file_path", self) if isinstance(inner, dict) else self
+            want = (3, b"") if found is self else (5, b"") if not isinstance(found, str) or "\0" in found else (0, found.encode())
+            for name, folder in AWKS:
+                got = self.shell(self.GET, "tool_input.file_path", raw=text.encode(), bin_dir=folder)
+                self.assertEqual((got.returncode, got.stdout), want, f"{name}: {text}")
+            seen[want[0]] += 1
+        self.assertTrue(all(count > 20 for count in seen.values()), seen)
+
+    def test_a_path_is_normalized_the_way_a_path_library_does_it(self):
+        rng = random.Random(29)
+        parts = ["a", "b c", ".", "..", "", "..", ".", "x\ny", "...", ".hidden", "-dash", "$(x)", "é", " "]
+        for _ in range(150):
+            path = "/" + "/".join(rng.choice(parts) for _ in range(rng.randint(0, 9))) + rng.choice(["", "/", "\n", "/."])
+            want = "/" + os.path.normpath("/" + path).lstrip("/")
+            for name, folder in AWKS:
+                got = self.shell(self.NORMALIZE, path, bin_dir=folder)
+                self.assertEqual((got.returncode, got.stdout.decode()), (0, want), f"{name}: {path!r}")
+        for relative in ["", "a/b", "./a", "~/a", "C:\\a"]:
+            self.assertEqual(self.shell(self.NORMALIZE, relative).returncode, 3, relative)
 
 
 class Guard(HookCase):
