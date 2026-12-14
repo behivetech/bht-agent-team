@@ -32,6 +32,9 @@ undecided() {
 }
 
 BHT_INPUT=$(cat 2>/dev/null)
+# The JSON reader and path helpers every hook shares live in _hook-lib.sh, which ships beside this
+# script in the team's scripts folder. HERE is that folder, taken from the path this script was started
+# with ($0) and never from the hook input, so the input cannot point the hook at another file.
 [ -r "$HERE/_hook-lib.sh" ] || undecided "its helper file _hook-lib.sh is missing"
 . "$HERE/_hook-lib.sh"
 bht_project_dir

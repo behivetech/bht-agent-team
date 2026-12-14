@@ -103,9 +103,17 @@ else
   echo "CLAUDE.md exists; add the 'Agent team', 'Repo facts for the agents', 'Projects', 'Deploy', 'Component registry' and 'Release and QA' sections from templates/CLAUDE.md.template if missing"
 fi
 if ! grep -q '^## Projects' "$DIR/CLAUDE.md" || grep -q '<owner>/<number>' "$DIR/CLAUDE.md"; then
-  echo "Projects: CLAUDE.md lists no GitHub Project yet. Planning stops until '## Projects' names one (owner/number)."
+  echo "Projects: CLAUDE.md lists no GitHub Project yet. Planning still runs and places nothing on a board; add '## Projects' (owner/number) to have issues placed."
 fi
-# A registry of the owner's own is opt-in: CLAUDE.md '## Component registry' names it, or says off.
-if ! grep -q '^## Component registry' "$DIR/CLAUDE.md" || grep -q 'Component registry: <owner/repo' "$DIR/CLAUDE.md"; then
-  echo "Component registry: not chosen yet. setup-project explains what one is and asks; until then a component no published package covers is built in the app."
-fi
+# '## Component registry' belongs to one component source, `behivetech`, so the line is printed only
+# when the profile names that source. Any other value, no value and no profile: nothing to choose.
+COMPONENTS="$(python3 -I -c 'import json,sys
+try: v = json.load(open(sys.argv[1])).get("components", "")
+except Exception: v = ""
+print(v if isinstance(v, str) else "")' "$DIR/.claude/bht-profile.json" 2>/dev/null || true)"
+case "$COMPONENTS" in
+  behivetech | @behivetech | @behivetech/*)
+    if ! grep -q '^## Component registry' "$DIR/CLAUDE.md" || grep -q 'Component registry: <owner/repo' "$DIR/CLAUDE.md"; then
+      echo "Component registry: not chosen yet. setup-project explains what one is and asks; until then a component no published package covers is built in the app."
+    fi ;;
+esac

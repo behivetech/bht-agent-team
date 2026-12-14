@@ -230,7 +230,7 @@ test("a bht-team plugin turned on beside the copy gets a note, so the hooks don'
   assert.match(text, /The bht-team plugin is turned on in this repo's \.claude\/settings\.json/);
   const off = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": false } }) } });
   assert.doesNotMatch(off.text, /plugin is turned on/);
-  // The extras plugin counts as well, alone or beside the core one (#29).
+  // The extras plugin counts as well, alone or beside the core one.
   const extras = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team-extras@bht-agent-team": true } }) } });
   assert.match(extras.text, /The bht-team-extras plugin is turned on in this repo's \.claude\/settings\.json/);
   const both = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true, "bht-team-extras@bht-agent-team": true } }) } });

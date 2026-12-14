@@ -1,7 +1,7 @@
 {
   "name": "bht-team",
   "version": "2.1.0",
-  "description": "BEhive Tech agent team: pm, ux, frontend, backend, reviewer, security-reviewer, re-reviewer, test-runner, e2e-runner and qa subagents, the GitHub-issue workflow skills that drive them, the pii and hipaa compliance skills, and the lint hooks that keep every repo on the same standards. The optional bht-team-extras plugin adds the bht-cli MCP server, the Codex second opinion and the installer.",
+  "description": "An agent team for Claude Code: pm, ux, frontend, backend, reviewer, security-reviewer, re-reviewer, test-runner, e2e-runner and qa subagents, the issue workflow skills that drive them from a planned feature to a reviewed pull request with a person approving each gate, the personal-data and HIPAA compliance skills, and hooks that guard the lint config, lint each written file and trim long test output in a repo set up for the team. It works through the GitHub access you already have; the optional bht-team-extras plugin adds tools that need programs on your computer.",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
   "repository": "https://github.com/behivetech/bht-agent-team",
   "license": "MIT",

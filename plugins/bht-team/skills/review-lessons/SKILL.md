@@ -1,14 +1,14 @@
 ---
 name: review-lessons
-description: The classes of defect an outside reviewer (Codex) found in our own PRs after our reviewer had passed them, each written as a check to run against a diff, with the real case where it is public. Preloaded into reviewer, security-reviewer and re-reviewer, and into frontend and backend, which read it before writing code. Grows by one line for every confirmed second-opinion finding.
+description: The classes of defect an outside reviewer (a second opinion such as Codex) found in the agent team's own pull requests after the team's reviewer had passed them, each written as a check to run against a diff, with the real case where it is public. Preloaded into reviewer, security-reviewer and re-reviewer, and into frontend and backend, which read it before writing code. In the plugin's own repository it grows by one line for every confirmed second-opinion finding.
 user-invocable: false
 ---
 
 # Review lessons
 
-Every entry here is a defect that reached a second reviewer after ours had passed the PR. They are the checks we are demonstrably weakest at. Run each one that applies to the diff, deliberately, before writing the review; do not rely on noticing them while reading.
+Every entry here is a defect that reached a second reviewer after the team's own reviewer had passed the pull request, in the agent team's own repository and the repos it was first used on. They are the checks the reviewer is demonstrably weakest at, and they apply to any repo. Run each one that applies to the diff, deliberately, before writing the review; do not rely on noticing them while reading.
 
-How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
+How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review. In any other repo the line goes into the handoff instead (work-issue, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
 
 ## Who controls the input
 
@@ -106,7 +106,7 @@ A check, converter or inference that reads source code decides from its syntax; 
 When a change wraps a component, spreads the caller's props, or rebuilds how its output is made, list what the caller could set and see before, and check each still reaches the element.
 - Spreading `{...rest}` and then the component's own props drops the caller's `accessibilityLabel`, handlers or `hitSlop`; spread defaults first, merge with `??`, or chain handlers.
 - Wrapping a pressable in an outer `Pressable` forwards `disabled` and makes the inner one `accessible={false}`, or a disabled trigger still fires and screen readers find two buttons; a test changed to `getAllByRole(…)[0]` hides exactly this.
-- A rewrite of how class names are built, a conversion to a block included, keeps every class the old code emitted, including the default variant's modifier that has no rule (`BHT__Skeleton--text`): a block gives a class only to a variant it declares, so declare that one empty, and compare the old and new output for the default props.
+- A rewrite of how class names are built, a conversion to a block included, keeps every class the old code emitted, including the default variant's modifier that has no rule (a `Skeleton--text`, for example): a block gives a class only to a variant it declares, so declare that one empty, and compare the old and new output for the default props.
 
 ## What the page actually loads
 
