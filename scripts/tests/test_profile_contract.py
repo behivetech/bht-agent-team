@@ -748,7 +748,11 @@ class Setup(unittest.TestCase):
     def test_github_is_reached_in_one_marked_place(self):
         direct = section("GitHub, directly", REPO_SETUP)
         self.assertIn("This section is the only place where setup talks to GitHub itself", direct)
-        self.assertIn("only until the tracker seam gives every skill one way to do it", direct)
+        # The seams skill (issue #18) leaves the labels and the board to setup, on purpose, and says so; setup says it back.
+        self.assertIn("the tracker seam leaves them out on purpose (the seams skill, What is outside the seams)", direct)
+        outside_the_seams = (ROOT / "skills" / "seams" / "SKILL.md").read_text()
+        self.assertIn("- **Setup.** Creating the labels and listing or creating a board happen once, in the setup conversation, and its commands stay there.", outside_the_seams)
+        self.assertIn("with an adapter, skip it with one line", direct)
         for command in ["gh label list", "gh label create", "gh project list"]:
             self.assertIn(command, direct, command)
         self.assertIn("with `connector`, the connector's own tools", direct)

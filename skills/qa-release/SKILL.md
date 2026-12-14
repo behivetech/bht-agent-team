@@ -2,12 +2,12 @@
 name: qa-release
 description: Prepare a release for the owner's merge. Runs the qa agent on the release pull request (from `branches.staging` into `branches.production` in the repo's profile), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. QA and the deploy step run only when the profile names them, and with `qa` or `hosting` set to `none` that step is reported as skipped in one line.
 argument-hint: <pr number> [--repo owner/name]
-allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read, Grep, Glob
+allowed-tools: Bash(gh *), Bash(test *), Read, Grep, Glob
 ---
 
 # QA release $ARGUMENTS
 
-Run QA on pull request $0. You are the orchestrator; the `bht-team:qa` agent does the checking. Load the issue-spec skill if it is not already in context. Everything goes over `gh api` REST; the cloud proxy rejects `gh pr` and `gh issue`. `gh api` has no `--repo` flag: when `--repo owner/name` is given, run every command with `GH_REPO=owner/name` set and pass `--repo` only to `issue-labels.sh`.
+Run QA on pull request $0. You are the orchestrator; the `bht-team:qa` agent does the checking. Load the issue-spec and seams skills if they are not already in context: every read and write of the pull request and of an issue below is an operation of the seams skill, named and never written as a command. When `--repo owner/name` is given, every operation runs against that repository (on GitHub, the seams skill's `github.md` says how).
 
 ## 0. Which release steps run
 
@@ -29,10 +29,7 @@ With `qa` set to `none`, give the two lines and stop: steps 1 to 5 are the QA ru
 
 ## 1. Read the state
 
-```
-gh api repos/{owner}/{repo}/pulls/$0 --jq '{state:.state,head:.head.ref,base:.base.ref,sha:.head.sha,labels:[.labels[].name],body:.body}'
-gh api --paginate repos/{owner}/{repo}/issues/$0/comments --jq '.[] | {id:.id,body:.body}'
-```
+`read-pull-request` on pull request $0: its state, its head and base branches, its head sha, its labels, its body and its comments.
 
 Stop and say so when:
 
@@ -47,23 +44,22 @@ Then check the environment: `test -n` each of the three QA variables by name; ne
 
 Claim one object, so the board shows who is working on what: the release's tracking issue when the PR body has exactly one `Refs #n` line, otherwise the PR itself. Call it the claim target. If the claim target already carries `in-progress`, a run is active (or one stopped without releasing, which `/status` flags as stale after a day): do not start a second agent against the same staging data. Say so with the claim target's latest comment time and stop; the user clears the stale label by hand when the earlier run is known dead. The one exception is the label-only repair from step 1 (a complete report for the current head with wrong labels): no agent runs there, so reuse the stale claim, do the repair, and release it in step 4. A `Refs` line is the tracker, never a shipped issue; the shipped issues are the `Closes #n` lines, which the agent reads.
 
-```
-"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove blocked --add in-progress
-```
+Claim it in one call, removing `blocked` and adding `in-progress`: `set-status` when the claim target is the tracking issue, `label-pull-request` when it is the pull request.
 
 Clear `blocked` on the PR too when the target is the tracking issue and the PR carries it: a retry after a blocked run is a resume (issue-spec, Keeping the status current). The `qa` agent sets the verdict labels on the PR; `in-progress` is yours to add and remove.
 
 ## 3. Run the agent
 
-Launch `bht-team:qa` in the foreground with only: the PR number, the repo, and the head sha. It reads the PR body, the issues, the QA notes and the environment itself; do not paste them. It returns the verdict, the comment link, the failed rows, the scope line and its open questions.
+Launch `bht-team:qa` in the foreground with only: the PR number, the repo, and the head sha. When this session reaches the code host only by a way the agent's tools do not hold (a connector, say), add what `read-pull-request` returned, since the agent cannot read it itself. It reads the PR body, the issues, the QA notes and the environment itself; do not paste them. It returns the verdict, the comment link, the failed rows, the scope line and its open questions.
 
 The agent sizes the smoke pass itself. When the app's QA notes have the section "Which steps a release needs", it always runs the core steps, runs an area's steps only when the shipped issues or the release diff touch that area, runs everything when something shared changed or when in doubt, trims the setup to what the chosen steps need, and gives a release that does not change the app only the core steps. After a fix lands on the head branch it re-checks only the rows that failed and the areas the fix touched, and carries the other rows over from the report of the earlier head. The shipped issues' acceptance criteria are all verified regardless. When the notes have no such section, it runs the whole checklist, as before. Do not tell it which steps to run or skip; that decision comes from the notes.
 
 Then verify its work rather than trust the summary. Re-read the PR first: if `.head.sha` is no longer the sha you launched with, a push landed during the run. Remove any verdict label the agent set (`qa-passed`, `qa-failed`), re-add `qa-review` to the PR (the agent already removed it), add a line to the handoff, and run step 3 again on the new head (once). If the head moves a second time, treat it as step 5: release `in-progress` on the claim target, post the handoff saying the head keeps moving, Next label `qa-review`, and stop. Otherwise:
 
+- First post what the agent handed back. When its tools could not reach the code host, it returns the report and the label change instead of posting them (seams, An agent that cannot reach the implementation): post the report with `comment-on-pull-request`, the body unchanged, then set the label with `label-pull-request`. Only then check the rest of this list. Reason: a returned report is not on the pull request yet, so checking first would read a finished run as one that left no report.
 - A complete report comment exists on the PR, starts with the marker `<!-- qa-report -->` and carries the head sha.
 - When the report has a `**Scope:**` line (the notes have the scope section): every smoke step of the notes is still a row, as run, as `not run: area unchanged`, or as carried with the head it came from; every criterion of every shipped issue is a row with a result or a carry; and a `failed` verdict does not rest on an `area unchanged` row. A step missing from the table is an incomplete report: go to step 5.
-- The PR carries exactly one of `qa-passed` and `qa-failed`, it matches the verdict line, and `qa-review` is gone. If not, correct it with `"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <pr> --remove qa-review --remove qa-passed --remove qa-failed --add <right>`. When step 1 found a complete report for this head with wrong labels, this repair is the whole run: skip the agent and go to step 4.
+- The PR carries exactly one of `qa-passed` and `qa-failed`, it matches the verdict line, and `qa-review` is gone. If not, correct it with one `label-pull-request` call: remove `qa-review`, `qa-passed` and `qa-failed`, and add the right one. When step 1 found a complete report for this head with wrong labels, this repair is the whole run: skip the agent and go to step 4.
 
 If the agent failed, stopped without a report, or posted an incomplete report, go to step 5 as blocked.
 
@@ -85,13 +81,9 @@ Post one comment on the claim target (the issue, or the PR when there is no trac
 `qa-passed` or `qa-failed`
 ```
 
-Then release in one command, removing only what you added:
+Then release, removing only what you added: `in-progress`, with the operation that claimed it.
 
-```
-"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove in-progress
-```
-
-The verdict label lives on the PR only (issue-spec, Labels and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. Then the deploy line from step 0: `deploy skipped: the profile names no host`, or the host and the command the owner starts once the release is merged. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
+The verdict label lives on the PR only (issue-spec, Statuses and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. Then the deploy line from step 0: `deploy skipped: the profile names no host`, or the host and the command the owner starts once the release is merged. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
 
 ## 5. Blocked
 

@@ -1208,8 +1208,8 @@ class SetupProjectIssueTemplate(unittest.TestCase):
 
 
 class PlanningProjects(unittest.TestCase):
-    """Issue #37: every planning flow needs ## Projects, places issues through the bht-cli tools,
-    and handles personal repos with title prefixes."""
+    """Issue #37, as changed by #21: a board is optional. Every planning flow reads ## Projects, places issues with
+    the optional `place-on-board` when the repo names a board, and plans anyway when it names none."""
     SKILLS = REPO_ROOT / "skills"
 
     def text(self, rel):
@@ -1221,19 +1221,24 @@ class PlanningProjects(unittest.TestCase):
             self.assertNotIn("gh project item-add", t, rel)
             self.assertNotIn("gh issue list", t, rel)
 
-    def test_planning_flows_place_issues_with_the_bht_cli_tool_and_stop_without_projects(self):
+    def test_planning_flows_place_issues_with_place_on_board_and_go_on_without_a_board(self):
         for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
             t = self.text(rel)
-            self.assertIn("project_add_item", t, rel)
-            self.assertRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)  # the stop is tied to a missing ## Projects
+            self.assertIn("`place-on-board`", t, rel)
+            self.assertNotIn("project_add_item", t, rel)
+            self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
+            self.assertNotRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)
 
     def test_owner_type_and_prefixes_are_covered(self):
         rules = self.text("skills/planning-breakdown/SKILL.md")
-        self.assertIn(".owner.type", rules)
         for prefix in ["Epic: ", "Feature: ", "Story: ", "Task: "]:
             self.assertIn(prefix, rules)
+        # Who owns the repo is read inside the GitHub implementation of `create-issue` (issue #18): the planning
+        # skills pass a type and leave the rest to the seams skill.
+        self.assertIn(".owner.type", self.text("skills/seams/github-tracker.md"))
         for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            self.assertIn(".owner.type", self.text(rel), rel)
+            self.assertNotIn(".owner.type", self.text(rel), rel)
+            self.assertIn("How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).", self.text(rel), rel)
 
     def test_the_claude_md_template_has_a_projects_section_with_owner_number(self):
         t = self.text("templates/CLAUDE.md.template")
@@ -1529,8 +1534,11 @@ class ComponentProposals(unittest.TestCase):
         for field in self.FIELDS:
             self.assertIn(field, s, field)
         self.assertIn("Only on their yes", s)
-        self.assertIn("repos/behivetech/bht-agent-team/issues", s)
-        self.assertIn("labels[]=component-proposal", s)
+        # The call itself is a GitHub command, so it lives in the seams skill's GitHub reference (issue #18).
+        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", s)
+        reference = (REPO_ROOT / "skills" / "seams" / "github-tracker.md").read_text()
+        self.assertIn("gh api -X POST repos/behivetech/bht-agent-team/issues", reference)
+        self.assertIn("labels[]=component-proposal", reference)
         self.assertIn("On a no, file nothing", s)
 
     def test_the_temporary_version_goes_where_the_registry_section_says(self):

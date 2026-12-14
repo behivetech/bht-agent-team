@@ -11,11 +11,9 @@ Turn issue $0 into the full issue-spec format without losing a word the author w
 
 ## 1. Read
 
-```
-gh issue view $0 --json title,body,labels,comments
-```
+`read-issue` on issue $0 (the `bht-team:seams` skill): its title, body, statuses and comments.
 
-Read the epic if a Part of line exists, and the repo areas the title names (CLAUDE.md, the packages or components mentioned, the schema when data is involved). Search existing issues for duplicates or related work: `gh issue list --search "<keywords>" --state all --limit 10`.
+Read the epic if a Part of line exists, and the repo areas the title names (CLAUDE.md, the packages or components mentioned, the schema when data is involved). Search existing issues for duplicates or related work: `list-issues` with the keywords as `text` and `state` `all`.
 
 ## 2. Draft
 
@@ -29,19 +27,18 @@ What remains unanswerable from the code goes into one AskUserQuestion call with 
 
 Show the full body in chat, then on the user's yes:
 
-```
-gh api -X PATCH repos/{owner}/{repo}/issues/$0 -F body=@<scratchpad file>
-"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" $0 --add <needs-design|needs-contract|ready>
-```
+1. `update-issue` with the new body.
+2. `set-status`: add `needs-design`, `needs-contract` or `ready`.
 
 `needs-design` only in a repo whose profile has a design step (`design` is an object); with `design: none` the choice is `needs-contract` or `ready`.
 
-Both go over REST, so they work in cloud sessions, where `gh issue edit` is rejected.
+A line of the author's body that holds `Feature branch:` or `Merge Story PRs into it:` goes into the new body exactly as it was. `update-issue` refuses a body that adds, rewords or drops one, because those two lines decide where pull requests go and whether an agent may merge them (seams, rule 5).
 
-Add `epic` if the issue turned out to be more than one PR, and tell the user it should be split with `/bht-team:plan-feature`.
+When the issue turned out to be more than one PR, set its type to `Epic` with `update-issue`, and tell the user it should be split with `/bht-team:plan-feature`.
 
 ## Rules
 
 - Never delete the author's text; restructure it.
+- Never add, change or remove a `Feature branch:` or `Merge Story PRs into it:` line. Only the owner's own request in the conversation does that.
 - Acceptance criteria must be testable statements, one per line, each with a checkbox.
 - Do not start building.
