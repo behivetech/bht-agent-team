@@ -1,12 +1,12 @@
 ---
 name: pii-compliance
-description: "The personal-data rules every BEhive Tech repo follows, written as checks against a diff: inventory, minimum necessary, where personal data must never go, access, storage, lifecycle, third parties, test data. Applies to every repo and every PR, whatever the repo's compliance profile says. Preloaded into reviewer, backend and frontend; load it for any work that touches user data. HIPAA repos add hipaa-compliance on top."
+description: "The personal-data rules, written as checks against a diff: inventory, minimum necessary, where personal data must never go, access, storage, lifecycle, third parties, test data. Applies to every repo and every PR, whatever the repo's compliance profile says. Preloaded into reviewer, backend and frontend; load it for any work that touches user data. HIPAA repos add hipaa-compliance on top."
 user-invocable: false
 ---
 
 # Personal data (PII)
 
-Every repo handles personal data sooner or later: a sign-up form, a contact email, a log line with an IP. These rules apply everywhere, with no opt-out. They are written so a builder can follow them and the reviewer can check them against a diff. Each repo's own specifics (its inventory of personal fields, its vendors, its rules and accepted exceptions) live in its compliance doc, `.claude/bht-compliance.md` unless `compliance.doc` in `.claude/bht-profile.json` says otherwise. These rules set the floor; the doc wins on specifics and may be stricter, never looser. They line up with GDPR and CCPA principles, but they are engineering rules, not legal advice: anything they do not settle goes to the human as an open question.
+Every repo handles personal data sooner or later: a sign-up form, a contact email, a log line with an IP. These rules apply everywhere, with no opt-out. **In every repo:** they are firm: no rule group in the profile's `standards.off` and no other key turns one off, and `compliance.data: none` states a fact about the repo and is not a switch. Reason: almost every repo ends up holding personal data, and a leak cannot be taken back. They are written so a builder can follow them and the reviewer can check them against a diff. Each repo's own specifics (its inventory of personal fields, its vendors, its rules and accepted exceptions) live in its compliance doc, `.claude/bht-compliance.md` unless `compliance.doc` in `.claude/bht-profile.json` says otherwise. These rules set the floor; the doc wins on specifics and may be stricter, never looser. They line up with GDPR and CCPA principles, but they are engineering rules, not legal advice: anything they do not settle goes to the human as an open question.
 
 ## What counts
 
