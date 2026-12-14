@@ -12,7 +12,7 @@ The team's templates are in `${CLAUDE_PLUGIN_ROOT}/templates`.
 
 ## GitHub, directly
 
-This section is the only place where setup talks to GitHub itself, and it is here only until the tracker seam gives every skill one way to do it. Nothing outside this section runs a GitHub command. Use the access the profile's `github` key names: with `gh`, the commands below; with `connector`, the connector's own tools for the same thing. When the session has neither, or the connector has no tool for a step, skip that step with one line saying what to do by hand.
+This section is the only place where setup talks to GitHub itself. Creating the workflow labels and listing or creating a board are setup's own steps: the tracker seam leaves them out on purpose (the seams skill, What is outside the seams), because they happen once per repo, here, and no agent repeats them. Everything else the team needs from GitHub is an operation of that skill. Nothing outside this section runs a GitHub command. It applies when the profile's `tracker` is `github`; with an adapter, skip it with one line that points to the `Setup` part of the adapter file, which says what must exist before the first call. Use the access the profile's `github` key names: with `gh`, the commands below; with `connector`, the connector's own tools for the same thing. When the session has neither, or the connector has no tool for a step, skip that step with one line saying what to do by hand.
 
 **The workflow labels.** The agents keep an issue's status in labels, so the labels must exist before the first issue is planned.
 
@@ -28,7 +28,7 @@ A label that fails is reported with its name and the reason (the signed-in accou
 - To list the owner's Projects: `gh project list --owner <owner> --format json --jq '.projects[] | "\(.number)\t\(.title)"'`. It needs the `project` scope and cannot run in a cloud session: there, ask for the Project's address instead.
 - Ask which Project or Projects the repo plans in, what each covers (everything, or which modules or paths) and the milestone names in use. Never record a Project the person did not name.
 - When none fits and they want one, only on their yes: `gh project create --owner <owner> --title "<title>" --format json --jq .number`, then `gh project link <number> --owner <owner> --repo <repo name>`. In a cloud session, walk them through setup-guides `github.md`, part F.
-- Placing issues on the board from a cloud session needs the project sync workflow and the `BHT_PROJECT_TOKEN` repo secret (setup-guides `github.md`, part E). Only when they plan from cloud sessions, and on their yes, copy `${CLAUDE_PLUGIN_ROOT}/templates/.github/workflows/bht-project-sync.yml` to `.github/workflows/bht-project-sync.yml` and `${CLAUDE_PLUGIN_ROOT}/scripts/project-sync.py` to `.github/bht-project-sync.py`. The workflow runs only when it is started.
+- Placing issues on the board from a cloud session works only through the extras plugin's server, which starts the project sync workflow and needs the `BHT_PROJECT_TOKEN` repo secret (setup-guides `github.md`, part E). Without that server a cloud session skips placement with a note that says how to place the issues later. Only when they plan from cloud sessions with the extras plugin, and on their yes, copy `${CLAUDE_PLUGIN_ROOT}/templates/.github/workflows/bht-project-sync.yml` to `.github/workflows/bht-project-sync.yml` and `${CLAUDE_PLUGIN_ROOT}/scripts/project-sync.py` to `.github/bht-project-sync.py`. The workflow runs only when it is started.
 - Either way, suggest the free baseline: in the Project, **Workflows**, then **Auto-add to project**, with the filter `is:issue label:epic`.
 
 ## The files
@@ -55,7 +55,7 @@ When the doc exists, keep everything in it; add rows for new fields or vendors t
 - `Publishes to npm:` is `no` when the package, or every workspace package, is `"private": true`; otherwise ask, and write `yes` with the scope.
 - A placeholder the repo has no value for is not filled with a guess: delete its line, and say in your summary which lines you left out.
 - `## Component registry` is kept only when `components` is `behivetech`; with any other value leave the section out.
-- `## Projects` gets one row per Project the person named above. With no board, leave the placeholder and say that planning asks when it first needs one.
+- `## Projects` gets one row per Project the person named above. With no board, leave the placeholder and say that planning goes on without one, and that naming a Project here later is all it takes.
 - When `CLAUDE.md` already exists, add the "Agent team" and "Repo facts for the agents" sections from the template and leave the rest alone, with one exception: when Commands has no `Lint config:` line, add it from the template and fill it in, because coding-standards sends the agents there.
 - The template holds no setting the profile holds. Do not write the design choice, the QA settings, the host or the branch flow into `CLAUDE.md`: each lives in the profile, in one place.
 
