@@ -114,7 +114,7 @@
       ]
     },
     "e2e": {
-      "description": "End-to-end tests. `none`: a pull request opens without waiting for an end-to-end run, and the handoff says the step was skipped. Otherwise an object that names the tool and says how a run finds the app; the command itself is `commands.e2e`. Default: `none`, because no step may wait on a tool the repo has not named.",
+      "description": "End-to-end tests. `none`: a pull request is marked ready without waiting for an end-to-end run, and the handoff says the step was skipped. Otherwise an object that names the tool and says how a run finds the app; the command itself is `commands.e2e`. Default: `none`, because no step may wait on a tool the repo has not named.",
       "oneOf": [
         { "const": "none", "description": "No end-to-end step." },
         {

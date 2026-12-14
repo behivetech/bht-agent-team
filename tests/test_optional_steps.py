@@ -288,14 +288,14 @@ class SecondOpinionNone(unittest.TestCase):
 
 
 class E2eNone(unittest.TestCase):
-    """Given `e2e: none`, when a build is reviewed clean, then the pull request opens without waiting for an
-    end-to-end check, and the handoff says the step was skipped."""
+    """Given `e2e: none`, when a build is reviewed clean, then the pull request is marked ready without waiting for
+    an end-to-end check, and the handoff says the step was skipped."""
     SKILL = "skills/work-issue/SKILL.md"
 
     def test_the_pull_request_opens_and_nothing_waits(self):
         when = between(self.SKILL, "### When e2e runs", "E2E is the slowest and costliest check")
         for phrase in ["Read `e2e` in the profile first", "in a profile in the old format, when it has no `e2e` object",
-                       "the pull request opened on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
+                       "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:
             self.assertIn(phrase, when, phrase)
         gate = line(self.SKILL, "| `in-review`, the posted verdict is clean and stands for the current head (including")

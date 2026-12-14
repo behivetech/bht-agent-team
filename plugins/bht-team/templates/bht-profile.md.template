@@ -122,7 +122,7 @@ QA checks the release pull request from `branches.staging` into `branches.produc
 | `commands.lintFile` | The lint hook does nothing. |
 | `design` | There is no design gate. Planning never marks an issue as needing design, and work goes straight to the build. |
 | `secondOpinion` | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company. |
-| `e2e` | A pull request opens without waiting for an end-to-end run, and the handoff says the step was skipped. |
+| `e2e` | A pull request is marked ready without waiting for an end-to-end run, and the handoff says the step was skipped. |
 | `qa` | Release preparation reports QA as skipped. |
 | `hosting` | Release preparation reports the deploy step as skipped, and no agent looks for a preview. |
 | `components` | No catalog is searched and no reuse finding is raised. |

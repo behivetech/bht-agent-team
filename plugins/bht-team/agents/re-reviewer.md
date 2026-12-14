@@ -5,7 +5,9 @@ model: sonnet
 effort: medium
 skills:
   - bht-team:seams
+  - bht-team:issue-spec
   - bht-team:coding-standards
+  - bht-team:frontend-standards
   - bht-team:review-lessons
 tools: Read, Grep, Glob, Bash, mcp__plugin_bht-team-extras_bht-cli__pr_context, mcp__plugin_bht-team-extras_bht-cli__pr_diff, mcp__plugin_bht-team-extras_bht-cli__github_get
 color: yellow
@@ -27,7 +29,7 @@ Exactly three things:
 
 1. **Each root cause in the report.** Not the examples under it: the cause. For each group, confirm the fix closes every instance, including the ones the report did not list. Search for the pattern yourself (`git grep` at H over the files the cause can reach), because a fix that patches the listed file:lines and leaves the same mistake two files over is the defect this team keeps paying for. An unclosed cause stays must-fix, with the instances that are still open.
 2. **The test for the kind.** The fix brief asked for one test that fails on the whole class, not one per example. A fix with no test, or with a test that only pins the listed instances, is must-fix when the behaviour can regress; name the case the test does not cover.
-3. **The fix delta itself** (`git diff S..H`, every changed file read in full at H): correctness, the guards the base path already had, fail-closed error paths, cleanup on every exit, and the standards the changed lines are held to (no `eslint-disable` without a one-line reason, no lint-config edit, class names built as frontend-standards says (a new component's styles as a block), no magic numbers, i18n for every string). A rule whose group is in `standards.off` in the base branch's profile is not raised (issue-spec, "Rule groups"); the security and correctness checks hold in every repo. Walk the preloaded review-lessons skill against the delta, one heading at a time.
+3. **The fix delta itself** (`git diff S..H`, every changed file read in full at H): correctness, the guards the base path already had, fail-closed error paths, cleanup on every exit, and the standards the changed lines are held to (no `eslint-disable` without a one-line reason, no lint-config edit, class names built as frontend-standards says (a new component's styles as a block), no magic numbers, i18n for every string (unless `standards.i18n` is `none`)). A rule whose group is in `standards.off` in the base branch's profile is not raised (issue-spec, "Rule groups"); the security and correctness checks hold in every repo. Walk the preloaded review-lessons skill against the delta, one heading at a time.
 
 Nothing else. A new should-fix or nit on code the fix did not touch goes under Deferred for the follow-up issue, never into the verdict and never into another round. A problem the earlier report already decided is not reopened.
 

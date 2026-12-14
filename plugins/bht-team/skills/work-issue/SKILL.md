@@ -207,7 +207,7 @@ The same pattern, whatever moved the head or asked for a change: the owner's com
 
 ### When e2e runs
 
-Read `e2e` in the profile first. When it is `none` (or the key is missing; in a profile in the old format, when it has no `e2e` object), there is no end-to-end step: the pull request opened on the clean review without waiting for one, `bht-team:e2e-runner` is never launched, no `run-e2e` label is added, the last gate does not wait for an end-to-end result, and the handoff and your report carry the line `e2e skipped: the profile names no end-to-end tool`. Reason: no step may wait on a tool the repo has not named. The rest of this section applies only when the profile has an `e2e` object.
+Read `e2e` in the profile first. When it is `none` (or the key is missing; in a profile in the old format, when it has no `e2e` object), there is no end-to-end step: the pull request is marked ready on the clean review without waiting for one, `bht-team:e2e-runner` is never launched, no `run-e2e` label is added, the last gate does not wait for an end-to-end result, and the handoff and your report carry the line `e2e skipped: the profile names no end-to-end tool`. Reason: no step may wait on a tool the repo has not named. The rest of this section applies only when the profile has an `e2e` object.
 
 E2E is the slowest and costliest check, so it runs on code that has already passed review, not beside it:
 - **First run:** after the PR is marked ready with a clean posted verdict (no open must-fix) on the current head, and only when the PR touches what e2e covers. A docs, config or agent-files PR needs none; say "e2e not needed: <why>" in the report.
