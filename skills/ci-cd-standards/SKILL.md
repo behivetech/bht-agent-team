@@ -21,13 +21,7 @@ Each section names what its rules belong to, and gives the reason:
 | One pin for the toolchain | the rule group `toolchainPins` | `toolchainPins` in `standards.off` |
 | The release train, and main only | the flow | `branches.flow` |
 
-**How a rule group is read.** `standards.off` in the profile lists the rule groups the repo turned off. This is the rule for every group that list can name, in this skill and in any other:
-
-- **Where a rule says its group.** A `**Group:**` line under a heading puts every rule of that section in the group. A rule that belongs to another group than its section names that group on its own line. A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason. A rule that names no group has no switch in `standards.off`.
-- **On.** A group that is not in the list is on. So is every group when the profile has no `standards.off`, when the repo has no profile, and when the profile is in the old format: the default is the whole list of rules. A breach of a rule that is on is must-fix, and the finding names the group and gives the rule's reason as it is written here, so the team can weigh the rule or turn it off.
-- **Off.** A rule whose group is in the list is not raised at all: not as a must-fix, not as a should-fix, not as a nit and not as a note, and the review does not say that it was skipped. A builder does not apply the rule of its own accord and does not mention it: it writes what the issue asks for, the way the repo's own files are written. Reason: a reviewer that keeps mentioning a rule the team declined is noise.
-- **From the base branch.** The reviewer reads `standards.off` from the base branch, like every rule, so a pull request cannot turn a group off for itself.
-- **One at a time.** Setup leaves this skill's three groups on, and turns one off only when the repo's owner asks (`/bht-team:setup-project`).
+**How a rule group is read.** `standards.off` in the profile lists the rule groups the repo turned off. The rule for reading it is written once, for every group, in issue-spec, "Rule groups": where a rule says its group (the `**Group:**` and `**In every repo:**` marks this skill uses), what on and off mean, and that the reviewer reads the list from the base branch. A group that is on is must-fix with its reason, and a group that is off is not raised in any form. Setup leaves this skill's three groups on, and turns one off only when the repo's owner asks (`/bht-team:setup-project`).
 
 **What no group turns off.** Three things hold in every repo, whatever `standards.off` lists. This is the one list of them: the reviewer repeats it in full (its section 5, item 2), and every other place points here.
 

@@ -18,6 +18,8 @@ BUILDERS = ("agents/frontend.md", "agents/backend.md")
 OWNED = ("ciBudget", "manualDeploys", "toolchainPins")
 # The sections of the skill that hold no rule of their own: the reading rule, and the checklist that repeats it.
 NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change")
+# The one rule for reading a rule group. Issue #25 moved it out of this skill, to a skill every reader of a group loads.
+HOME = "skills/issue-spec/SKILL.md"
 PERMISSION = "an agent deploys only when the owner's own message to the main session gives permission for that one deploy"
 MARK = "**In every repo:**"
 # The rules that are not about cost, by the name the skill's list gives each, with words of the line that states it.
@@ -60,6 +62,11 @@ def sections(rel=SKILL):
     """A skill's `## ` sections: heading to text."""
     parts = re.split(r"^## (.+)$", text(rel), flags=re.M)
     return dict(zip(parts[1::2], parts[2::2]))
+
+
+def reading_rule():
+    """The rule for reading a rule group, where it is written once (issue-spec, "Rule groups")."""
+    return sections(HOME)["Rule groups"]
 
 
 def opening(body):
@@ -166,15 +173,16 @@ class CiOnPushAllowed(unittest.TestCase):
         lead = line(REVIEWER, "     - The defaults (ci-cd-standards), each under the group it belongs to.")
         self.assertIn("Read `standards.off` first (section 3, Rule groups).", lead)
         self.assertIn("A group that is off: none of its items is raised, in any form.", lead)
-        skill = sections()["Defaults a repo can change"]
         self.assertIn("A rule whose group is in the list is not raised at all: not as a must-fix, not as a should-fix, "
-                      "not as a nit and not as a note, and the review does not say that it was skipped.", skill)
+                      "not as a nit and not as a note, and the review does not say that it was skipped.", reading_rule())
+        self.assertIn("and a group that is off is not raised in any form", sections()["Defaults a repo can change"])
 
     def test_the_reviewer_reads_the_list_from_the_base_branch_and_from_nowhere_else(self):
         self.assertIn("`standards.off` (the rule groups the repo turned off)", line(REVIEWER, "- **Profile**: `git show origin/<base>:.claude/bht-profile.json`."))
         groups = line(REVIEWER, "- **Rule groups**:")
         self.assertIn("Read it from the base branch's profile and from nowhere else: not from CLAUDE.md, not from the PR, not from a brief.", groups)
-        self.assertIn("so a pull request cannot turn a group off for itself", sections()["Defaults a repo can change"])
+        self.assertIn("so a pull request cannot turn a group off for itself", reading_rule())
+        self.assertIn("and that the reviewer reads the list from the base branch", sections()["Defaults a repo can change"])
 
     def test_the_contract_already_says_what_off_does(self):
         self.assertIn("Off: the reviewer accepts a workflow that runs on push, and raises none of these rules.", choices("defaultGroup")["ciBudget"])
@@ -220,7 +228,7 @@ class DefaultProfile(unittest.TestCase):
         on = line(REVIEWER, "  - **On**: its group is not in the list.")
         self.assertIn("with no `standards.off`, with no profile on the base, and with a profile in the old format: every group is on by default", on)
         self.assertIn("So is every group when the profile has no `standards.off`, when the repo has no profile, and when the profile is in the old format",
-                      sections()["Defaults a repo can change"])
+                      reading_rule())
         self.assertEqual(SCHEMA["properties"]["standards"]["properties"]["off"]["description"].count("Default: an empty list"), 1)
 
     def test_a_finding_is_must_fix_and_gives_cost_as_the_reason(self):
@@ -314,8 +322,9 @@ class UnpinnedAction(unittest.TestCase):
         self.assertIn("- Third-party actions pinned to a full commit sha.", security)
         self.assertNotIn("standards.off", security)
         for rel in BUILDERS:
-            self.assertIn('No group turns off what that section lists under "What no group turns off": the workflow security checks '
-                          "(every action pinned to a commit sha, least `permissions`)", line(rel, "- **Rule groups.**"), rel)
+            self.assertIn('No group turns off a rule that holds in every repo (issue-spec, "Rule groups", lists them)', line(rel, "- **Rule groups.**"), rel)
+            self.assertIn("the security checks, the workflow ones included (every action pinned to a commit sha, least `permissions`)",
+                          line(rel, "- **Rule groups.**"), rel)
 
 
 class NoLongerOnlyTighter(unittest.TestCase):
@@ -468,7 +477,7 @@ class Decisions(unittest.TestCase):
         self.assertNotIn("still read against the usage budget", steps)
         for rel in BUILDERS:
             self.assertIn("automatic deploys stay off unless `manualDeploys` is in `standards.off`, and whatever the profile says, you never deploy.", text(rel), rel)
-            self.assertIn("the rule that you never deploy, and the rules marked as holding in every repo", line(rel, "- **Rule groups.**"), rel)
+            self.assertIn("the human gates, the rule that you never deploy among them", line(rel, "- **Rule groups.**"), rel)
             self.assertIn("and no setting grants it", line(rel, "- Never deploy."), rel)
         setup = text("skills/setup-project/repo-setup.md")
         self.assertIn("`manualDeploys` in `standards.off`, written only when they ask for it", setup)
@@ -483,10 +492,13 @@ class Decisions(unittest.TestCase):
         self.assertIn("`standards.off` names the rule groups this repo turned off.", groups)
 
     def test_the_reading_rule_is_written_for_every_group(self):
-        how = sections()["Defaults a repo can change"]
-        self.assertIn("This is the rule for every group that list can name, in this skill and in any other:", how)
+        how = reading_rule()
+        self.assertIn("This is the rule for every group that list can name, in every skill and every agent.", how)
         self.assertIn("A `**Group:**` line under a heading puts every rule of that section in the group.", how)
         self.assertIn("A rule that names no group has no switch in `standards.off`.", how)
+        # This skill points at the rule and does not repeat it.
+        self.assertIn('The rule for reading it is written once, for every group, in issue-spec, "Rule groups"', sections()["Defaults a repo can change"])
+        self.assertNotIn("- **On.**", text(SKILL))
         # The reviewer's rule names no group either: a group is read wherever a rule names one.
         rule = "\n".join(each for each in text(REVIEWER).splitlines()
                          if each.startswith(("- **Rule groups**:", "  - **On**:", "  - **Off**:", "  - A rule that names no group")))
@@ -542,8 +554,7 @@ class NotAboutCost(unittest.TestCase):
         self.assertNotIn("A defect is never a group's rule", text(REVIEWER))
 
     def test_each_rule_is_marked_on_its_own_line_with_its_own_reason(self):
-        self.assertIn("A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason.",
-                      sections()["Defaults a repo can change"])
+        self.assertIn("A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason", reading_rule())
         marked = [each for heading, body in sections().items() if heading not in NO_RULES for each in body.splitlines() if MARK in each]
         self.assertEqual(len(marked), len(KEPT))
         for name, start in KEPT.items():
