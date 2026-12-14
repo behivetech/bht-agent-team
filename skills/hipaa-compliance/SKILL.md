@@ -1,6 +1,6 @@
 ---
 name: hipaa-compliance
-description: "HIPAA rules for BEhive Tech repos that handle health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's \"Data involved\" field names health data; otherwise skip it entirely. No agent preloads it: reviewer, security-reviewer, backend and frontend load it when it applies."
+description: "HIPAA rules for a repo that handles health data (PHI), layered on top of pii-compliance: PHI scope, BAA-covered vendors only, audit logging, access control, encryption, stricter minimum necessary, retention, breach path. Applies only when `compliance.data` in the repo's `.claude/bht-profile.json` or the issue's \"Data involved\" field names health data; otherwise skip it entirely. No agent preloads it: reviewer, security-reviewer, backend and frontend load it when it applies."
 user-invocable: false
 ---
 
@@ -8,7 +8,7 @@ user-invocable: false
 
 **First, decide if this applies.** It does only when `compliance.data` in the repo's `.claude/bht-profile.json` (read from the base branch) or the issue's "Data involved" field names health data. If neither does, stop reading here: pii-compliance alone applies.
 
-When it applies, every rule in pii-compliance still holds; these add to it and win where stricter. The repo's compliance doc (`.claude/bht-compliance.md` unless `compliance.doc` says otherwise) holds its specifics: the PHI inventory, the BAA status of each vendor, and accepted exceptions. These rules set the floor; the doc may be stricter, never looser. This is an engineering checklist, not legal advice: anything it does not settle goes to the human as an open question, and a builder records each item it walked under Decisions in the handoff.
+When it applies, every rule in pii-compliance still holds; these add to it and win where stricter. **In every repo:** wherever health data is declared, these rules are firm: no rule group in the profile's `standards.off` and no other key turns one off. Reason: the law gives no way to opt out. The repo's compliance doc (`.claude/bht-compliance.md` unless `compliance.doc` says otherwise) holds its specifics: the PHI inventory, the BAA status of each vendor, and accepted exceptions. These rules set the floor; the doc may be stricter, never looser. This is an engineering checklist, not legal advice: anything it does not settle goes to the human as an open question, and a builder records each item it walked under Decisions in the handoff.
 
 ## What counts as PHI
 

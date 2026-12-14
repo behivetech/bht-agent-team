@@ -23,6 +23,7 @@ One line each:
 
 - **Code standards:** small, readable, tested changes, so the next change is cheap.
 - **Atomic design:** screens built from small shared pieces, so the app stays consistent as it grows.
+- **A house style, stated:** the style rules (how a component is styled, atomic levels, the shape of the code, the backend layout, dark first) are on by default, and each gives its reason. A team that keeps its own conventions turns a group of them off in its profile, and the agents then never raise it. Accessibility, security and privacy have no switch.
 - **Components reused first:** the repo says where its components come from (the published `@behivetech` components are the house default, a library of your own works the same way), and the agents reuse from there instead of rebuilding a button for every app.
 - **Accessibility:** everyone can use what you ship, including people on a keyboard or a screen reader.
 - **Security:** every change is checked for the usual ways apps get broken into; risky ones get a second review.

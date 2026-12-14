@@ -47,7 +47,11 @@ Use `search_design_system` first and build from existing library components; cre
 
 Two hard rules: a design never introduces a raw color (bind a variable, adding it first if none fits) and never a detached copy of a component (add a variant or property to the main instead).
 
-Design dark first: dark is the default for every design. Draw both brands and a few light examples only for the first few layouts and for brand-specific designs; after that one version per design (dark, one brand), unless the issue or the repo's profile says otherwise. Keep brands separate: no color, mark or name of one brand inside another brand's frame.
+Design dark first (figma-design-system, "Screens" and "Brand pieces follow the mode"; rule group `darkFirst`): dark is the default for every design, and brand and scheme are switched by a mode, never by a copy. Draw both brands and a few light examples only for the first few layouts and for brand-specific designs; after that one version per design (dark, one brand), unless the issue says otherwise. Reason: one version of each screen is drawn and built, and the others follow from the theme.
+
+Read `standards.off` in the repo's profile before you draw; issue-spec, "Rule groups", says how a group is read, once for every group. `darkFirst` is the one group whose rules you carry. When the list does not name it, the rule is on, and so it is with no `standards.off`, no profile, or a profile in the old format. When the list names it, the repo declined the rule: do not apply it of your own accord and do not mention it, in the frames or in the handoff. Draw each design in the scheme and for the brands the issue names, or, when it names none, the ones the product's screens already use. Reason: a team that turned a rule off must not get it back through the designer.
+
+Keep brands separate: no color, mark or name of one brand inside another brand's frame. No group turns that off, nor the two hard rules above, nor an accessibility rule: a design is held to the repo's accessibility target, `standards.a11y` in the profile, in every repo.
 
 Design every state the acceptance criteria imply: empty, loading, error, success, and the responsive breakpoints the repo targets. Name frames `<issue number> / <screen> / <state>`.
 

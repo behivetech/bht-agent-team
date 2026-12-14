@@ -1,10 +1,12 @@
 ---
 name: security-standards
-description: The external security standards every BEhive Tech review and build is held to, turned into checks against a diff - OWASP ASVS and Top 10, CWE Top 25, SEI CERT, threat modeling (CNCF TAG Security, STRIDE, the Rust secure-coding guides), and supply-chain posture (OpenSSF Scorecard, SLSA). Preloaded into security-reviewer, reviewer and backend; load it for any security-relevant work elsewhere.
+description: The external security standards a review and a build are held to, in every repo and with no switch in the profile, turned into checks against a diff - OWASP ASVS and Top 10, CWE Top 25, SEI CERT, threat modeling (CNCF TAG Security, STRIDE, the Rust secure-coding guides), and supply-chain posture (OpenSSF Scorecard, SLSA). Preloaded into security-reviewer, reviewer and backend; load it for any security-relevant work elsewhere.
 user-invocable: false
 ---
 
 # Security standards
+
+**In every repo:** the security checks are firm. No rule group in the profile's `standards.off` and no other key turns one off, and they are raised whatever style the repo keeps. Reason: one missed injection or one unpinned action is enough to lose the repo's secrets.
 
 These standards are the floor. The repo's compliance doc and the pii and hipaa skills add the specifics. Tag each finding with the reference it breaks (`CWE-862`, `ASVS V8`, `Scorecard: Token-Permissions`), so the human can look it up. A finding still needs a concrete trigger: a standard is a reason to look, never a finding on its own.
 
