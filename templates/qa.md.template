@@ -15,7 +15,7 @@ How to reach each flow, one line each.
 
 - Staging site: <https://staging.example.com>. The agent compares this with the staging site URL variable and stops when they differ.
 - Sign-in route: `<the sign-in route>`.
-- QA account: the dedicated QA account, role `<admin, or the role it has>`. Its email and password live only in the environment variables CLAUDE.md `## Release and QA` names.
+- QA account: the dedicated QA account, role `<admin, or the role it has>`. Its email and password live only in the environment variables the profile names (`qa.emailEnv` and `qa.passwordEnv` in `.claude/bht-profile.json`).
 - Off limits: <pages, data or actions the agent must never touch, for example user management or real payments>.
 - Payments: <"none", or "mock provider only, at <route>">.
 - Locked staging: <how a locked or password-protected staging site looks, or "never locked">.

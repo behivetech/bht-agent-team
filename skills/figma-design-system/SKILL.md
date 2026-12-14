@@ -6,7 +6,7 @@ user-invocable: false
 
 # Figma design system
 
-The repo's design file is the link in CLAUDE.md `## Design`; a repo whose section says `Figma: off` has no Figma work. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
+The repo's design file is `design.file` in its profile, `.claude/bht-profile.json`, and the ux agent works in it when `design.by` is `agent`. With `design: none`, or with no `design` key, the repo has no Figma work. With `design.by: supplied` the repo's design team designs in a file of its own: it may follow these rules there, and nothing requires it. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
 
 These rules were written from the restructure of the "Modular App Designs" file (two brands, light and dark, eight pages). Read Figma's current help pages on variables, modes, styles and components before relying on memory: limits and APIs change.
 

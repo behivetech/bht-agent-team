@@ -57,12 +57,12 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 
 | Key | Values | Read by | Default, and why |
 | --- | --- | --- | --- |
-| `design` | `none`, or an object | `plan-feature`, `plan-epic`, `work-issue` | `none`: no step may wait on a tool the repo has not named |
+| `design` | `none`, or an object | `plan-feature`, `plan-epic`, `refine-issue`, pm, `work-issue`, `status` | `none`: no step may wait on a tool the repo has not named |
 | `design.by` | `agent` (the ux agent designs in Figma) or `supplied` (a design team supplies the design as a link on the issue and approves it) | `work-issue`, ux, frontend, reviewer | required in the object: it is the choice the object records |
 | `design.file` | the link to the Figma file, with `by: agent` only | ux, `figma-design-system` | none: the ux agent asks for the file before it designs |
 | `secondOpinion` | `none`, or an object | reviewer; the second-opinion tool itself, which refuses unless the profile on the base branch names it | `none`: a second opinion sends the diff to another company, and that is never assumed |
 | `secondOpinion.tool` | `codex` (from the extras plugin) | reviewer | required in the object: it is the choice the object records |
-| `e2e` | `none`, or an object | `work-issue`, e2e-runner, reviewer | `none`: no step may wait on a tool the repo has not named |
+| `e2e` | `none`, or an object | `work-issue`, e2e-runner, frontend, reviewer | `none`: no step may wait on a tool the repo has not named |
 | `e2e.tool` | a tool by name (`playwright`, `cypress`) | e2e-runner | `playwright`: the tool the e2e-runner knows best |
 | `e2e.baseUrlEnv` | the name of an environment variable | e2e-runner | `PLAYWRIGHT_BASE_URL`: the name Playwright configs use most |
 | `e2e.previewUrl` | the address of a preview the owner deployed, with `{branch}` where the branch name goes | e2e-runner | none: runs are local unless an address is given, because a deploy per push spends build minutes |
@@ -72,7 +72,7 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `qa.baseUrlEnv`, `qa.emailEnv`, `qa.passwordEnv` | the names of the environment variables that hold the staging address and the QA account | qa | required in the object: QA cannot run with one missing |
 | `hosting` | `none`, or an object | `qa-release`, e2e-runner, reviewer, frontend, backend | `none`: no step may wait on a tool the repo has not named |
 | `hosting.provider` | a provider by name (`vercel`) | the same readers | required in the object: it is the choice the object records |
-| `hosting.previewCommand`, `hosting.productionCommand` | the commands that deploy a preview and production | frontend, backend and e2e-runner name them. An agent runs one only when a person gives it permission for that one deploy | none: some owners deploy without a command |
+| `hosting.previewCommand`, `hosting.productionCommand` | the commands that deploy a preview and production | frontend and backend name them, e2e-runner names the preview command, and `qa-release` the production one. An agent runs one only when a person gives it permission for that one deploy | none: some owners deploy without a command |
 
 Naming a second-opinion tool is the permission to send it the diff. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves.
 
@@ -93,7 +93,7 @@ QA checks the release pull request from `branches.staging` into `branches.produc
 | --- | --- | --- | --- |
 | `generators[].creates`, `generators[].command` | what a generator creates, and the command that runs it | pm, frontend, backend, reviewer | none: a repo without generators has nothing to enforce |
 | `prRules.changeset.paths`, `prRules.changeset.skipLabel` | the paths whose changes need a changeset, and the label that skips it | reviewer, frontend, backend | none: not every repo releases packages |
-| `prRules.qaNotes` | the QA documents a user-visible change must update | reviewer | none: a repo without QA notes has none to keep true |
+| `prRules.qaNotes` | the QA documents a user-visible change must update | frontend and backend, which update them; reviewer, which checks it | none: a repo without QA notes has none to keep true |
 | `prRules.requiredLabels` | the labels every pull request needs | reviewer | none: the workflow's own labels are set by the agents |
 
 ### Compliance

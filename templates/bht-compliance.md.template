@@ -24,6 +24,8 @@ Every personal (and health) field the repo stores or receives. A field in a diff
 | --- | --- | --- | --- | --- |
 | <Clerk> | <email, name> | <auth> | <yes, date> | <n/a> |
 
+A second-opinion tool (`secondOpinion` in the profile) reads the diffs it is sent, so in a repo with health data it gets a row here too, named after the tool or its maker (`Codex`, `OpenAI`), with `yes` and the date in the BAA column once an agreement covers it. Without that row no diff is sent to it: naming the tool in the profile is not enough.
+
 ## Repo-specific rules
 
 - <e.g. Guest phone numbers are shown only to the owner of the booking.>

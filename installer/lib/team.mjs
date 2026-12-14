@@ -128,7 +128,7 @@ export const WALKS = [
     ],
   },
   {
-    name: "Design gate (Figma on)",
+    name: "Design gate (the ux agent designs)",
     steps: [
       { labels: ["needs-design"], by: "planning" },
       { labels: ["needs-design", "in-progress"], by: "ux claims it and designs in Figma" },
