@@ -38,7 +38,7 @@ To see which of these a repo still needs, run `/bht-team:welcome`: its setup scr
 | Set up the release train: create `dev` and `staging`, make `dev` the default branch, allow squash and merge commits, protect `main`, `staging` and `dev` with rulesets (or `main` only) | [guides/release-train.md](guides/release-train.md) |
 | Host the app on Vercel with no automatic builds or pull request checks: the account, `vercel link`, `vercel.json`, PR comments off, deploy scripts and the optional dispatch-only Deploy workflow, `vercel env` | [guides/vercel.md](guides/vercel.md) |
 | Set up the QA agent: release branches, the staging address, a dedicated QA account, the QA notes, the QA labels, cloud variables and allowed hosts | [guides/qa-agent.md](guides/qa-agent.md) |
-| Update the agent team to a newer release, including a repo's own copy and its setup; turn the daily update notice off | [guides/updating.md](guides/updating.md) |
+| Update the agent team to a newer release, including a repo's own copy and its setup | [guides/updating.md](guides/updating.md) |
 
 A new guide goes in `guides/` in the same format; add it to this table.
 

@@ -31,6 +31,9 @@ give_up() {
   exit 0
 }
 
+# The JSON reader and path helpers every hook shares live in _hook-lib.sh, which ships beside this
+# script in the team's scripts folder. HERE is that folder, taken from the path this script was started
+# with ($0) and never from the hook input, so the input cannot point the hook at another file.
 [ -r "$HERE/_hook-lib.sh" ] || give_up "the helper file _hook-lib.sh is missing"
 . "$HERE/_hook-lib.sh"
 

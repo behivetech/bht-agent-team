@@ -58,12 +58,13 @@ Plugin 2.x kept some settings in `CLAUDE.md`. The profile holds them now, so eac
 
 | In `CLAUDE.md` | Becomes | What is removed |
 | --- | --- | --- |
+| `## Commands`: the `Install:`, `Dev:`, `Unit tests:`, `Lint:`, `E2E:` and `Full gate before a PR:` lines | `commands.install`, `commands.dev`, `commands.test` and `commands.testOne` (the one-package form on the `Unit tests:` line), `commands.lint` and `commands.typecheck` (the `types:` part of the `Lint:` line), `commands.e2e` and `e2e.baseUrlEnv` (the `base URL env var:` part), and `commands.verify`, each only where the profile has no value: a value in the profile wins, and both are shown when they differ | those lines, shown first in the list of removals. The `Lint config:` line stays, and the template's line saying the commands are in the profile takes their place |
 | `## Design`: the `Figma:` and `Design file:` lines | `design`: `Figma: on` with a link gives `by: agent` and `file`; anything else gives `none` | those two lines, and the heading with them when nothing of the person's own is left under it |
 | `## Deploy`: the `Host:` and `Deploy:` lines | `hosting.provider`, `hosting.previewCommand` and `hosting.productionCommand`; `none yet`, or no line, gives `none` | those two lines |
 | `## Release and QA`: the `Flow:`, `Release branches:`, `Release head branch:` and `Release target branch:` lines | `branches.flow` (`release train` is `release-train`, `main only` is `main-only`), `branches.staging` (the head branch), `branches.production` (the target branch), and from the `Release branches:` line `branches.releasePrefix` and `branches.base`, each only where the profile has no value: a value in the profile wins, and both are shown when they differ. A prefix of `release/` is the default and is not written | those four lines |
 | `## Release and QA`: the `QA agent:`, `App under test:`, `QA notes:` lines and the three variable lines | `qa`: `QA agent: on` with every line filled gives the object (`app`, `notes`, `baseUrlEnv`, `emailEnv`, `passwordEnv`); anything else gives `none` | those six lines |
 
-Everything else in `CLAUDE.md` stays as it is: `## Projects`, `## Component registry`, the `Publishes to npm:` line, the rest of `## Deploy`, and whatever the person wrote. Show the exact lines before removing them, and remove only those.
+Everything else in `CLAUDE.md` stays as it is: the `Lint config:` line, `## Projects`, `## Component registry`, the `Publishes to npm:` line, the rest of `## Deploy`, and whatever the person wrote. Show the exact lines before removing them, and remove only those.
 
 ## Show it, then ask for one yes
 
@@ -84,6 +85,9 @@ Added (13)
   ...
 Kept as they are (15), and version becomes 2: branches, commands, e2e, compliance.data, compliance.regimes, compliance.vendors
 Removed from CLAUDE.md, because the profile now holds them:
+  ## Commands          - Install: `pnpm install`
+                       - Unit tests: `pnpm test`
+                       - Lint: `pnpm lint`; types: `pnpm check-types`
   ## Design            - Figma: on
                        - Design file: https://www.figma.com/design/abc123/app
   ## Deploy            - Host: Vercel
