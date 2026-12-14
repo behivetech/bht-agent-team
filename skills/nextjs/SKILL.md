@@ -1,12 +1,14 @@
 ---
 name: nextjs
-description: How to build a Next.js 16 app with the App Router correctly - file conventions, async params, server and client components and the "use client" boundary, Server Functions, data fetching and caching (Cache Components, "use cache", cacheLife, cacheTag, revalidateTag, updateTag), route handlers and proxy.ts, metadata, next/font and next/image, environment variables, and building and deploying on Vercel, including the v16 breaking changes. Preloaded into frontend; load it for any work in a Next.js app.
+description: How to build a Next.js 16 app with the App Router correctly - file conventions, async params, server and client components and the "use client" boundary, Server Functions, data fetching and caching (Cache Components, "use cache", cacheLife, cacheTag, revalidateTag, updateTag), route handlers and proxy.ts, metadata, next/font and next/image, environment variables, and building and deploying on Vercel, including the v16 breaking changes. Applies only to a Next.js app: frontend loads it when the app it works in depends on next.
 user-invocable: false
 ---
 
 # Next.js
 
 Written from the official docs (https://nextjs.org/docs) for Next.js 16.4 with React 19, the versions the `@behivetech` packages are built against (checked November 2026). Read the app's `next` version in its `package.json` first. On another major version, read the official docs and its upgrade guide before relying on a rule here. The team's own rules (a block for each component's styles, the repo's i18n library for text, tokens, no CSS-in-JS) are in frontend-standards and still apply.
+
+**This skill applies only to a Next.js app** (one whose `package.json` lists `next`). No agent preloads it: frontend loads it when the app it works in is one, because it is long, and wrong for an app on another framework.
 
 ## App Router
 
@@ -67,4 +69,4 @@ Two models; find out which the app uses (`cacheComponents` in `next.config`).
 - `next lint` is gone and `next build` no longer lints: lint with ESLint directly (flat config). AMP and the `eslint` config key are gone too. `reactCompiler` is stable and off by default.
 - Vercel detects Next.js and runs `next build`; anything beyond that is in Vercel's own docs. Other hosts: `next start`, Docker with `output: "standalone"`, or `output: "export"` with its limits.
 - In a Turborepo, the build's `outputs` are `[".next/**", "!.next/cache/**", "!.next/dev/**"]` (turborepo skill).
-- Upgrading from 15: `npx @next/codemod@canary upgrade latest`, then read the official v16 upgrade guide for what the codemods can't change.
+- Upgrading from 15: run the official codemod (`@next/codemod@canary upgrade latest`) with the package runner of the repo's package manager, then read the official v16 upgrade guide for what the codemods can't change.

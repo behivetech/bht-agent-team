@@ -26,7 +26,8 @@ With a tool other than Playwright, run `commands.e2e` and report from its output
 
 ## Running
 
-- Find the Playwright config nearest the package (`playwright.config.*`) and the project's e2e script in `package.json` (`test:e2e`, `e2e`). Use the script when it exists; otherwise `npx playwright test`.
+- Run the repo's own end-to-end command: `commands.e2e` in `.claude/bht-profile.json`, as it is written there, with the spec files and the flags below added after it the way that package manager passes arguments to a script (npm needs `--` before them). The Playwright config nearest the package (`playwright.config.*`) says which projects there are and how the base URL is read.
+- When `commands.e2e` is absent or `none`, there is no run from the sandbox: say "end-to-end run skipped: the profile names no command" and stop, unless the run is the one CI does from a label (below). Do not start the tool through a package runner in its place, because that downloads and runs something the repo did not choose. A profile in the old format (`"version": 1`, or no `version`) keeps `commands.e2e` under the same name: read it the same way.
 - Scope: run the spec files you were given, or the specs that touch the changed area (`git diff --name-only origin/<base>...HEAD` names the pages and components; the base is the PR's base branch, else `branches.base` in `.claude/bht-profile.json`, default `main`). Run the full suite only when asked.
 - Prefer local runs. Run against a preview only when you were given its address, or `e2e.previewUrl` gives it: never deploy one yourself, because a deploy spends build minutes and is the owner's choice (the profile's `hosting.previewCommand` names the command for them). When `hosting.provider` is `vercel` and the Vercel plugin is installed, its `vercel:vercel-cli` and `vercel:deploy` skills explain previews and protection.
 - Preview runs: set the base URL in the variable `e2e.baseUrlEnv` names. When `hosting.provider` is `vercel`, a preview needs the protection-bypass header; read `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment and never print it.
@@ -43,6 +44,7 @@ When the repo runs end-to-end in CI from a label (the profile's `e2e.label` name
 - Failures: for each, the spec file and test title, the step that failed, the assertion text, and the path of the trace or screenshot Playwright saved. Never the whole log.
 - Flaky (passed on retry): list separately in one line each.
 - CI e2e: the check's conclusion and, for failures, the comment's failing specs and the report link.
-- Could not run (no server, browsers not installed, bad URL): report as such, with the one command that would fix it (`npx playwright install chromium`, start the dev server).
+- Skipped: the one line above, when the profile names no end-to-end command.
+- Could not run (no server, browsers not installed, bad URL): report as such, with the one command that would fix it (the tool's own browser install from the repo's copy, such as `node_modules/.bin/playwright install chromium`; start the dev server).
 
 Stop after reporting.

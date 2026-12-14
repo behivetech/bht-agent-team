@@ -17,21 +17,17 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
 
 **B. The Vercel command-line tool**
 
-3. In a terminal, at the root of your repo, add the tool to the repo so everyone gets the same version:
+3. In a terminal, at the root of your repo, add the tool (the `vercel` package) to the repo as a dev dependency, so everyone gets the same version. Use the package manager your repo already uses; the agent gives you the one line for it, from `packageManager` in your repo's profile. In a repo with workspaces it goes in the root package.
+4. Sign in. A browser page opens; approve it there. This command and every `vercel` command below is run through your package manager, which finds the copy step 3 added: the agent gives you each line as your package manager writes it.
    ```
-   pnpm add -D -w vercel
-   ```
-   In a repo with one app and no workspaces, leave out `-w`.
-4. Sign in. A browser page opens; approve it there.
-   ```
-   pnpm exec vercel login
+   vercel login
    ```
 
 **C. Link the repo to a Vercel project**
 
 5. Still at the repo root, run the command below. Answer its questions: your account or team, then **Link to existing project** if you made one, or let it create one. In a monorepo it asks which app; pick the one to host, and Vercel records that app's folder as the project's **Root Directory**.
    ```
-   pnpm exec vercel link
+   vercel link
    ```
 6. It creates a `.vercel` folder and adds it to `.gitignore`. Leave both as they are: that folder holds your project's IDs and is never committed.
 
@@ -56,7 +52,7 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
    "deploy:preview": "vercel deploy",
    "deploy:production": "vercel deploy --prod"
    ```
-   `pnpm deploy:preview` gives you a preview address to try. `pnpm deploy:production` updates your live site.
+   The `deploy:preview` script gives you a preview address to try. The `deploy:production` script updates your live site. Run each the way your package manager runs a script.
 10. Optional, to deploy from GitHub instead of your computer: the agent copies a **Deploy** workflow into `.github/workflows/deploy.yml`. It runs only when you start it (**Actions** → **Deploy** → **Run workflow**) and never on a push. It needs three repository secrets, which the GitHub guide shows how to add:
     - `VERCEL_TOKEN`: create one at https://vercel.com/account/tokens (**Create**, name it "GitHub deploy", copy the value once).
     - `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`: open `.vercel/project.json` from step 6; they're the `orgId` and `projectId` values.
@@ -65,12 +61,12 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
 
 11. Add each variable your app needs, once per environment. The tool asks for the value; you type or paste it there, never in chat:
     ```
-    pnpm exec vercel env add <NAME> production
-    pnpm exec vercel env add <NAME> preview
+    vercel env add <NAME> production
+    vercel env add <NAME> preview
     ```
 12. To copy the development values into a local `.env.local` file (never committed), run:
     ```
-    pnpm exec vercel env pull .env.local
+    vercel env pull .env.local
     ```
 
 **G. Record it**
@@ -79,12 +75,12 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
 
 ## Check it worked
 
-Push a small change to any branch. On your project's **Deployments** page no new deployment appears, and the pull request shows no Vercel check or comment. Then run `pnpm deploy:preview`: it prints a preview address that opens your app.
+Push a small change to any branch. On your project's **Deployments** page no new deployment appears, and the pull request shows no Vercel check or comment. Then run the `deploy:preview` script: it prints a preview address that opens your app.
 
 ## Common errors
 
 - **A deployment still appears after a push:** `vercel.json` isn't in the project's Root Directory, or it isn't on the branch you pushed. Move it next to the app's `package.json` (step 7) and commit it on your base branch.
-- **`vercel: command not found`:** run it through pnpm (`pnpm exec vercel ...`), or step 3 hasn't run in this repo yet.
+- **`vercel: command not found`:** run it through your package manager, as step 4 says, or step 3 hasn't run in this repo yet.
 - **The tool asks you to link a project when you deploy:** this copy of the repo has no `.vercel` folder (a fresh clone, or another computer). Run step 5 again there.
 - **The Deploy workflow fails at `vercel pull` with a token or not-found error:** one of the three secrets is missing or has a typo in its name, or the token belongs to another account. Check the names in step 10 under **Settings** → **Secrets and variables** → **Actions**.
 - **A deploy fails with "Git author must have access" (or similar) on a private repo:** Vercel refuses to deploy a commit whose author isn't on your Vercel team or account, such as a commit made by a bot (`github-actions[bot]`) or by a collaborator who isn't on the team. It isn't a token problem. Deploy a ref whose latest commit is by someone on the team (for example, after your own merge commit), or add that person to the Vercel team.

@@ -14,7 +14,7 @@ const NEEDED = ["Node", "git"];
 const ACTION_WORDS = { create: "add", update: "update", merge: "add to", remove: "remove" };
 
 const WHY_PNPM =
-  "pnpm is suggested, not required: the agents' commands, Turborepo and workspaces work best with it, and npm has caused install and workspace problems in repos set up like this. To switch later: `pnpm import`, delete the old lockfile, set \"packageManager\" in package.json, `pnpm install`.";
+  "pnpm is suggested, not required: the agents run the commands your repo's profile names, whatever its package manager, but Turborepo and workspaces work best with pnpm, and npm has caused install and workspace problems in repos set up like this. To switch later: `pnpm import`, delete the old lockfile, set \"packageManager\" in package.json, `pnpm install`.";
 
 const git = (system, root, args) => system.capture("git", ["-C", root, ...args]);
 

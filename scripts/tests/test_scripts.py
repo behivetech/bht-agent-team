@@ -1386,13 +1386,10 @@ class Leftovers(unittest.TestCase):
 
 
 class StackSkills(unittest.TestCase):
-    """Issue #42: nextjs and turborepo skills exist, are preloaded, vendored, and setup suggests the stack."""
+    """Issue #42: nextjs and turborepo skills exist, are vendored, and setup suggests the stack.
+    Which agents load them, and when, is held in test_repo_commands.py."""
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
-
-    def frontmatter_skills(self, rel):
-        head = self.text(rel).split("---")[1]
-        return [l.strip()[2:] for l in head.splitlines() if l.strip().startswith("- bht-team:")]
 
     def test_the_skills_exist_with_their_names(self):
         for name in ["nextjs", "turborepo"]:
@@ -1408,11 +1405,6 @@ class StackSkills(unittest.TestCase):
         turbo = self.text("skills/turborepo/SKILL.md")
         for phrase in ["pnpm-workspace.yaml", "dependsOn", "## Inputs and outputs", "--affected", "--filter", "## Caching", "## Transit nodes"]:
             self.assertIn(phrase, turbo, phrase)
-
-    def test_preloads(self):
-        self.assertIn("bht-team:nextjs", self.frontmatter_skills("agents/frontend.md"))
-        for rel in ["agents/frontend.md", "agents/backend.md", "agents/reviewer.md"]:
-            self.assertIn("bht-team:turborepo", self.frontmatter_skills(rel), rel)
 
     def test_setup_suggests_nextjs_and_turborepo_first_for_a_new_repo(self):
         t = self.text("skills/setup-project/questions.md")
@@ -1579,8 +1571,8 @@ class GeneratorsFirst(unittest.TestCase):
     def test_the_standards_say_it(self):
         t = self.text("skills/coding-standards/SKILL.md")
         section = t[t.index("## Generators first"):t.index("## Don't repeat yourself")]
-        for phrase in ["`pnpm gen`", "Never rename or move a generated file", "copy an existing package",
-                       "npx create-bht-component-registry", "npx create-bht-app"]:
+        for phrase in ["Never run the generator command with no generator named", "Never rename or move a generated file",
+                       "copy an existing package", "`create-bht-component-registry`", "`create-bht-app`"]:
             self.assertIn(phrase, section, phrase)
         self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/SKILL.md"))
 

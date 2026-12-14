@@ -30,7 +30,7 @@ Two values say that the optional extras plugin is installed: `github: server` an
 | --- | --- | --- | --- |
 | `packageManager` | `npm`, `pnpm`, `yarn`, `bun` or `none` | frontend and backend when they add a dependency; every agent when it decides whether advice for one manager applies | the manager whose lockfile the repo commits, `none` without one: the lockfile is the repo's own record of what it installs with |
 | `commands.install`, `commands.dev`, `commands.build`, `commands.test`, `commands.lint`, `commands.format`, `commands.typecheck`, `commands.e2e`, `commands.verify` | a command as typed in the repo's root folder, or `none`. `format` is the read-only check, never the command that rewrites files | test-runner, e2e-runner, frontend, backend, reviewer | `none`: an agent that guesses a command runs one the repo does not have |
-| `commands.testOne` | a command that contains `{pkg}`, replaced with a workspace package's name, or `none` | test-runner | `none`: a repo with one package has no such command |
+| `commands.testOne` | a command that contains `{pkg}`, replaced with a workspace package's name, or `none` | test-runner, frontend, backend | `none`: a repo with one package has no such command |
 | `commands.lintFile` | a command that contains `{file}`, replaced with a file's path, or `none`. No double quote and no backslash | the lint hook, on each file an agent writes | `none`: with no command the hook does nothing |
 
 ### Branches
