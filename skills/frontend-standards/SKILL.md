@@ -290,8 +290,8 @@ This list holds no rule of its own: each line is a rule stated above, with that 
 - Frames' states all exist: empty, loading, error, success; breakpoints match.
 - Component and variant names match the Figma frames.
 - Components of the repo's component source reused where they fit, none copied (the published `@behivetech` ones when `components` is `behivetech`; with `none` there is nothing to reuse and the line is skipped); each new component at its level, with no upward import (`atomicLevels`).
-- Each new component's styles are a block, `block check` passes, and the generated files are committed beside it (`styling`).
+- Each new component's styles are a block and the generated files are committed beside it (`styling`); `block check` passes on every block the change touches (in every repo where the repo uses blocks).
 - No literal text (unless `standards.i18n` in the profile is `none`). With Lingui, new or changed text is extracted and the catalogs are committed.
 - No inline style, no raw color, no class written by hand (`styling`).
 - Keyboard, focus, labels and contrast meet the repo's accessibility target, `standards.a11y` (in every repo).
-- Lint, Stylelint and type check are clean with zero warnings.
+- Lint, Stylelint and type check are clean (in every repo), with zero warnings (`codeShape`).

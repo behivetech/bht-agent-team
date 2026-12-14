@@ -390,7 +390,7 @@ class CodeShapeOff(unittest.TestCase):
         self.assertIn("Lookup objects over switch chains, one return, braces, 40-line functions, 300-line files, no magic numbers, JSDoc on exports.", shape)
         self.assertIn("With `codeShape` off none of these is raised.", shape)
         self.assertIn("Names that say what a thing is and comments that say why, and a new case as one new entry in a lookup.", shape)
-        self.assertIn("What coding-standards marks as holding in every repo still is, under the items that hold it (1, 2, 8 and 14): those marks are the one list. "
+        self.assertIn("What coding-standards marks as holding in every repo still is, under the items that hold it (1, 2, 5, 8, 13 and 14, and the Lint check of this item): those marks are the one list. "
                       "Any wrong result a breach causes is among them (item 1).", shape)
 
     def test_off_is_not_raised_in_any_form(self):
@@ -413,7 +413,15 @@ class CodeShapeOff(unittest.TestCase):
             self.assertIn("Build what the issue asks for, the way the repo's own files are written.", said, rel)
             for group in rule_groups():
                 self.assertIn(f"`{group}`", said, (rel, group))
-            self.assertIn("`codeShape` (the shape, limit and naming rules of coding-standards)", line(rel, "- **What falls away with a group.**"), rel)
+            self.assertIn("`codeShape` (control flow, function and file limits, naming and a comment on every export in coding-standards, and with them "
+                          "the conventions that name the group: ", line(rel, "- **What falls away with a group.**"), rel)
+        # The frontend's list is the contract's: the conventions of frontend-standards that name the group go with it.
+        shape = line(FRONTEND, "- **What falls away with a group.**").split("`codeShape` (")[1]
+        for convention in ["a component's API (few plain props, one callback named `action`, props documented in a comment)", "one `h1` per page",
+                           "builds that fail on a warning", "tests named as sentences", "snapshots only of generated class names"]:
+            self.assertIn(convention, shape, convention)
+        self.assertIn("`block check` on a block the change touches stays", line(FRONTEND, "- **What falls away with a group.**"))
+        self.assertIn("Lint, Stylelint and type check are clean (in every repo), with zero warnings (`codeShape`).", text(FRONT))
         away = line(FRONTEND, "- **What falls away with a group.**")
         for group in ("styling", "atomicLevels", "codeShape", "darkFirst", "performance"):
             self.assertIn(f"`{group}` (", away, group)
@@ -582,7 +590,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
         # Words that only a rule of a style group uses, so a clause moved out of item 9 is seen.
         style = [r"names? (that )?say what", r"comments? (that )?say why", r"\blayers?\b", r"\blookup\b", r"one return", r"\bbraces\b", r"JSDoc", r"magic number",
                  r"\d+-line", r"\batomic\b", r"\bBEM\b", r"\bmodifier\b", r"inline style", r"\bdark\b", r"import upward", r"\.block\.", r"\btoken pairs?\b",
-                 r"one new entry"]
+                 r"one new entry", r"can a reader follow", r"changed in one place, not by edits"]
         outside = [(item, each, belongs) for item, each, belongs in reviewer_lines() if item != "9 Standards"]
         self.assertEqual(len({item for item, _, _ in outside}), 13)
         defaults = False
@@ -603,8 +611,11 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
         self.assertIn("code in the wrong layer (a business rule in a route or in a repository)", line(REVIEWER, "   - Backend layout ("))
         self.assertEqual(line(REVIEWER, "   - Design: does the change belong here,"),
                          "   - Design: does the change belong here, in this package, and fit the system's existing patterns? Would a smaller change do?")
+        # Item 8 judges what the code does; its length, nesting and form are the code-shape check of item 9.
+        self.assertIn("never on its length, nesting or form: those are house style, and item 9 holds them.", line(REVIEWER, "   - Complexity:"))
         self.assertEqual(line(REVIEWER, "   - Maintainability:"),
-                         "   - Maintainability: tests and docs change with the behaviour, and a value or a rule is changed in one place, not by edits in many files.")
+                         "   - Maintainability: tests and docs change with the behaviour, and one value or one rule is kept in one place, not copied into many "
+                         "files (the duplication above). How a new case is added is house style, and item 9 holds it.")
 
     def test_under_every_list_every_rule_a_skill_marks_as_holding_in_every_repo_is_still_raised(self):
         every = [(rel, item, belongs) for rel in STANDARDS for _, item, belongs in rules(rel)]
@@ -672,6 +683,8 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
                               "and those marks are the one list.",
                  "backendLayout": "It never covers a rule that keeps data correct or safe: the backend-architecture skill marks each one as holding in every repo, "
                                   "and those marks are the one list.",
+                 "atomicLevels": "It never covers a circular import: coding-standards marks that as holding in every repo, because a module in a "
+                                 "cycle can be read before it has finished loading.",
                  "darkFirst": "It never covers the color rules: while `styling` is on, a color still comes from a token.",
                  "performance": "It never covers what must not be public: anything not meant to be public in a client bundle is raised in every repo."}
         described = {**choices("styleGroup"), **choices("defaultGroup")}
@@ -909,6 +922,13 @@ class RuleByRule(unittest.TestCase):
             self.assertIn("is a wrong result", item.partition(MARK)[2], start)
             self.assertIn("is raised as one whatever this group says (the reviewer's item 1)", item.partition(MARK)[2], start)
         self.assertIn("is a correctness finding in the same way (the reviewer's item 1)", line(CODING, "- **Crockford's bad and awful parts are errors**"))
+        # The reviewer's check of the group says the same of a generated file, and the builder runs `block check` for it.
+        blocks = line(REVIEWER, "   - Blocks, on every component file")
+        self.assertNotIn("not a generated file", blocks)
+        self.assertIn("A generated file is no part of this group where the repo uses blocks: one that is missing, edited by hand or not what the builder "
+                      "writes now for its block is a wrong result, raised in every repo under item 1", blocks)
+        self.assertIn("`block check` is no part of the group: where the repo uses blocks, run it before you push on every block the change touches, "
+                      "in every repo", line(FRONTEND, "- **A new component's styles are a block**"))
         # The reason left with the group is a reason of style, so the two do not overlap.
         self.assertIn("Reason: with one rule for units nobody chooses per property", line(FRONT, "- **Units**"))
 
