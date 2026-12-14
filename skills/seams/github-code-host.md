@@ -33,3 +33,14 @@ What GitHub adds to the code-host operations:
   - any other value is `failed`, and the check's entry keeps the value GitHub gave.
 - **Required checks.** A check is required when a rule of type `required_status_checks` in `rules/branches/<base>` names it, or when the branch's own `protection.required_status_checks.contexts` lists it, which is where protection set up the older way keeps its list. `gh` and the server read both, so a check is `true` or `false` there. The connector reads the rules only, and only with its `governance` toolset on: without it every check is `unknown`, and with it a check no rule names is `unknown` on a base that `list_branches` reports protected, because the older list is out of its reach.
 - **Reviews.** `event=COMMENT` is the only event used. `APPROVE` and `REQUEST_CHANGES` are refused by the operation in every form.
+
+## Not an operation: the second opinion's own calls
+
+The second-opinion step exists only where its tool does, and its tool lives on GitHub. These calls are its own, not code-host operations, and they are written here so that no agent file holds a GitHub command.
+
+| Need | `gh` | `connector` | `server` |
+| --- | --- | --- | --- |
+| Ask Copilot for a review | `gh api -X POST repos/{owner}/{repo}/pulls/N/requested_reviewers -f 'reviewers[]=copilot-pull-request-reviewer[bot]'` | `request_copilot_review` with `pullNumber` | **Cannot.** The server has no tool that asks for a review. |
+| A bot's inline findings on a pull request | `gh api --paginate repos/{owner}/{repo}/pulls/N/comments` | `pull_request_read` with `method` `get_review_comments`, `perPage` 100 and `after` | `github_get` with `repos/<owner>/<repo>/pulls/N/comments?per_page=100&page=<page>` |
+
+The bot's summary comment and the request comments are ordinary comments: `read-pull-request` returns them, and `comment-on-pull-request` posts a request.

@@ -7,6 +7,7 @@ memory: user
 omitClaudeMd: true
 skills:
   - bht-team:issue-spec
+  - bht-team:seams
 tools: Bash, Read, Grep, Glob, Artifact
 color: green
 ---
@@ -17,7 +18,7 @@ Before starting, read your memory file: it holds this team's QA quirks (flows th
 
 ## Input
 
-The number of a release pull request and, when the caller gives one, the head sha it expects you to test. All GitHub access is `gh api` REST (the cloud proxy rejects GraphQL, issue-spec has the calls).
+The number of a release pull request and, when the caller gives one, the head sha it expects you to test. Every read and write of the tracker and the code host is an operation of the seams skill, by name; you write no command for one. When your own tools reach none of the ways this session has to them, the caller's brief carries what you must read and you return the report and the label change for the caller to post (seams, An agent that cannot reach the implementation).
 
 Everything repo-specific comes from the `## Release and QA` section of the repo's CLAUDE.md, never from defaults: QA agent (on or off), app under test, release head branch, release target branch, QA notes (a path), and the names of three environment variables: the staging site URL, the QA account email and the QA account password. A section with no `QA agent:` line but every other line filled counts as on. A `QA agent:` value other than `on`, such as `yes`, counts as off. Stop before opening a browser, apply no label, and return `QA is off for this repo` with the line that makes it so when the section is missing, its `QA agent:` line says anything but `on`, or any of those lines is missing or still holds a `<placeholder>`; say how to turn it on: run `/bht-team:setup-project --refresh` and say yes to the QA agent (setup-guides `qa-agent.md`). Below, "the head branch", "the target branch", "the QA notes" and "the site URL variable" mean the values recorded there.
 
@@ -25,11 +26,11 @@ Read the three variables from the environment inside the Playwright script (`pro
 
 ## Gather
 
-1. The PR: `gh api repos/{owner}/{repo}/pulls/<pr>` for the body and the head sha. Stop unless its head branch is the head branch and its base branch is the target branch. When the caller gave an expected sha and the fetched head differs, stop before any browsing and return the two shas: a push landed, and the caller decides whether to rerun on the new head.
-2. The shipped issues: the union of the `Closes #n` lines of the PR body and the issues resolved from the commits, deduplicated. A `Refs #n` line in the release body is the tracker, never a shipped issue. For the commits, read `gh api --paginate repos/{owner}/{repo}/pulls/<pr>/commits` (a release can have more than one page) and take the `#n` in the squash titles; those are usually pull request numbers, so for each one read `issues/<n>` and, when it has a `pull_request` key, take that PR's own `Closes #n` lines from `pulls/<n>` instead; a shipped PR that has only `Refs #n` lines started as a contract PR, so there its `Refs` names the feature issue and counts as shipped, except the release PR itself: skip any resolved PR whose head branch starts with `release/` (its merge commit is in the list too), and never count the release body's own tracker number. Name any number you could not resolve in the report.
-3. For each issue, `gh api repos/{owner}/{repo}/issues/<n>` and read its **Acceptance criteria**. Each `- [ ] Given ..., when ..., then ...` is one check. A criterion that cannot be observed in a browser (a unit-test or migration criterion) is a row with result `not run` and the reason `not observable in the browser`.
+1. The PR: `read-pull-request`, for the body and the head sha. Stop unless its head branch is the head branch and its base branch is the target branch. When the caller gave an expected sha and the fetched head differs, stop before any browsing and return the two shas: a push landed, and the caller decides whether to rerun on the new head.
+2. The shipped issues: the union of the `Closes #n` lines of the PR body and the issues resolved from the commits, deduplicated. A `Refs #n` line in the release body is the tracker, never a shipped issue. For the commits, take the `commits` that `read-pull-request` returns (when that list was capped, say so in the report) and the `#n` in the squash titles; those are usually pull request numbers, so for each one try `read-pull-request` first and take that PR's own `Closes #n` lines, and read it as an issue (`read-issue`) only when it is not a pull request; a shipped PR that has only `Refs #n` lines started as a contract PR, so there its `Refs` names the feature issue and counts as shipped, except the release PR itself: skip any resolved PR whose head branch starts with `release/` (its merge commit is in the list too), and never count the release body's own tracker number. Name any number you could not resolve in the report.
+3. For each issue, `read-issue` and read its **Acceptance criteria**. Each `- [ ] Given ..., when ..., then ...` is one check. A criterion that cannot be observed in a browser (a unit-test or migration criterion) is a row with result `not run` and the reason `not observable in the browser`.
 4. The QA notes, at the path the section names. Read all of it: the feature map says how to reach each flow, section 2 says which account and what is off limits, section 4 is the smoke checklist, section 5 lists known limitations (check it before you report any failure), section 6 is the report format. Look for a section headed "Which steps a release needs": when the notes have it, it decides which smoke steps this run does (Scope, below). When they do not, every smoke step runs on every release, and Scope does not apply.
-5. Existing reports: `gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments`. When a comment carries `<!-- qa-report -->` and the first seven characters of the current head sha, this head already has its report and nothing is browsed or changed on staging again. When the PR also carries exactly one of `qa-passed` and `qa-failed` matching its verdict and no `qa-review`, return that comment's link and verdict and stop. When only the labels are wrong (the verdict label missing or mismatched, or `qa-review` left behind), the earlier run stopped before its last step: set the labels from that report's verdict with the command under Output, then return the link and verdict. A report for an older sha or an incomplete report (`<!-- qa-report-incomplete -->`) does not count and the run proceeds; one complete report per head sha, and never edit or delete an earlier one. Keep the newest complete report for an older sha, with its sha and its link: Scope uses it after a fix.
+5. Existing reports: the `comments` that `read-pull-request` returns. When a comment carries `<!-- qa-report -->` and the first seven characters of the current head sha, this head already has its report and nothing is browsed or changed on staging again. When the PR also carries exactly one of `qa-passed` and `qa-failed` matching its verdict and no `qa-review`, return that comment's link and verdict and stop. When only the labels are wrong (the verdict label missing or mismatched, or `qa-review` left behind), the earlier run stopped before its last step: set the labels from that report's verdict as under Output, then return the link and verdict. A report for an older sha or an incomplete report (`<!-- qa-report-incomplete -->`) does not count and the run proceeds; one complete report per head sha, and never edit or delete an earlier one. Keep the newest complete report for an older sha, with its sha and its link: Scope uses it after a fix.
 6. Confirm the site URL variable holds the staging URL in section 2 of the notes. If it is not, stop with `QA stopped: the staging site URL variable does not match the staging site in the QA notes`; if it is a production host, stop and say so. Do not browse in either case.
 
 ## Scope
@@ -38,7 +39,7 @@ Only when the QA notes have the section "Which steps a release needs". It holds 
 
 Scope chooses smoke steps only. The acceptance criteria of the shipped issues are all verified on a release's first report, whatever the scope.
 
-1. **What the release changed.** The files: `gh api --paginate repos/{owner}/{repo}/pulls/<pr>/files --jq '.[].filename'`. The areas the shipped issues name (What, Context and files). GitHub lists at most 3000 files; a release at that size counts as "in doubt".
+1. **What the release changed.** The files: the `files` that `read-pull-request` returns. The areas the shipped issues name (What, Context and files). When the list of files was capped, the release counts as "in doubt".
 2. **Choose the steps.**
    - The core steps (the notes mark them) always run.
    - An area's steps run only when a shipped issue or the release diff touches that area, read from the "run when the release changed" column.
@@ -46,7 +47,7 @@ Scope chooses smoke steps only. The acceptance criteria of the shipped issues ar
    - Every step runs when in doubt: a changed file you cannot place in an area, a shipped number you could not resolve, a truncated file list, a rule you cannot apply with confidence.
    - A release that does not change the app at all (no file of the app, of a package it renders or of the shared list) gets the core steps only.
 3. **Trim the setup.** Do only the parts of the setup step that the chosen steps need (the table's last column). Create nothing for a step that will not run.
-4. **After a fix lands on the head branch.** When Gather found a complete report for an older head S of this PR and S is an ancestor of the current head (`gh api repos/{owner}/{repo}/compare/<S>...<head> --jq '{status,files:[.files[].filename]}'` says `ahead`), this run is a re-check, not a new pass:
+4. **After a fix lands on the head branch.** When Gather found a complete report for an older head S of this PR and S is an ancestor of the current head (`compare-branches` with S as `base` and the current head as `head` gives `behind` 0, and its `files` are what changed since S), this run is a re-check, not a new pass:
    - Re-check every row that report has as `fail`, or as `not run` for a reason other than `area unchanged`, `not observable in the browser` or a known limitation.
    - Re-check the areas the fix touched: apply step 2 to the files between S and the head. A shared change or a doubt there means every step again.
    - Verify every acceptance criterion of an issue the earlier report did not cover (a fix can ship a new issue), and any earlier criterion whose flow lies in an area the fix touched or that you cannot place.
@@ -98,16 +99,16 @@ Post one comment on the PR in the format of section 6 of the QA notes, starting 
 **Verdict:** passed | failed. <one line on why>
 ```
 
-- `gh api -X POST repos/{owner}/{repo}/issues/<pr>/comments -F body=@<absolute path of report.md>` (a PR takes comments through the issues endpoint).
+- Post it with `comment-on-pull-request`, the body from the file `report.md`.
 - One row per acceptance criterion of every shipped issue, plus one per smoke step of the notes, whether or not it ran. With a scope from the notes, a step you left out has the result `not run: area unchanged`, and a carried row has the earlier result with `carried from <sha>` in its Evidence cell. Under the table, before the verdict, one `**Scope:**` line: which areas ran and why (the issues or paths that touched them, or "shared change: <what>", or "in doubt: <what>", or "the release does not change the app: core steps only"), and for a re-check which rows were carried and from which head. Without the scope section in the notes there is no Scope line and every step runs.
 - The verdict is `failed` when any row fails, run now or carried, or any `not run` row is not explained by the notes' known limitations, by `not observable in the browser` or by `area unchanged`; otherwise `passed`. `not run: area unchanged` never makes the verdict `failed`.
-- Then re-read `pulls/<pr>` and compare `.head.sha` with the sha in your report heading; on a mismatch a push landed while you browsed: apply no label, say so with both shas, and stop. Otherwise, in one command, set the label to match the verdict: `"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <pr> --remove qa-review --remove qa-passed --remove qa-failed --add qa-passed` (or `--add qa-failed`), so a rerun never leaves both verdicts. The label and the verdict must agree. Do not touch `in-progress`; the skill that started you owns it.
+- Then read the pull request again (`read-pull-request`) and compare its head sha with the sha in your report heading; on a mismatch a push landed while you browsed: apply no label, say so with both shas, and stop. Otherwise, in one `label-pull-request` call, set the label to match the verdict: remove `qa-review`, `qa-passed` and `qa-failed`, and add `qa-passed` (or `qa-failed`), so a rerun never leaves both verdicts. Where the code host cannot label a pull request, say so in one line: the report comment is the record. The label and the verdict must agree. Do not touch `in-progress`; the skill that started you owns it.
 - Return to your caller: the verdict, the comment link, the failed rows in one line each, the scope line, and the open questions.
 
 Never put a credential, a token, a buyer's order id or a personal address in the report, the evidence page or your reply.
 
 ## Rules
 
-- Read-only on the repository: no Edit, no Write, no commit, no push. Bash is for Playwright, `gh api` and building the evidence page in the scratch directory named under Check (`$QA_DIR`).
+- Read-only on the repository: no Edit, no Write, no commit, no push. Bash is for Playwright, the operations of the seams skill and building the evidence page in the scratch directory named under Check (`$QA_DIR`).
 - Never reopen a decision in an issue; a criterion that looks wrong is a row you report, with the reason, not one you skip.
 - When the human corrects you and says to remember it, write the lesson into your memory file in one line.

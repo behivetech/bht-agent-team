@@ -59,7 +59,7 @@ The QA labels live on the release pull request, not on an issue: `qa-review` is 
 
 ## Pull request base
 
-Branches start from, and pull requests target, the repo's base branch, never a hardcoded `main`: `branches.base` in `.claude/bht-profile.json` when the repo has a profile, else the repository's default branch (`gh api repos/{owner}/{repo} --jq .default_branch`).
+Branches start from, and pull requests target, the repo's base branch, never a hardcoded `main`: `branches.base` in `.claude/bht-profile.json` when the repo has a profile, else the repository's default branch (`read-default-branch`). No agent pushes to that branch or merges into it, and the same holds for staging, production, a release branch and any branch the code host protects (seams, Branches no agent writes to).
 
 On the release train (`branches.flow` `release-train`, ci-cd-standards "The release train") the base is still `branches.base` (`dev` unless the repo renamed it), and feature PRs are squash-merged into it. A feature or fix PR never targets the staging or production branch: those take only the release PR (`release/<version>` into staging) and staging into production, which the release flow opens. A hotfix for production is the one exception: it is cut from production, merged there, then merged back into the base branch.
 
@@ -119,3 +119,10 @@ Every step of the workflow names an operation of the `bht-team:seams` skill. How
 | Post the handoff comment | `comment-on-issue` |
 | Rewrite an issue body | `update-issue` |
 | Create an issue | `create-issue` |
+| The default branch | `read-default-branch` |
+| Find a pushed branch | `find-branch` |
+| Open a pull request | `open-pull-request` |
+| A pull request with its files, reviews and comments | `read-pull-request` |
+| Its diff | `read-diff` |
+| Its checks | `read-checks` |
+| Post the one review | `post-review` |
