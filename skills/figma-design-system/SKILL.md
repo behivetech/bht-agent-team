@@ -1,12 +1,14 @@
 ---
 name: figma-design-system
-description: How every BEhive Tech Figma file is structured so one change reaches every page - a primitives collection, a semantic Theme collection that mirrors the code tokens with one mode per brand and scheme, text and effect styles bound to variables, main components with variants on the kit pages, screens made only of instances, brand and scheme switched by a mode. Also the frame-count rule (dark first) and the audit to run before a design handoff (raw paints, unstyled text and detached copies at zero). Preloaded into ux; load it for any work in a Figma file.
+description: How a Figma file is structured so one change reaches every page - a primitives collection, a semantic Theme collection that mirrors the code tokens with one mode per brand and scheme, text and effect styles bound to variables, main components with variants on the kit pages, screens made only of instances, brand and scheme switched by a mode. Also the frame-count rule (dark first, the house style group darkFirst, which a repo can turn off in its profile) and the audit to run before a design handoff (raw paints, unstyled text and detached copies at zero). Preloaded into ux; load it for any work in a Figma file.
 user-invocable: false
 ---
 
 # Figma design system
 
 The repo's design file is `design.file` in its profile, `.claude/bht-profile.json`, and the ux agent works in it when `design.by` is `agent`. With `design: none`, or with no `design` key, the repo has no Figma work. With `design.by: supplied` the repo's design team designs in a file of its own: it may follow these rules there, and nothing requires it. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
+
+Three of these rules are house style: dark as the default, and brand and scheme switched by a mode and never by a copy. Each names the rule group `darkFirst` and gives its reason, and a repo turns the group off under `standards.off` in its profile (issue-spec, "Rule groups", says how a group is read: one that is off is not applied and not mentioned). The rest is how the file is built wherever the ux agent designs. Those rules name no group and have no switch there.
 
 These rules were written from the restructure of the "Modular App Designs" file (two brands, light and dark, eight pages). Read Figma's current help pages on variables, modes, styles and components before relying on memory: limits and APIs change.
 
@@ -41,6 +43,8 @@ The only paints that stay raw are inside locked brand artwork (a logo's vectors,
 
 ## Brand pieces follow the mode
 
+**Group:** `darkFirst`. **Reason:** one version of each screen is drawn and built, and the others follow from the theme: artwork bound to the mode changes with it, where a copy per brand has to be swapped by hand on every frame.
+
 Logo, wordmark, lockup, app icon, favicon and hero art are component sets with a `brand` variant (and `surface` where the artwork differs on light and dark). The instance's variant property is bound to the Theme string variable, so the frame's mode picks the artwork:
 
 ```js
@@ -51,9 +55,10 @@ The variant values must equal the string values exactly. Scale a brand instance 
 
 ## Screens
 
-- A screen is a frame of instances and auto-layout, with one Theme mode set on it (or inherited from its page or section). Switching brand or scheme is setting that mode; nothing is redrawn.
+- A screen is a frame of instances and auto-layout, with one Theme mode set on it (or inherited from its page or section).
+- Switching brand or scheme is setting that mode; nothing is redrawn. **Group:** `darkFirst`. Reason: one version of each screen is drawn and built, and the others follow from the theme; a copy per scheme is a second screen to correct at every change.
 - Complete brand separation: no color, mark or name of one brand inside another brand's frame.
-- **Frame count, dark first**: dark is the default for every design. Draw both brands and a few light examples only for the first few layouts of a product and for brand-specific designs; after that one version per design (dark, one brand). A light example is named `… / light`. A repo's profile or the issue may say otherwise.
+- **Frame count, dark first**: dark is the default for every design. Draw both brands and a few light examples only for the first few layouts of a product and for brand-specific designs; after that one version per design (dark, one brand). A light example is named `… / light`. The issue may say otherwise. **Group:** `darkFirst`. Reason: one version of each screen is drawn and built, and the others follow from the theme, so three more frames per screen are three more to keep right at every change. With `darkFirst` in the profile's `standards.off`, dark is not the default: draw each design in the scheme and for the brands the issue names, or, when it names none, the ones the product's screens already use.
 - Edit frames in place. A frame linked from an issue keeps its node id; when an id has to change, post the new link on the issue that referenced it.
 - Restructuring is not redesigning: an approved frame may change only where the request says so. List every other visible change for the human instead of deciding it.
 
