@@ -23,7 +23,7 @@ One line each:
 
 - **Code standards:** small, readable, tested changes, so the next change is cheap.
 - **Atomic design:** screens built from small shared pieces, so the app stays consistent as it grows.
-- **The `@behivetech` components:** published, tested building blocks used first, instead of rebuilding a button for every app.
+- **Components reused first:** the repo says where its components come from (the published `@behivetech` components are the house default, a library of your own works the same way), and the agents reuse from there instead of rebuilding a button for every app.
 - **Accessibility:** everyone can use what you ship, including people on a keyboard or a screen reader.
 - **Security:** every change is checked for the usual ways apps get broken into; risky ones get a second review.
 - **Privacy:** personal and health data is handled by the rules (the pii and hipaa skills), and never ends up in logs or tickets.

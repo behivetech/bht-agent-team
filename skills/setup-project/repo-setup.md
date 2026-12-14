@@ -98,7 +98,7 @@ Otherwise say in one or two plain sentences what the packages are for, name the 
    ```
 4. Run the profile's `commands.typecheck` and `commands.build` and fix what the wiring broke. A command the profile does not name is skipped with one line.
 
-On a no, leave the apps alone; the frontend agent still checks the catalog and adds a component's package when it reuses one.
+On a no, leave the apps alone. `components` is still `behivetech`, because that was their answer to another question, so the frontend agent still checks the catalog and adds a component's package, with the base packages it needs, in the change that first reuses one. When the no means they do not want the `@behivetech` components at all, that is the Components answer: offer to change `components` to their own library or to `none`, shown first like any change to the profile, and then no agent searches the catalog or installs one of its packages.
 
 *A component registry of their own.* Read `## Component registry` in `CLAUDE.md` first: when it already names a registry repo, or says `Component registry: off`, leave it alone (on a later run this is the one place an `off` may be mentioned again: say in your summary that they can turn it on by saying so). Otherwise add the section from the template if it is missing. When the repo has no React app, write the one line `- Component registry: off` under it without asking and say so in your summary. When it has one, explain before you ask, in a short message of its own:
 

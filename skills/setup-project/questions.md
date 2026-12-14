@@ -13,6 +13,8 @@ On a yes to Next.js and Turborepo, the repo starts from a starter, never by hand
 - The public app starter, explained in plain words: `npx create-bht-app <folder>` builds a Next.js and Turborepo repo set up for this team, with a generator for app components, so the agents' first issue starts from the skeleton they review against. It runs with `npx` because `npx` comes with Node, and a repo that does not exist yet has no package manager of its own. Have them check it is published first (`npm view create-bht-app version` prints a version). While it is not, say so and give the official Turborepo starter instead, `pnpm dlx create-turbo@latest` (pick pnpm when it asks, because the `turborepo` skill is written with it; its default template has Next.js apps).
 - For a repo that is going to be a component registry, not an app: `npx create-bht-component-registry <folder>`, with `npx` again because no repo exists yet ("Components", below, says what a registry is).
 
+Both starters go with the BEhive registry: each builds a repo on its conventions. So before you give one, ask the Components question ("Components", below) now instead of later, and give the BEhive starter only on a yes to `behivetech`. With any other answer give the official Turborepo starter, `pnpm dlx create-turbo@latest`, and record the answer they gave. Reason: a team that chose another component source would start by taking the registry's conventions out of a new repo.
+
 When the starter has run, read the repo again from section 1 of `SKILL.md`. Record the stack in `CLAUDE.md` under Stack either way.
 
 ## Branch flow
@@ -106,5 +108,7 @@ Records `components`: `behivetech`, a package scope or name, a path with a slash
 Say what the setting does: design, build and review reuse from this one source before anything new is built, because a rebuilt component is a second copy to keep in step.
 
 - **`behivetech`:** the published `@behivetech` packages. Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. It is a recommendation; never write it without a yes.
-- **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`).
-- **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` package.
+- **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`). Never record the scope `@behivetech` or a package under it: that source is written `behivetech`, so there is one way to say it. The agents reuse from that library and the reviewer raises a component rebuilt beside it. Nothing of the BEhive registry is searched, installed or asked for.
+- **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component package or base package.
+
+Record the answer they give, whichever it is, and say that it can change later by running setup again. A no to `behivetech` is a full answer: no agent installs one of its components afterwards. The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of the house style, not components, so this answer does not decide them; the house style question does.
