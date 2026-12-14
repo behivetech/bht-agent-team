@@ -34,10 +34,10 @@ Planning puts every issue in one of these GitHub Projects and stops to ask while
 
 ## Deploy
 
-The host and the deploy commands are in the profile (`hosting`); this section keeps what the profile has no key for. Nothing deploys on a push: a deploy is the owner's choice, an agent deploys only when a person gives it permission for that one deploy, and no agent adds an automatic deploy, workflow or hosting project without the owner's yes (ci-cd-standards, "Usage budget").
+The host and the deploy commands are in the profile (`hosting`); this section keeps what the profile has no key for. By default nothing deploys on a push or a merge, because every automatic build spends the host's build minutes; a repo that wants its host to deploy on its own lists `manualDeploys` under `standards.off` in the profile. Whatever the profile says, an agent deploys only when a person gives it permission for that one deploy, and no agent adds an automatic deploy, workflow or hosting project without the owner's yes (ci-cd-standards, "Usage budget").
 
 - Hosting project: <project name>; production <url>
-- Automatic deploys: <off: on Vercel, `vercel.json` sets `git.deploymentEnabled` to false, and Vercel's PR comments are off>
+- Automatic deploys: <off: on Vercel, `vercel.json` sets `git.deploymentEnabled` to false, and Vercel's PR comments are off; or on, when the profile lists `manualDeploys` under `standards.off`>
 - Deploy workflow: <the dispatch-only Deploy workflow is present, or absent>
 - Release deploys: <with the release train, staging and production deploy from the release workflows after migrations, and the base branch only on request; with main only, production by hand>
 - Preview URL: <printed by the preview deploy command; there is no per-PR preview>
