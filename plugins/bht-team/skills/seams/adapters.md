@@ -38,7 +38,6 @@ The file starts with these facts, one per line, and then has one section per ope
 ## update-issue
 ## set-status
 ## comment-on-issue
-## edit-comment
 ## link-child
 ## list-phases
 ## set-phase

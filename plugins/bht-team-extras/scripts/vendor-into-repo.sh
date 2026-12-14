@@ -6,7 +6,7 @@
 # Usage: vendor-into-repo.sh <path-to-repo-checkout>
 #
 # What it writes in the target repo:
-#   .claude/agents/<name>.md            the agents (bare names: ux, frontend, reviewer, security-reviewer, ...)
+#   .claude/agents/<name>.md            the agents (bare names: ux, frontend, reviewer, security-reviewer, re-reviewer, ...)
 #   .claude/skills/<name>/              the skills except setup-project, with their reference files (bare names: /work-issue, /status, ...)
 #   .claude/bht-team/scripts/           the hook scripts
 #   .claude/bht-team/VENDORED           marker with the source commit
@@ -141,4 +141,4 @@ PY
 rm "$TARGET/.claude/bht-team/hooks.json"
 rm -rf "$TARGET/.claude/skills/setup-project"
 echo "vendored into $TARGET/.claude (agents: $(ls "$CORE"/agents | wc -l | tr -d ' '), skills: $(ls -d "$TARGET"/.claude/skills/*/ | wc -l | tr -d ' '))"
-echo "names in this repo: agents pm, ux, frontend, backend, reviewer, security-reviewer, test-runner, e2e-runner, qa; skills /work-issue, /plan-epic, /audit-planning, /plan-feature, /refine-issue, /status, /qa-release, /welcome"
+echo "names in this repo: agents pm, ux, frontend, backend, reviewer, security-reviewer, re-reviewer, test-runner, e2e-runner, qa; skills /work-issue, /plan-epic, /audit-planning, /plan-feature, /refine-issue, /status, /qa-release, /welcome"

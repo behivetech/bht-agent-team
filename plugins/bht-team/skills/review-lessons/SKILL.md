@@ -1,6 +1,6 @@
 ---
 name: review-lessons
-description: The classes of defect an outside reviewer (Codex) found in our own PRs after our reviewer had passed them, each written as a check to run against a diff, with the real case where it is public. Preloaded into reviewer and security-reviewer, and into frontend and backend, which read it before writing code. Grows by one line for every confirmed second-opinion finding.
+description: The classes of defect an outside reviewer (Codex) found in our own PRs after our reviewer had passed them, each written as a check to run against a diff, with the real case where it is public. Preloaded into reviewer, security-reviewer and re-reviewer, and into frontend and backend, which read it before writing code. Grows by one line for every confirmed second-opinion finding.
 user-invocable: false
 ---
 

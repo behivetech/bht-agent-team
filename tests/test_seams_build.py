@@ -60,9 +60,11 @@ class CommandsLiveInOnePlace(unittest.TestCase):
     """#18: searched for `gh api`, `gh issue` and `gh pr`, the skills and agents match only in the GitHub reference.
     #19 and #20: the commands live only in the reference."""
 
-    def test_there_are_25_operations_to_name(self):
-        self.assertEqual(len(OPERATIONS), 25)
-        self.assertEqual(len(set(OPERATIONS)), 25)
+    def test_there_are_24_operations_to_name(self):
+        # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`.
+        self.assertEqual(len(OPERATIONS), 24)
+        self.assertEqual(len(set(OPERATIONS)), 24)
+        self.assertNotIn("edit-comment", OPERATIONS)
 
     def test_no_skill_or_agent_outside_the_reference_holds_a_command_for_an_operation(self):
         reference = {str(path.relative_to(ROOT)) for path in REFERENCE}
@@ -233,7 +235,7 @@ class TheCodeHost(unittest.TestCase):
     def test_a_pull_request_targets_the_profiles_base_branch(self):
         work = text("skills/work-issue/SKILL.md")
         self.assertIn("Resolve the base branch once: `branches.base` in `.claude/bht-profile.json`, else the repository's default branch (`read-default-branch`).", work)
-        self.assertIn("**Open the PR** against the base branch with `open-pull-request`", work)
+        self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", work)
         self.assertIn("never a hardcoded `main`", text("skills/issue-spec/SKILL.md"))
         self.assertIn("open a draft pull request against that base with `open-pull-request`", text("agents/backend.md"))
         self.assertIn("The caller always passes `base`", (SEAMS / "code-host.md").read_text())
@@ -243,7 +245,8 @@ class TheCodeHost(unittest.TestCase):
     def test_a_second_pull_request_is_never_opened_for_a_branch(self):
         work = text("skills/work-issue/SKILL.md")
         self.assertIn("after `list-pull-requests` for the branch shows none is open", work)
-        self.assertIn("replace its body with `update-pull-request` and mark it ready with `mark-ready`, never open a second one", work)
+        self.assertIn("that is the PR: replace its body with `update-pull-request`, never open a second one", work)
+        self.assertIn("2. **Mark it ready** with `mark-ready`, after the verdict is posted", work)
 
     def test_an_agent_that_cannot_reach_the_code_host_hands_its_writes_back(self):
         rule = section("An agent that cannot reach the implementation", CORE)
@@ -265,12 +268,12 @@ class TheCodeHost(unittest.TestCase):
         self.assertIn("the e2e-runner's label change (`label-pull-request`)", out)
         self.assertIn("read the `e2e` check yourself with `read-checks` until it concludes: do not launch the runner again", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
-        publish = next(line for line in work.splitlines() if line.startswith("2. **One review.**"))
+        publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("post all of it, in its order", publish)
         self.assertIn("the second-opinion request comments first and then the review with `post-review`, the body unchanged", publish)
 
     def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
-        publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("2. **One review.**"))
+        publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("check with `read-pull-request` that the newest review from a trusted author ends in the marker", publish)
         self.assertNotIn("that the newest review ends in the marker", publish)
 
