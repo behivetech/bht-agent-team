@@ -75,7 +75,8 @@ const scriptOf = (command) => (/scripts\/([\w.-]+)"?\s*$/.exec(command) ?? [])[1
 
 /**
  * The hook entries for the repo's .claude/settings.json: the plugin's hooks.json, each command run
- * through run-hook.sh (logging, fail closed).
+ * through run-hook.sh, which logs each run. `sh`, not `bash`: the hooks are POSIX scripts, and `sh` is
+ * what Claude Code starts a hook with, so the entry asks for nothing a session does not have.
  */
 export const hookGroups = () => {
   const { hooks } = JSON.parse(own("hooks/hooks.json"));
@@ -86,7 +87,7 @@ export const hookGroups = () => {
         ...group,
         hooks: group.hooks.map((hook) => ({
           ...hook,
-          command: `bash "$CLAUDE_PROJECT_DIR/${HOOK_RUNNER}" ${scriptOf(hook.command)}`,
+          command: `sh "$CLAUDE_PROJECT_DIR/${HOOK_RUNNER}" ${scriptOf(hook.command)}`,
         })),
       })),
     ]),

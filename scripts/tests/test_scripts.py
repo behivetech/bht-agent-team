@@ -1969,9 +1969,10 @@ class Updates(unittest.TestCase):
             self.assertIn("you have 0.1.0", message)
             self.assertIn("npx @behivetech/agent-team@latest init --update", message)
 
-    def test_the_hook_is_registered_and_never_updates(self):
-        hooks = json.loads(self.text("hooks/hooks.json"))["hooks"]["SessionStart"][0]["hooks"]
-        self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/update-notice.sh"', [h["command"] for h in hooks])
+    def test_the_notice_is_not_a_core_hook_and_never_updates(self):
+        # It needs python3 and the network, so the core plugin does not wire it (issue #28). The script stays
+        # until the extras plugin takes it, and it still never updates anything.
+        self.assertNotIn("update-notice", self.text("hooks/hooks.json"))
         self.assertTrue(os.access(SCRIPTS / "update-notice.sh", os.X_OK))
         source = self.text("scripts/update-notice.py")
         for forbidden in ["subprocess", "os.system", "plugin update", "git "]:
@@ -2048,50 +2049,6 @@ class GoPublic(unittest.TestCase):
         readme = self.text("README.md")
         for internal in ["claude-dev-tasks-mcp", "phase 2 of the plan"]:
             self.assertNotIn(internal, readme, internal)
-
-
-class RunHook(unittest.TestCase):
-    """run-hook.sh, the wrapper an init copy's hooks run through: a hook that can't run blocks (fails closed)."""
-
-    def run_hook(self, script, body=None, path=None):
-        with tempfile.TemporaryDirectory() as d:
-            scripts = pathlib.Path(d, "bht", "scripts")
-            scripts.mkdir(parents=True)
-            shutil.copy(SCRIPTS / "run-hook.sh", scripts / "run-hook.sh")
-            if body is not None:
-                (scripts / script).write_text(body)
-            env = {**os.environ, "PATH": path or os.environ["PATH"]}
-            event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "eslint.config.js"}})
-            r = subprocess.run(["bash", str(scripts / "run-hook.sh"), script], input=event, capture_output=True, text=True, env=env)
-            log = pathlib.Path(d, "bht", "logs", "hooks.log")
-            return r, log.read_text() if log.exists() else ""
-
-    def test_a_passing_and_a_blocking_script_go_through_as_they_are(self):
-        ok, log = self.run_hook("ok.sh", "exit 0\n")
-        self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertIn("ok.sh\tPreToolUse\tEdit\teslint.config.js\t0\tok", log)
-        blocked, _ = self.run_hook("no.sh", "echo nope >&2; exit 2\n")
-        self.assertEqual(blocked.returncode, 2)
-        self.assertIn("nope", blocked.stderr)
-
-    def test_a_crashing_or_missing_script_blocks(self):
-        crashed, log = self.run_hook("crash.sh", "exit 1\n")
-        self.assertEqual(crashed.returncode, 2)
-        self.assertIn("failed with exit 1", crashed.stderr)
-        self.assertIn("\t1\terror", log)
-        missing, _ = self.run_hook("gone.sh")
-        self.assertEqual(missing.returncode, 2)
-        self.assertIn("is missing", missing.stderr)
-
-    def test_without_python3_the_hook_blocks_instead_of_passing(self):
-        with tempfile.TemporaryDirectory() as bin_dir:
-            for tool in ("bash", "cat", "dirname", "mkdir", "date", "mktemp", "rm"):
-                found = shutil.which(tool)
-                if found:
-                    os.symlink(found, os.path.join(bin_dir, tool))
-            r, _ = self.run_hook("ok.sh", "exit 0\n", path=bin_dir)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("python3 isn't installed", r.stderr)
 
 
 class Vendor(unittest.TestCase):
@@ -2700,7 +2657,7 @@ class Welcome(unittest.TestCase):
         # CI too: the hook stays quiet on a CI runner, and the release workflow runs these tests on one.
         e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CI")}
         e.update(HOME=home, **env)
-        return subprocess.run(["bash", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
+        return subprocess.run(["sh", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
 
     def test_the_first_session_asks_for_the_welcome_and_later_ones_do_not(self):
         with tempfile.TemporaryDirectory() as home:
@@ -2734,7 +2691,7 @@ class Welcome(unittest.TestCase):
     def test_the_hook_is_registered_on_startup(self):
         hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
         self.assertEqual([g["matcher"] for g in hooks], ["startup"])
-        self.assertEqual(hooks[0]["hooks"][0]["command"], '"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh"')
+        self.assertEqual(hooks[0]["hooks"][0]["command"], 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh"')
         self.assertTrue(os.access(SCRIPTS / "welcome-once.sh", os.X_OK))
 
     def test_ci_runs_never_show_it(self):

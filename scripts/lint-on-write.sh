@@ -1,58 +1,123 @@
-#!/usr/bin/env bash
-# PostToolUse on Edit|Write|MultiEdit. Lint the file the agent just wrote with
-# the nearest ESLint (JS/TS) or Stylelint (CSS/SCSS) config, and hand problems
-# back as a block reason so the agent fixes them before moving on. Silent when
-# the file type has no linter or the project has none installed.
-set -u
-# shellcheck source=_node-path.sh
-. "$(dirname "$0")/_node-path.sh"
-INPUT=$(cat)
-FILE=$(printf '%s' "$INPUT" | python3 -I -c 'import json,sys
-try:
-    d=json.load(sys.stdin); print(d.get("tool_input",{}).get("file_path",""))
-except Exception: print("")')
-[ -z "$FILE" ] || [ ! -f "$FILE" ] && exit 0
-case "$FILE" in */node_modules/*|*/dist/*|*/.next/*|*/build/*|*/coverage/*) exit 0 ;; esac
+#!/bin/sh
+# PostToolUse on Edit|Write|MultiEdit. Runs the repo's own lint command on the file an agent just
+# wrote and hands what it found back to Claude as a block reason, so the agent fixes it before it
+# moves on.
+#
+# - It acts only on a file that sits in a repo set up for the team: a folder at or above the file
+#   holds .claude/bht-profile.json. Anywhere else it does nothing and prints nothing.
+# - The command is the profile's commands.lintFile, a command with {file} in it. With no such key,
+#   or with "none", it does nothing.
+# - The file path is untrusted. It reaches the command as one argument ("$1" in place of {file}),
+#   so a space, a quote, a newline, $( ) or a leading dash in a name is part of the name and never
+#   part of the command. The command itself is the repo's own setting, as its other commands are.
+#   The profile lives under .claude/, which Claude Code lists as a protected path: in its default
+#   and accept-edits modes it asks the person before an agent writes there.
+# - It fails open: when its own machinery breaks (no awk, input or a profile it cannot read, a
+#   command that cannot start) it logs one line and lets the action through. A hook that can only
+#   break must not stop the work.
+#
+# Needs a POSIX shell and awk. Reads stdin and the profile; changes no file itself.
 
-EXT="${FILE##*.}"
-case "$EXT" in
-  js|jsx|mjs|cjs|ts|tsx|mts|cts|astro) KIND=eslint; PATTERNS="eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.json .eslintrc.yml" ;;
-  css|scss|sass) KIND=stylelint; PATTERNS="stylelint.config.js stylelint.config.mjs stylelint.config.cjs .stylelintrc .stylelintrc.json .stylelintrc.js .stylelintrc.cjs .stylelintrc.yml" ;;
-  *) exit 0 ;;
+case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
+HOOK=lint-on-write
+BHT_ROOT=
+
+BHT_INPUT=$(cat)
+
+# One line, and only where the team is set up: in any other repo the hook stays silent.
+give_up() {
+  [ -f "${BHT_ROOT:-${CLAUDE_PROJECT_DIR:-$PWD}}/.claude/bht-profile.json" ] || exit 0
+  printf '%s\n' "bht-team hook $HOOK: $1; the file was not linted" >&2
+  exit 0
+}
+
+[ -r "$HERE/_hook-lib.sh" ] || give_up "the helper file _hook-lib.sh is missing"
+. "$HERE/_hook-lib.sh"
+
+bht_json_get tool_input.file_path
+case $? in
+  0) FILE=$BHT_VALUE ;;
+  3) exit 0 ;;
+  *) give_up "could not read the file path from the hook input" ;;
+esac
+case $FILE in
+  '') exit 0 ;;
+  /*) ;;
+  *)
+    if bht_json_get cwd; then BASE=$BHT_VALUE; else BASE=$PWD; fi
+    FILE=$BASE/$FILE
+    ;;
+esac
+bht_normalize "$FILE" || exit 0
+FILE=$BHT_PATH
+[ "${#FILE}" -le "$BHT_PATH_MAX" ] || exit 0
+[ -f "$FILE" ] || exit 0
+bht_profile_above "${FILE%/*}" || exit 0
+
+# The lint command, read from the profile with the same reader as the hook input.
+BHT_INPUT=$(cat "$BHT_ROOT/.claude/bht-profile.json" 2>/dev/null) || give_up "could not read .claude/bht-profile.json"
+bht_json_get commands.lintFile
+case $? in
+  0) COMMAND=$BHT_VALUE ;;
+  3) exit 0 ;;
+  *) give_up "could not read commands.lintFile from .claude/bht-profile.json" ;;
+esac
+[ "$COMMAND" = none ] && exit 0
+# What the schema asks of the value: {file} in it, and no double quote, backslash or control
+# character. A value outside that is not run.
+TOKEN='{file}'
+case $COMMAND in
+  *'"'* | *\\* | *[[:cntrl:]]*) give_up "commands.lintFile holds a double quote, a backslash or a control character" ;;
+  *"$TOKEN"*) ;;
+  *) give_up "commands.lintFile has no {file} in it" ;;
 esac
 
-# Walk up from the file to find the nearest config; that directory is the cwd
-# for the lint run so the project's own rules and plugins resolve.
-DIR=$(dirname "$FILE"); CFG_DIR=""
-while [ "$DIR" != "/" ]; do
-  for p in $PATTERNS; do [ -e "$DIR/$p" ] && { CFG_DIR="$DIR"; break 2; }; done
-  DIR=$(dirname "$DIR")
+# {file} becomes "$1". Where the profile wrote it inside single quotes, the quotes are closed around
+# it first, so that it is still the argument and not the five characters.
+SCRIPT=
+REST=$COMMAND
+while :; do
+  case $REST in
+    *"$TOKEN"*)
+      SCRIPT=$SCRIPT${REST%%"$TOKEN"*}
+      REST=${REST#*"$TOKEN"}
+      QUOTES=$SCRIPT
+      INSIDE=0
+      while :; do
+        case $QUOTES in
+          *\'*) QUOTES=${QUOTES#*\'}; INSIDE=$((1 - INSIDE)) ;;
+          *) break ;;
+        esac
+      done
+      if [ "$INSIDE" = 1 ]; then SCRIPT=$SCRIPT\'\"\$1\"\'; else SCRIPT=$SCRIPT\"\$1\"; fi
+      ;;
+    *)
+      SCRIPT=$SCRIPT$REST
+      break
+      ;;
+  esac
 done
-[ -z "$CFG_DIR" ] && exit 0
 
-# Nearest installed binary, walking up from the config dir (monorepos hoist).
-BIN=""; DIR="$CFG_DIR"
-while [ "$DIR" != "/" ]; do
-  [ -x "$DIR/node_modules/.bin/$KIND" ] && { BIN="$DIR/node_modules/.bin/$KIND"; break; }
-  DIR=$(dirname "$DIR")
-done
-[ -z "$BIN" ] && exit 0
-command -v node >/dev/null 2>&1 || exit 0
+# Run from the repo's root folder, where its commands are typed. A session started from a desktop
+# app can have a short PATH, so the usual places are added first, for the command alone. 125 is this
+# hook's own "could not get there"; 126 and 127 are the shell's "cannot run" and "not found"; above
+# 128 a signal ended it. What the command prints on either stream is its report. What a shell adds
+# when a command is killed (dash prints "Killed") is dropped, so a broken run stays one line: the
+# closing exit keeps this subshell, whose stderr is closed, the one that waits for the command.
+OUTPUT=$(
+  exec 2>/dev/null
+  [ -r "$HERE/_node-path.sh" ] && . "$HERE/_node-path.sh"
+  CDPATH='' cd -- "$BHT_ROOT" 2>/dev/null || exit 125
+  sh -c "$SCRIPT" bht-lint "$FILE" 2>&1 </dev/null
+  exit "$?"
+)
+STATUS=$?
+[ "$STATUS" -eq 0 ] && exit 0
+if [ "$STATUS" -ge 125 ]; then
+  give_up "the lint command could not run (exit $STATUS)"
+fi
 
-cd "$CFG_DIR" || exit 0
-if [ "$KIND" = eslint ]; then
-  OUT=$("$BIN" --no-warn-ignored --max-warnings 0 "$FILE" 2>&1); STATUS=$?
-else
-  OUT=$("$BIN" --max-warnings 0 "$FILE" 2>&1); STATUS=$?
-fi
-[ $STATUS -eq 0 ] && exit 0
-# A crashed linter (missing plugin, bad config) is not the agent's problem to
-# fix here; surface it as context instead of a block.
-if printf '%s' "$OUT" | grep -qiE "Cannot find (module|package)|ConfigError|Oops! Something went wrong|ERR_MODULE_NOT_FOUND"; then
-  printf '%s' "$OUT" | head -c 1500 | python3 -I -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Linter could not run on this file (configuration problem, not a code problem):\n"+sys.stdin.read()}}))'
-  exit 0
-fi
-printf '%s' "$OUT" | head -c 6000 | python3 -I -c 'import json,sys
-out=sys.stdin.read()
-print(json.dumps({"decision":"block","reason":"Lint failed on the file you just wrote. Fix these before moving on (do not add eslint-disable without a written reason, and never edit the lint config):\n"+out}))'
+REASON=$(printf '%s' "$OUTPUT" | LC_ALL=C awk -v max=6000 "$BHT_AWK_LIB$BHT_AWK_ESCAPE" 2>/dev/null) || give_up "could not pass on what the lint command printed"
+[ -n "$REASON" ] || REASON="(the lint command printed nothing and ended with exit $STATUS)"
+printf '%s\n' "{\"decision\":\"block\",\"reason\":\"Lint failed on the file you just wrote. Fix these before moving on. Do not add a disable comment without a written reason, and never edit the lint configuration. If what follows shows that the linter itself could not run (a configuration or install problem, not a problem in this file), say so to the person and carry on.\\n$REASON\"}"
 exit 0
