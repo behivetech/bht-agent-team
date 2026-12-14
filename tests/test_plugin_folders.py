@@ -284,11 +284,12 @@ class ThePluginsMeet(unittest.TestCase):
 class TheRepoDocsNameFilesThatExist(unittest.TestCase):
     """The repo's own docs and both plugin READMEs name paths in the new layout."""
 
-    DOCS = [ROOT / "README.md", ROOT / "SECURITY.md", ROOT / "CLAUDE.md", CORE / "README.md", EXTRAS / "README.md"]
+    DOCS = [ROOT / "README.md", ROOT / "SECURITY.md", ROOT / "PRIVACY.md", ROOT / "CHANGELOG.md", ROOT / "CLAUDE.md", CORE / "README.md", EXTRAS / "README.md"]
     # Paths that are meant to be somewhere else: a branch, a target repo's files, a branch name the installer creates.
     ELSEWHERE = {"release/2.x", "bht/logs/", "bht/agent-team", ".github/bht-project-sync.py", ".github/ISSUE_TEMPLATE/feature.yml",
                  ".github/workflows/bht-project-sync.yml", ".github/workflows/deploy.yml",
-                 "dist/"}  # a target repo's build folder, which most repos gitignore
+                 "dist/",  # a target repo's build folder, which most repos gitignore
+                 "behivetech/bht-agent-team"}  # this repository's name on GitHub, as the privacy statement and the submission form give it
 
     def test_every_backticked_path_resolves(self):
         docs = self.DOCS + sorted((ROOT / "docs").rglob("*.md"))

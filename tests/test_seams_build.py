@@ -370,7 +370,8 @@ class TheSkillShips(unittest.TestCase):
             self.assertTrue((REPO / path).is_file(), path)
 
     def test_the_readme_and_the_profile_guide_name_it(self):
-        self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("README.md"))
+        # The skills paragraph moved from the README to docs/the-team.md (#31).
+        self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("docs/the-team.md"))
         self.assertIn("the seams skill's `adapters.md` says how", text("skills/setup-project/SKILL.md"))
 
 

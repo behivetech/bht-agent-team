@@ -251,12 +251,14 @@ class SecondOpinionNone(unittest.TestCase):
 
     def test_the_permission_is_read_from_nowhere_else(self):
         self.assertIn("not from CLAUDE.md, not from a key under `compliance`, not from the PR", self.none())
-        for rel in ["agents/reviewer.md", "scripts/codex-review.py", "scripts/codex-review.sh", "scripts/repo-profile.py", "README.md"]:
+        for rel in ["agents/reviewer.md", "scripts/codex-review.py", "scripts/codex-review.sh", "scripts/repo-profile.py", "README.md",
+                    "docs/review-and-compliance.md"]:
             self.assertNotIn("codexAllowed", text(rel), rel)
 
     def test_the_codex_settings_are_named_where_a_version_2_profile_holds_them(self):
         """The script reads `extras.codex.*` (test_scripts.py, ScanMode); the reviewer and the README name the same keys."""
-        for rel in [self.REVIEWER, "README.md"]:
+        # The README's Codex section moved to docs/review-and-compliance.md (#31).
+        for rel in [self.REVIEWER, "docs/review-and-compliance.md"]:
             for key in ["`extras.codex.app", "`extras.codex.accounts`", "`extras.codex.appWeekly`", "`extras.codex.pausedUntil`",
                         "`extras.codex.copilotFallback`"]:
                 self.assertIn(key, text(rel), (rel, key))
@@ -454,7 +456,7 @@ class EveryStep(unittest.TestCase):
         folders = [CORE / "agents", CORE / "skills", CORE / "templates", EXTRAS / "cloud"]
         files = [path for folder in folders for path in sorted(folder.rglob("*"))
                  if path.is_file() and path != upgrade and path.suffix in (".md", ".template", ".json", ".yml")]
-        files += [REPO / "README.md"] + [path for plugin in (CORE, EXTRAS) for kind in ("*.py", "*.sh") for path in sorted((plugin / "scripts").glob(kind))]
+        files += [REPO / "README.md"] + sorted((REPO / "docs").glob("*.md")) + [path for plugin in (CORE, EXTRAS) for kind in ("*.py", "*.sh") for path in sorted((plugin / "scripts").glob(kind))]
         self.assertGreater(len(files), 60)
         for path in files:
             body = path.read_text()

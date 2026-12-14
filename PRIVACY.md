@@ -1,0 +1,72 @@
+# Privacy
+
+This statement covers the `bht-team` plugin (the core), the optional `bht-team-extras` plugin, and the `@behivetech/agent-team` installer on npm, all published from this repository by BEhive Tech. It says what they read, where they send it, and every network call they make. It was written from the code of release 3.0.0; a release that changes any of it changes this file in the same pull request.
+
+## In short
+
+- **We collect nothing.** The plugins have no server of their own, no telemetry, no analytics and no error reporting. Nothing about you, your repositories or your use of the team reaches BEhive Tech, except a component proposal you choose to file on this repository (below).
+- **The team acts with your own sign-in.** It works on your GitHub repository and issues through the access you already have (`gh`, a GitHub connector, or the extras plugin's server), as you, and only with the permissions that sign-in has.
+- **It sends data only where your repo says.** Each optional service (Figma, a second opinion, a host, a QA site) is used only when the repo's profile, `.claude/bht-profile.json`, names it. A step set to `none` sends nothing anywhere.
+- **Claude itself is not part of this statement.** The plugins run inside Claude Code or Cowork. What the agents read and write in a session is processed by Anthropic under your own agreement with Anthropic, as for any session; the plugins add no other recipient.
+
+## What the plugins read
+
+- Your repository's files, on your computer, as any Claude Code session does. The repo's profile and its compliance doc (`.claude/bht-compliance.md`) are read from the base branch.
+- Your GitHub issues, pull requests, diffs, labels, milestones, check results and, when the repo names one, its GitHub Project.
+- Environment variables the repo's own commands need. The agents name a secret by its variable and never write its value into a file, an issue, a pull request or the chat.
+
+## What they store, and where
+
+Everything stays on your computer or in your own repository:
+
+- **In your repository:** the files setup writes on your yes (the profile, the compliance doc, labels, an issue template, a starter `CLAUDE.md`), and the issues, comments and pull requests the agents create. You can read, change or delete all of them.
+- **On your computer:** `~/.claude/bht-team/welcome-shown`, an empty marker so the welcome shows once; each agent's notes in Claude Code's agent memory under `~/.claude/agent-memory/`, which hold what you tell an agent to remember and nothing else; and, in a repo with its own copy of the team, a hook log at `.claude/bht/logs/hooks.log`, which is gitignored.
+- Nothing is kept anywhere else, so there is nothing for us to delete on request. Uninstalling the plugins and deleting those files removes everything the plugins wrote outside your repository.
+
+## Every network call the core plugin makes
+
+The hooks make no network call. Every call below is made by an agent or a skill, inside your session, with the access named:
+
+| When | Call | Goes to | With |
+| --- | --- | --- | --- |
+| Any work on an issue or a pull request: read, create, label, comment, review, open, and merge a child pull request into a feature branch only where the owner allowed it | GitHub's REST API through `gh api`, or the same operations through a GitHub connector | `api.github.com` (or your GitHub connector's server) | Your sign-in |
+| Fetching and pushing branches, reading the default branch | `git fetch`, `git push`, `git ls-remote` | Your repository's remote on `github.com` | Your git credentials |
+| A GitHub Project is named and the session is on your computer | Board placement through `gh` | `api.github.com` | Your sign-in, with the `project` scope |
+| `components` is `behivetech` and a UI issue is built | The catalog search and a package's docs link: a `GET` to `https://registry.npmjs.org/-/v1/search` for `@behivetech` packages, and `npm view` | `registry.npmjs.org` | No sign-in; the query names only the `@behivetech` scope and a package name |
+| `components` is `behivetech`, no published component fits, and you say yes | A component proposal: one issue filed on this repository (`behivetech/bht-agent-team`) with the component's name and what it needs to do | `api.github.com` | Your sign-in; the issue is public, and you see its text before it is filed |
+| The profile has the ux agent design (`design.by: agent`) | Reading and drawing frames in the Figma file the profile names | Figma, through your own Figma connector | Your Figma sign-in |
+| A design link is on the issue | Reading the design the link shows | The link's own site, through your Figma connector or Claude's own web tools | Your sign-in, where the site asks for one; nothing is sent to the link |
+| The profile has a QA step and a release pull request waits on QA | A real browser signs in to your staging site with the QA account named in your environment, and one private evidence page of screenshots is published to your own claude.ai account | Your staging site; claude.ai | The QA account's variables, never written down; your Claude account |
+| The profile has an `e2e` step | The repo's end-to-end tests, locally or against the preview address it is given | `localhost` or that preview | What the tests themselves use |
+| You ask for one deploy and give permission for it | The deploy command the profile names | Your host | Your host's own sign-in |
+| You ask to publish packages (the npm-publishing skill) | `npm publish` and `npm view` | `registry.npmjs.org` | Your npm sign-in |
+
+The core plugin's manifest declares `api.github.com` and `registry.npmjs.org`, the two hosts its own instructions name. The others are services your repo's profile names, reached through access you set up.
+
+The repo's own commands (install, lint, test, build), which the profile names and the agents run, reach the network the way they always do, for example a package install from your registry. They are your repo's commands, not the plugin's.
+
+## What the extras plugin adds
+
+Install it only when you want what it adds. Each of these runs on your computer:
+
+| What | Call | Goes to | With |
+| --- | --- | --- | --- |
+| The bht-cli MCP server | GitHub's REST API, and GraphQL for board placement | `api.github.com` | `GH_TOKEN` or `GITHUB_TOKEN` when set in your environment, else the token of your signed-in `gh`; read once and never shown |
+| Board placement from a cloud session | Starts a workflow in your repository, which places the issue with the `BHT_PROJECT_TOKEN` secret you create | `api.github.com`, then GitHub Actions in your repository | Your sign-in and that secret |
+| The Codex second opinion, only when the base branch's profile names it (`secondOpinion.tool: codex`) | The pull request's diff, without lockfiles, `.env` files, keys, seeds or fixtures, refused when it holds a secret-looking string or, in a health-data repo, without a recorded agreement that covers Codex | OpenAI, through your Codex CLI | Your own Codex or ChatGPT sign-in |
+| The Codex GitHub App path, when the profile sets it up | `@codex review` and `@codex security review` comments on the pull request; never in a repo or an issue with health data | `api.github.com`, read by the Codex GitHub App you installed | Your sign-in |
+| The Copilot fallback, when the profile sets it | A Copilot review request on the pull request; never with health data | `api.github.com` | Your sign-in |
+| The installer (`npx @behivetech/agent-team`) | Downloads the installer; creates labels, pushes a branch and opens one pull request | `registry.npmjs.org`; `api.github.com` and your remote | No sign-in for npm; your `gh` sign-in |
+| The update notice, when run (it is not hooked) | Reads the release tags of this repository, at most once a day | `api.github.com` | No sign-in |
+| The cloud setup script | Installs your repo's dependencies with its own lockfile | Your package registry | What your project uses |
+| The npm publishing helpers, when you run them | Publishes your packages and sets their trusted publishers | `registry.npmjs.org` | Your npm sign-in |
+
+The Codex script reads the usage snapshot Codex keeps in `~/.codex/sessions` on your computer to decide whether a pass fits your budget; it sends nothing from it.
+
+## Children
+
+The plugins are tools for software teams and are not meant for people under 18.
+
+## Questions
+
+Write through https://www.behivetech.com/contact, or open an issue on this repository. A security problem goes through `SECURITY.md` instead.

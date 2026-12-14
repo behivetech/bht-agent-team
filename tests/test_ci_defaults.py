@@ -354,7 +354,10 @@ class NoLongerOnlyTighter(unittest.TestCase):
         self.assertIn("with that rule's group under `standards.off` the yes is not asked for, and the issue still has to ask for the thing", deploy)
         self.assertIn("automatic deploys off (on, when you asked for it) under `## Deploy`", text("skills/setup-guides/guides/vercel.md"))
         self.assertIn("record automatic deploys as on under `## Deploy`", text("skills/setup-project/repo-setup.md"))
-        self.assertIn("`ci-cd-standards` (defaults a repo can turn off in its profile, each with cost as its reason:", text("README.md"))
+        # The skills paragraph moved from the README to docs/the-team.md (#31); the README's house-style table names the groups.
+        self.assertIn("`ci-cd-standards` (defaults a repo can turn off in its profile, each with cost as its reason:", text("docs/the-team.md"))
+        for group in ["`ciBudget`", "`manualDeploys`", "`toolchainPins`"]:
+            self.assertIn(group, text("README.md"), group)
 
 
 class NoSoloDeveloper(unittest.TestCase):
