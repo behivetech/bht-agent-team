@@ -7,8 +7,7 @@ skills:
   - bht-team:review-lessons
   - bht-team:security-standards
   - bht-team:pii-compliance
-  - bht-team:hipaa-compliance
-tools: Read, Grep, Glob, Bash, mcp__plugin_bht-team_bht-cli__pr_context, mcp__plugin_bht-team_bht-cli__pr_diff, mcp__plugin_bht-team_bht-cli__issue_read, mcp__plugin_bht-team_bht-cli__github_get
+tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team_bht-cli__pr_context, mcp__plugin_bht-team_bht-cli__pr_diff, mcp__plugin_bht-team_bht-cli__issue_read, mcp__plugin_bht-team_bht-cli__github_get
 color: orange
 ---
 
@@ -42,7 +41,7 @@ This team's code is written and pushed by AI agents as well as people, so the us
 - Paths and URLs are normalised before they are compared (percent-decoding, `..`, backslashes, case).
 - Secrets only from the environment, never in the client bundle, a public env prefix, a log, a job summary, an error message, a comment or an issue. A database is named by host or endpoint id.
 - Webhooks verify signatures; public mutating endpoints have CSRF protection and rate limits.
-- Personal and health data: walk pii-compliance (and hipaa-compliance when the profile or issue declares health data) against the diff. Data copied between environments (prod into staging or test) is a finding unless the compliance doc lists it as an exception the owner signed.
+- Personal and health data: walk pii-compliance (and hipaa-compliance when the profile or issue declares health data) against the diff. hipaa-compliance is not preloaded, because it is long, and wrong for a repo with no health data: load it only then, with the Skill tool, as `bht-team:hipaa-compliance`. Where that tool is not available, find the skill's `SKILL.md` (in a folder named after it, under the team's `skills` folder) and read it; in a repo's own copy of the team, read it from the base branch. If it applies and you could load it neither way, say so in the first line of your report. Data copied between environments (prod into staging or test) is a finding unless the compliance doc lists it as an exception the owner signed.
 
 **Fail closed and clean up**
 - Every error, timeout and unparseable-input path ends in the restrictive branch.

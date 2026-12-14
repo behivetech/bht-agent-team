@@ -1,12 +1,16 @@
 ---
 name: turborepo
-description: How to work in a pnpm and Turborepo monorepo correctly - workspace layout and internal packages, turbo.json tasks (dependsOn, persistent, package configurations, env and strict mode), inputs and outputs, --affected and --filter, local and remote caching, transit nodes, prune, generators and watch. Complements ci-cd-standards, which says when and where checks run. Preloaded into frontend, backend and reviewer; load it for any change to turbo.json, a package's package.json or the workspace layout.
+description: How to work in a Turborepo monorepo correctly, written with pnpm - workspace layout and internal packages, turbo.json tasks (dependsOn, persistent, package configurations, env and strict mode), inputs and outputs, --affected and --filter, local and remote caching, transit nodes, prune, generators and watch. Complements ci-cd-standards, which says when and where checks run. Applies only to a repo that uses Turborepo (a turbo.json at its root): frontend, backend and reviewer load it there, for any change to turbo.json, a package's package.json or the workspace layout.
 user-invocable: false
 ---
 
 # Turborepo
 
 Written from the official docs (https://turborepo.dev/docs) for turbo 2.11 with pnpm (checked November 2026). Read the repo's `turbo` version first; on another major version, read the docs before relying on a rule here. ci-cd-standards decides when each check runs and how hooks and CI scope it; this skill is how turbo itself works.
+
+**This skill applies only to a repo that uses Turborepo** (a `turbo.json` at its root). No agent preloads it: frontend, backend and reviewer load it when the repo has that file, because it is long, and wrong for a repo without turbo.
+
+**pnpm is the package manager this skill is written with. It is suggested for a new monorepo and never required.** Reason: every command, the workspace file and the toolchain notes below were checked with pnpm, so in a pnpm repo they can be followed as written. In a repo on another package manager (`packageManager` in the profile), the turbo rules hold as they are, and each pnpm line is read as that manager's own: its workspace list, its lockfile, its command for adding a dependency. Never change a repo's package manager to follow this skill.
 
 ## Workspaces
 
@@ -59,6 +63,16 @@ Checks that need no build of their dependencies (type checks, lint) should run i
 ```
 
 `transit` matches no script, so it runs nothing; it only ties the dependency graph into the hash. `"^check-types"` would be correct but serial; `{}` is parallel but gives stale hits after a breaking change in a dependency. The name is free as long as no script uses it.
+
+## Toolchain
+
+ci-cd-standards ("One pin for the toolchain") says where Node and the package manager are pinned. These notes are what pnpm does with those pins, and where it trips turbo.
+
+- `pnpm runtime set node <version>` writes the Node pin (`package.json#devEngines.runtime`). pnpm downloads that version, runs every script on it and records it in the lockfile.
+- pnpm switches itself to the version `packageManager` pins.
+- Wherever turbo runs, pnpm 12 or later must be a native install (the install script, `npm i -g`, or `pnpm/action-setup`). A pnpm 12 reached by self-switching or Corepack is a shebang-less placeholder that turbo cannot start (`ENOEXEC`, "Exec format error").
+- pnpm 11's native package has no Intel-Mac (darwin-x64) build. An Intel Mac runs a pnpm-11-pinned repo through the JS package, and moves to native only when the pin moves to 12.
+- Parse `--dry=json` from the turbo binary itself (`node_modules/.bin/turbo`). `pnpm turbo` can print warnings ahead of the JSON.
 
 ## Other commands
 

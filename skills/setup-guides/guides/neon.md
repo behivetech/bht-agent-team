@@ -19,7 +19,7 @@ Anything the app stores (users' records, settings, content) lives in the databas
 5. Copy each string into your local `.env.local` next to its name (the environment variables guide shows where). The strings contain a password: paste them nowhere else.
 6. For your own development, make a branch so local work never touches production: in the console open **Branches** → **Create branch**, name it `dev`, and take its connection strings from **Connect** with that branch selected.
 7. On Vercel, the simplest path is Neon's Vercel integration (Vercel → **Integrations** → **Neon**), which fills `DATABASE_URL` for each environment and can make a branch per preview. Otherwise add the strings by hand in Vercel: production's branch for **Production**, a non-production branch for **Preview**.
-8. Run the repo's migration command (the agent tells you which, often `pnpm db:migrate`) to create the tables.
+8. Run the repo's migration command (the agent tells you which; it is one of the scripts in your `package.json`, often named `db:migrate`) to create the tables.
 
 ## Check it worked
 

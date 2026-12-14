@@ -108,7 +108,7 @@ Then ask whether they want their own component registry.
 
 - **No:** replace the list under `## Component registry` with the one line `- Component registry: off`. The agents then build temporary components in the app and don't ask again until this skill is re-run.
 - **Yes, and they have one:** write its `owner/repo` and its npm scope.
-- **Yes, and they need one:** give them `npx create-bht-component-registry <folder> --scope <their npm scope, without the @>` to run in a folder beside this repo (it asks for anything not passed, installs and builds once), have them create the repo for it on the code host and push, then write its `owner/repo` and scope. The npm organization for the scope is theirs to create on npmjs before the first publish; open a guide for it instead of a one-line instruction.
+- **Yes, and they need one:** give them `npx create-bht-component-registry <folder> --scope <their npm scope, without the @>` to run in a folder beside this repo (`npx` because it comes with Node, and the new repo has no package manager of its own yet; it asks for anything not passed, installs and builds once), have them create the repo for it on the code host and push, then write its `owner/repo` and scope. The npm organization for the scope is theirs to create on npmjs before the first publish; open a guide for it instead of a one-line instruction.
 
 With any other value of `components` there is nothing to ask and nothing to write: the registry flow belongs to the BEhive registry.
 

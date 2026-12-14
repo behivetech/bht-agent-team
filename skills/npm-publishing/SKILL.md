@@ -7,7 +7,7 @@ description: "Publishing packages to npmjs, explained in plain words - scopes an
 
 ## What it is
 
-npm (npmjs.com) is the public library of JavaScript packages. Publishing puts a version of a package there so any app can install it with `pnpm add`. A **scope** is the `@name/` in front of a package name (for example `@acme/button`); it belongs to one npm user or organization, and only its members can publish under it. A **package** is one folder with its own `package.json`, its own name and its own version. A monorepo usually holds many.
+npm (npmjs.com) is the public library of JavaScript packages. Publishing puts a version of a package there so any app can install it with its package manager. A **scope** is the `@name/` in front of a package name (for example `@acme/button`); it belongs to one npm user or organization, and only its members can publish under it. A **package** is one folder with its own `package.json`, its own name and its own version. A monorepo usually holds many.
 
 ## Why you need it
 
@@ -29,12 +29,12 @@ Every step that touches the owner's npm account (signing in, two-factor, the acc
 
 **B. The first publish of a new package**
 
-4. Trusted publishing can't do a package's very first publish, because the package must exist before it can be trusted. So the owner publishes each new package once from their own computer, signed in (`npm login`, then `npm whoami` to check): `pnpm publish --no-git-checks` in the package's folder. npm asks for two-factor and opens npmjs.com to approve it. **On that page, tell the owner to tick the box that allows more than this one publish (it skips two-factor for the next 5 minutes) before approving.** Without it, every package asks again, and a batch stalls on each one. Then set up its trusted publisher (part C) and let the next release publish it from GitHub Actions within 2 days.
+4. Trusted publishing can't do a package's very first publish, because the package must exist before it can be trusted. So the owner publishes each new package once from their own computer, signed in (`npm login`, then `npm whoami` to check): the publish command of the repo's own package manager (`packageManager` in the profile), in the package's folder. Use that manager and no other, because it is the one that turns the workspace's internal dependency ranges into real versions as it packs. When it refuses over the branch or uncommitted files, its own flag for skipping the git checks lets a first publish through. npm asks for two-factor and opens npmjs.com to approve it. **On that page, tell the owner to tick the box that allows more than this one publish (it skips two-factor for the next 5 minutes) before approving.** Without it, every package asks again, and a batch stalls on each one. Then set up its trusted publisher (part C) and let the next release publish it from GitHub Actions within 2 days.
 
 **C. Trusted publishing on every package**
 
 5. A trusted publisher tells npm "this package may be published by this GitHub repo's release workflow", so no token is stored anywhere. Offer both ways, and let the owner choose:
-   - **The command line** (npm 11.15.0 or newer, the owner's computer, signed in): run the plugin's script from the repo root. It sets the same publisher on every public package that already exists on npm, pausing 2 seconds between calls as npm asks, and lists the ones that need a first publish. npm asks for two-factor on the first package and opens npmjs.com to approve it. **Tell the owner to tick the box on that page that allows more than this one call (it skips two-factor for the next 5 minutes) before approving;** that covers about 80 packages. Without it, every package asks again.
+   - **The command line** (npm 11.15.0 or newer, the owner's computer, signed in): run the plugin's script from the repo root. It lists the workspace's packages through one package manager, which the comment at its top names; in a repo on another one, use the website instead. It sets the same publisher on every public package that already exists on npm, pausing 2 seconds between calls as npm asks, and lists the ones that need a first publish. npm asks for two-factor on the first package and opens npmjs.com to approve it. **Tell the owner to tick the box on that page that allows more than this one call (it skips two-factor for the next 5 minutes) before approving;** that covers about 80 packages. Without it, every package asks again.
      ```
      "${CLAUDE_PLUGIN_ROOT}/scripts/npm-trust-all.sh" <owner>/<repo> <release workflow file, e.g. release.yml>
      ```
@@ -44,13 +44,13 @@ Every step that touches the owner's npm account (signing in, two-factor, the acc
 
 **D. Releases with changesets**
 
-7. A changeset is a short note in `.changeset/` that says which packages change and whether it's a patch, minor or major change: release notes that also bump the version. Every PR that changes a published package adds one (`pnpm changeset`). On the release, the version workflow turns the changesets into new versions and changelog entries.
-8. Publish only when the release reaches production (ci-cd-standards, "The release train"), and in batches. The plugin's script publishes every public package whose new version isn't on npm yet, at most 9 per batch with 10m20s between batches, and says up front how long that will take:
+7. A changeset is a short note in `.changeset/` that says which packages change and whether it's a patch, minor or major change: release notes that also bump the version. Every PR that changes a published package adds one (`changeset`, run through the repo's package manager). On the release, the version workflow turns the changesets into new versions and changelog entries.
+8. Publish only when the release reaches production (ci-cd-standards, "The release train"), and in batches. The plugin's script publishes every public package whose new version isn't on npm yet, at most 9 per batch with 10m20s between batches, and says up front how long that will take. It lists and publishes through one package manager, which `--help` names; in a repo on another one, publish the same way by hand, with that repo's manager: 9 packages, a 620-second wait, the next 9.
    ```
    "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh" --dry-run
    "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh"
    ```
-   A release workflow that publishes does the same: split the packages into batches of 9, sleep 620 seconds between them, and give the job a `timeout-minutes` that covers every wait (11 minutes per extra batch, plus the publishing). Then create the release's git tags (`pnpm changeset tag`) as the release flow does. Publishing is a release step: run it only on the owner's yes for that release, never as a test.
+   A release workflow that publishes does the same: split the packages into batches of 9, sleep 620 seconds between them, and give the job a `timeout-minutes` that covers every wait (11 minutes per extra batch, plus the publishing). Then create the release's git tags (`changeset tag`) as the release flow does. Publishing is a release step: run it only on the owner's yes for that release, never as a test.
 
 ## Check it worked
 

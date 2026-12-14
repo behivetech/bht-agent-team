@@ -14,7 +14,7 @@ Cloud sessions let the agents keep working while your computer is off, and let y
 2. **Connect GitHub.** Open https://claude.ai/code and sign in. When it asks, install the Claude GitHub app on your account or organization and give it access to this repo.
 3. **Open the environment settings.** Next to the repository picker, open the environment menu and choose to add an environment (or open the settings of the one you have). The labels can move as the app changes; look for **Environment** near where you pick the repo.
 4. **Name it** after what it's for, for example `web app` or `qa`.
-5. **Setup script:** paste the contents of `cloud/setup.sh` from the agent team's repository (https://github.com/behivetech/bht-agent-team). It installs your dependencies with pnpm and the Playwright browser, and never fails the session.
+5. **Setup script:** paste the contents of `cloud/setup.sh` from the agent team's repository (https://github.com/behivetech/bht-agent-team). It installs your dependencies from the lockfile in a repo on pnpm or npm (in a repo on yarn or bun, add your own install line to it) and the Playwright browser, and never fails the session.
 6. **Network access:** choose **Custom** and add the domains listed at the top of `cloud/setup.sh`, one per line. Add only sites your sessions really need; each one is a place a session can send data.
 7. **Environment variables:** add the names the agent listed, one per line as `NAME=value`. Use test or preview values, not production ones, unless the step says otherwise. Values here are visible to anyone who can edit the environment.
 8. **Save.** The first session builds the machine and caches it; later sessions start fast. The cache refreshes about weekly; any edit to the setup script forces a rebuild.
@@ -22,7 +22,7 @@ Cloud sessions let the agents keep working while your computer is off, and let y
 
 ## Check it worked
 
-Start a cloud session on the repo with this environment and ask: "run `pnpm --version`, list `.claude/agents`, and tell me which of these variables are set: <names>". You should see a pnpm version, the agent files, and every name reported as set (Claude should report names only, never values).
+Start a cloud session on the repo with this environment and ask: "run my package manager with `--version`, list `.claude/agents`, and tell me which of these variables are set: <names>". You should see a version number, the agent files, and every name reported as set (Claude should report names only, never values).
 
 ## Common errors
 
