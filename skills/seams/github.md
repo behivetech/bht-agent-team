@@ -8,7 +8,7 @@ GitHub is reached in one of three forms. The profile's `github` key names the on
 
 | Form | What it is | How a session knows it has it |
 | --- | --- | --- |
-| `gh` | The GitHub command-line tool, signed in | `gh api repos/{owner}/{repo} --jq .full_name` answers with the repository's name |
+| `gh` | The GitHub command-line tool, signed in | `gh api repos/{owner}/{repo} --jq .full_name` answers with the repository's name. Setup, which runs before it knows the repository, asks `gh auth status` instead |
 | `connector` | A GitHub connector in the session | The session's tools include a GitHub connector's `issue_read` and `create_pull_request` |
 | `server` | The server of the optional extras plugin | The session's tools include that server's `issue_labels` and `github_get` |
 

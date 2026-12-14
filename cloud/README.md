@@ -26,7 +26,7 @@ The environment cache refreshes about weekly; edit the setup script (any change)
 
 ## Limits to design around
 
-- **GitHub goes through a proxy that rejects GraphQL.** `gh issue` and `gh pr` subcommands 403 in the cloud; the issue-spec skill carries the `gh api` REST equivalents and every agent falls back to them. The proxy also serves only the repositories attached to the session.
+- **GitHub goes through a proxy that rejects GraphQL.** `gh issue` and `gh pr` subcommands 403 in the cloud; the seams skill's GitHub tables use REST for that reason, and every agent names an operation of that skill instead of a command. The proxy also serves only the repositories attached to the session.
 - **GitHub Projects need the `bht-project-sync.yml` relay in the cloud.** With GraphQL blocked, a cloud session places issues in a Project by dispatching that workflow once per batch, which uses `BHT_PROJECT_TOKEN` and an Actions run. Owners who don't want that cost can run planning from Claude Code on their own computer, where the Project tools use GraphQL directly with the owner's `gh`. A cloud session can't hand those steps to a local session automatically (#38).
 
 - A foreground command may run 10 minutes, then up to 30 more in the background. Shard e2e suites that run longer.
