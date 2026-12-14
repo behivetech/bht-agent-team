@@ -13,7 +13,7 @@ This guide ships with the plugin; a copy in a repo is `.claude/bht-profile.md`. 
 
 A step key (`design`, `secondOpinion`, `e2e`, `qa`, `hosting`) is the word `none`, or one object with that step's settings. A step that is off therefore leaves no settings behind.
 
-Two values say that the optional extras plugin is installed: `github: server` and `secondOpinion.tool: codex`. Nothing else in the core plugin depends on it.
+Two values say that the optional extras plugin is installed: `github: server` and `secondOpinion.tool: codex`. Nothing else in the core plugin depends on it; on the Codex path the reviewer also reads `extras.codex` (see Extras below).
 
 ## Keys
 
@@ -109,9 +109,9 @@ QA checks the release pull request from `branches.staging` into `branches.produc
 
 | Key | Values | Read by | Default, and why |
 | --- | --- | --- | --- |
-| `extras` | one object per optional plugin or tool, such as `extras.codex` | that plugin only; nothing in the core plugin | none: the core plugin needs none of it |
+| `extras` | one object per optional plugin or tool, such as `extras.codex` | that plugin; in the core, only the reviewer's extras path (section 6), for `extras.codex`, when `secondOpinion.tool` is `codex` and the extras plugin is installed | none: the core plugin needs none of it |
 
-`extras` is the one place the schema does not check key by key. The core never reads inside it, so nothing there can change a core rule; each optional plugin describes and checks its own object.
+`extras` is the one place the schema does not check key by key. The core reads inside it only on the extras path: the reviewer's section 6 (the Codex second opinion) reads `extras.codex` (`app`, `copilotFallback` and the budget keys), and only when `secondOpinion.tool` is `codex` and the extras plugin is installed. No other part of the core reads it to decide anything (setup's upgrade only moves old keys into it), and nothing there changes a core rule: the firm rules, the gates and the health-data guards apply whatever it holds. Each optional plugin describes and checks its own object.
 
 ## What `none` does
 

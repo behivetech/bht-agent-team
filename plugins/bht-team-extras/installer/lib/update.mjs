@@ -6,7 +6,7 @@ import { addMissingSections } from "./claude-md.mjs";
 import { CHECKS, describeFailure, findRepo, runChecks } from "./preflight.mjs";
 import { readManifest } from "./plan.mjs";
 import { currentMarketplace, pinPlugin, releaseRef } from "./plugin.mjs";
-import { CONTACT, CORE_ROOT, EXTRAS_ROOT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
+import { CONTACT, CORE_ROOT, EXTRAS_PLUGIN, EXTRAS_ROOT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
 
 const NEEDED = ["Node", "Claude Code"];
 
@@ -129,6 +129,13 @@ export const update = async (_flags, system) => {
       const pinned = pinPlugin(system, version);
       if (pinned.note) {
         log(pinned.note);
+      }
+      if (pinned.ok && pinned.extras === "absent") {
+        log(`Updated ${PLUGIN} only: ${EXTRAS_PLUGIN} isn't installed on this computer, so update left it out. Install it with \`claude plugin install ${EXTRAS_PLUGIN}\` if you want its tools.`);
+      } else if (pinned.ok && pinned.extras === "unknown") {
+        log(`Updated ${PLUGIN}. Claude Code's plugin list could not be read, so update could not tell whether ${EXTRAS_PLUGIN} was installed; if you had it, install it with \`claude plugin install ${EXTRAS_PLUGIN}\`.`);
+      } else if (pinned.ok && pinned.extras === "disabled") {
+        log(pinned.stillDisabled ? `${EXTRAS_PLUGIN} was installed but turned off, so it was installed again and left off.` : `${EXTRAS_PLUGIN} was installed but turned off. It was installed again, and turning it off again failed: run \`claude plugin disable ${EXTRAS_PLUGIN}\` to keep it off.`);
       }
       if (pinned.failed === "remove" || pinned.failed === "add") {
         system.error(`agent-team stopped: Claude Code could not add the bht-agent-team marketplace at release ${releaseRef(version)}; its message is above. Check that this computer can reach github.com, then run this again; it picks up where this left off.\n\n${CONTACT}`);

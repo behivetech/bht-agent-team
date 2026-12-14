@@ -29,7 +29,8 @@ verify    Checks a repo's copy of the team: the files, each hook doing its job i
   --live      Walk a real sample issue in GitHub; it opens one and closes it again.
 
 update    For the bht-team plugin installed in Claude Code: shows what's new, then updates the plugin
-          and the repo's setup. A repo that carries its own copy uses init --update instead.
+          (and bht-team-extras, only when it is already installed) and the repo's setup. A repo that
+          carries its own copy uses init --update instead.
 
 ${CONTACT}`;
 

@@ -16,18 +16,20 @@ How you update depends on how you installed:
   ```
 
   Removing a marketplace can uninstall its plugins, which is why the last command installs again; install `bht-team-extras@bht-agent-team` again too if you had it. Restart Claude Code or run `/reload-plugins`, then run `/bht-team:setup-project <owner>/<repo> --refresh` in each repo when the release added settings. The setup guide `updating.md` (`/bht-team:setup-guides`) walks an owner through it with checks.
-- **With the extras plugin's installer**, which does the same in one command:
+- **With the extras plugin's installer**, an optional shortcut that needs Node:
 
   ```
   npx @behivetech/agent-team@latest update
   ```
 
-  Run it in a repo that uses the team. It shows the changelog entries newer than the release you have, moves the plugin to the new release's tag (it removes the `bht-agent-team` marketplace and adds it back at `v<version>`), re-runs the vendor script and stages the result where the repo carries its own copy, and refreshes the repo's setup: labels, templates, workflows and missing CLAUDE.md sections, never a value you set.
-- **A repo with its own copy** (from `init`) updates with `npx @behivetech/agent-team@latest init --update` instead: it shows every change, replaces the team's own files with the new release's (files of yours stay as they are), removes the ones the release dropped, and opens a pull request; `update` points such a repo there and changes nothing.
+  Run it in a repo that uses the team. It shows the changelog entries newer than the release you have, then moves the marketplace to the new release's tag (it removes the `bht-agent-team` marketplace and adds it back at `v<version>`) and installs `bht-team` from it. It installs `bht-team-extras` again only when that plugin was installed before the move; on a computer with the core plugin alone it leaves the extras out and says so. An extras plugin that was installed but turned off is installed again and then turned off again with `claude plugin disable`, since installing turns a plugin on; if that fails, update says so and gives the command. When Claude Code's plugin list cannot be read, update cannot tell whether you had the extras: it leaves them out and says to install them yourself if you did. Where the repo carries its own copy it re-runs the vendor script and stages the result. Last it refreshes the repo's setup: labels, templates, the GitHub Project sync workflow only where the repo already has it, and missing CLAUDE.md sections, never a value you set.
+- **A repo with its own copy** (from `init`, which installs no plugin: it copies the files of both plugins, core and extras, into the repo's `.claude/` folder) updates with `npx @behivetech/agent-team@latest init --update` instead: it shows every change, replaces the team's own files with the new release's (files of yours stay as they are), removes the ones the release dropped, and opens a pull request; `update` points such a repo there and changes nothing.
 
 A marketplace install is pinned to a release tag on purpose, so Claude Code's marketplace auto-update has nothing to pull and every computer stays on the release you chose. Moving the tag is the one way to move.
 
 ## Staying on version 2
+
+Version 2.1.0 was merged to `main` but never tagged or published, so there is no `v2.1.0` to add. Staying on version 2 means v2.0.0: the `v2.0.0` tag, or the `release/2.x` branch, which starts at v2.0.0 and gets its fixes.
 
 Version 3.0.0 changes how a repo is set up for the team and moves the tools the plugin bundled (the installer, the MCP server and the Codex second opinion) into the optional extras plugin. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
 
@@ -49,6 +51,6 @@ Version 3.0.0 changes how a repo is set up for the team and moves the tools the 
 2. Merge, then tag the merge commit `v<version>` and push the tag.
 3. The tag starts `.github/workflows/release-installer.yml`, which publishes `@behivetech/agent-team` to npmjs with trusted publishing. The npm-publishing skill has the rules, and the one-time first publish.
 
-A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
+A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2; the branch starts at v2.0.0, since 2.1.0 was never tagged or published): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
 
 Once the plugin is listed in Anthropic's directory, the directory follows the branch or tag the submission names and scans each new version; with auto-publish off, as proposed, a version that passes goes live only when the owner selects **Publish**; `docs/directory-submission.md` has the details.

@@ -4,12 +4,17 @@
 # repo profile, the compliance doc template, and a CLAUDE.md from the template if none exists. It never
 # writes the profile itself: /bht-team:setup-project writes it (version 2), on the owner's yes. Safe to re-run (--refresh). The branch flow, the design
 # step, QA and hosting are profile keys the skill asks about, so this script says nothing of them.
-# Usage: setup-project.sh <owner/repo> [<local checkout path>]
+# The project sync workflow is copied only on the owner's yes: --project-sync asks for it, and a repo that
+# already has it gets the current copy. Otherwise the script adds no workflow and says so in one line.
+# Usage: setup-project.sh <owner/repo> [<local checkout path>] [--refresh] [--project-sync]
 set -eu
 # --refresh is the skill's word for "run it again"; the script is idempotent either way.
-ARGS=(); for a in "$@"; do [ "$a" = "--refresh" ] || ARGS+=("$a"); done
+PROJECT_SYNC=0
+ARGS=(); for a in "$@"; do
+  case "$a" in --refresh) ;; --project-sync) PROJECT_SYNC=1 ;; *) ARGS+=("$a") ;; esac
+done
 set -- ${ARGS[@]+"${ARGS[@]}"}
-REPO="${1:?usage: setup-project.sh <owner/repo> [<path>] [--refresh]}"
+REPO="${1:?usage: setup-project.sh <owner/repo> [<path>] [--refresh] [--project-sync]}"
 DIR="${2:-.}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 # The team's templates: beside scripts/ in a repo's own copy of the team (.claude/bht), else in the core
@@ -88,13 +93,21 @@ if [ ! -f "$DIR/.claude/bht-compliance.md" ]; then
   echo "Compliance doc: $DIR/.claude/bht-compliance.md created from template; fill it in"
 fi
 
-# Project placement from cloud sessions: the dispatch-only relay workflow and the script it runs.
-mkdir -p "$DIR/.github/workflows"
-cp "$TEAM/templates/.github/workflows/bht-project-sync.yml" "$DIR/.github/workflows/bht-project-sync.yml"
-cp "$HERE/scripts/project-sync.py" "$DIR/.github/bht-project-sync.py"
-echo "Project sync: $DIR/.github/workflows/bht-project-sync.yml and $DIR/.github/bht-project-sync.py (commit both)"
-echo "  Cloud sessions place issues in your GitHub Project through it once the BHT_PROJECT_TOKEN repo secret exists (setup-guides: github.md, part E)."
-echo "  Free baseline: in the Project, open Workflows, turn on Auto-add to project with the filter is:issue label:epic."
+# Project placement from cloud sessions: the dispatch-only relay workflow and the script it runs. A workflow
+# goes into a repo only on the owner's yes (--project-sync), or as a refresh of the copy the repo already has.
+SYNC_WORKFLOW="$DIR/.github/workflows/bht-project-sync.yml"
+SYNC_SCRIPT="$DIR/.github/bht-project-sync.py"
+# The workflow alone decides a refresh: a leftover script without it does not bring the workflow back.
+if [ "$PROJECT_SYNC" = 1 ] || [ -f "$SYNC_WORKFLOW" ]; then
+  mkdir -p "$DIR/.github/workflows"
+  cp "$TEAM/templates/.github/workflows/bht-project-sync.yml" "$SYNC_WORKFLOW"
+  cp "$HERE/scripts/project-sync.py" "$SYNC_SCRIPT"
+  echo "Project sync: $SYNC_WORKFLOW and $SYNC_SCRIPT (commit both)"
+  echo "  Cloud sessions place issues in your GitHub Project through it once the BHT_PROJECT_TOKEN repo secret exists (setup-guides: github.md, part E)."
+  echo "  Free baseline: in the Project, open Workflows, turn on Auto-add to project with the filter is:issue label:epic."
+else
+  echo "Project sync: not added (this repo has no project sync workflow; /bht-team:setup-project adds it on your yes, or run this script with --project-sync)."
+fi
 
 if [ ! -f "$DIR/CLAUDE.md" ]; then
   cp "$TEAM/templates/CLAUDE.md.template" "$DIR/CLAUDE.md"
