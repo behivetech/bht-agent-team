@@ -293,6 +293,11 @@ class EveryRuleHasItsReason(unittest.TestCase):
         stated = sections(SPEC)["Rule groups"]
         self.assertIn("The team has a coding style, and it is an opinionated one on purpose:", stated)
         self.assertIn("The style is on by default, every rule gives its reason beside it so that anyone can weigh it", stated)
+        # The welcome tells a newcomer the same before the first review: on by default, with reasons, and a way out.
+        welcome = line("skills/welcome/SKILL.md", "- **A house style, stated:**")
+        self.assertIn("are on by default, and each gives its reason", welcome)
+        self.assertIn("turns a group of them off in its profile, and the agents then never raise it", welcome)
+        self.assertIn("Accessibility, security and privacy have no switch.", welcome)
         # A reason is given plainly: no rule is offered as a preference.
         for rel in STANDARDS:
             self.assertNotRegex(text(rel), r"(?i)\b(we prefer|feel free|if you like|you may want|consider using|arguably|as a matter of taste)\b", rel)
