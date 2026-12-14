@@ -3,9 +3,11 @@
 Optional tools for the `bht-team` plugin that need programs on your computer: node for the bht-cli MCP server, python3 and `gh` for its scripts, the Codex CLI for the second opinion, npm for the publishing helpers. The core plugin works without any of them; install this one when you want what it adds. It depends on `bht-team`, so installing it installs the core plugin too.
 
 ```
-/plugin marketplace add behivetech/bht-agent-team
+/plugin marketplace add behivetech/bht-agent-team#v<version>
 /plugin install bht-team-extras@bht-agent-team
 ```
+
+Replace `<version>` with the release you want, such as `3.0.0`.
 
 ## What it holds
 

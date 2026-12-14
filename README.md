@@ -116,7 +116,7 @@ A team on another tracker or code host can write its own adapter from the guide 
 
 ## Privacy
 
-The plugin collects nothing and has no server of its own. It acts on your GitHub repository and issues with your own sign-in, reads your repo's files on your computer, and sends data only to services you already use and named in your repo's profile. Every network call the core plugin makes, and what the extras plugin adds, is listed in `PRIVACY.md`.
+The plugin collects nothing and has no server of its own. It acts on your GitHub repository and issues with your own sign-in, reads your repo's files on your computer, and sends your repo's data only to GitHub and to the services your repo's profile names. The agents also read public documentation and install public packages and tools on your computer; those requests carry a URL or a package name, not your data. Agents keep their own notes on your computer, which you can read and delete. Every network call the core plugin makes, and what the extras plugin adds, is listed in `PRIVACY.md`.
 
 ## Support and security
 

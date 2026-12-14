@@ -89,7 +89,7 @@ def notice(current, newest, command):
     line = f"BEhive Tech agent team {new} is available (you have {have}). "
     if newest[0] > current[0]:
         line += (f"It is a new major version, which changes how the team works and is set up: read its changelog entry "
-                 f"before you update ({CHANGELOG_URL}). ")
+                 f"before you update ({CHANGELOG_URL}), and after updating run the team's setup once in every repo that uses it. ")
     return line + f"To see what's new and update: {command}"
 
 

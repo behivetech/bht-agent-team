@@ -26,7 +26,7 @@ A new major release. The team now fits a repo it has never seen: nothing to inst
 2. In every repo that uses the team, run `/bht-team:setup-project` once. A profile written by version 2 is upgraded in the same conversation, every key that is renamed, dropped or added shown first. Until then a repo on the old format has no `components` key, so it gets no catalog check, no component proposals and no `BHT` prefix requirement; the upgrade proposes `behivetech` when an app depends on an `@behivetech` component or base package.
 3. Read the house style in the README and list under `standards.off` any group your team declines. The CI, release and cost rules are now defaults a repo can change the same way (`ciBudget`, `manualDeploys`, `toolchainPins`); no setting lets an agent deploy.
 4. The hooks act only in a repo with `.claude/bht-profile.json`, so a repo gets no lint-on-write and no lint-config guard until step 2 has written it. To edit lint configuration yourself, start Claude Code with `BHT_ALLOW_LINT_CONFIG=1` set.
-5. A repo with its own copy of the team (from `init`): install the extras plugin as in step 1, then run `npx @behivetech/agent-team@latest init --update` in the repo; it opens a pull request.
+5. A repo with its own copy of the team (from `init`): run `npx @behivetech/agent-team@latest init --update` in the repo; it needs Node and git, and opens a pull request. Don't install the plugins in that repo as well: the extras plugin brings the core with it, and the hooks would run twice.
 6. To stay on version 2 instead, add the marketplace at `#release/2.x`; it gets security and breakage fixes only. `docs/updating.md` in the repository says how.
 
 ## 2.1.0

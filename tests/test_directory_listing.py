@@ -192,15 +192,41 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
             self.assertIn(f"`{host}`", self.core, host)
 
     def test_every_host_the_core_s_text_names_for_a_call_is_listed(self):
-        # The URLs a core skill or agent tells a session to call (a curl, a fetch, an API base) must be in the table.
+        # The URLs a core skill or agent tells a session to call, read or install from (a curl or a fetch, "the official
+        # docs", an install, a page opened in the browser) must be in the table.
+        trigger = re.compile(r"\b(curl|wget|fetch)\b|read the (official )?docs|written from the official docs|written from lingui's documentation"
+                             r"|\binstall\b|playwright install|claude in chrome", re.I)
         called = set()
+        # The setup guides are steps a person takes in their own browser or terminal (install gh, install Claude Code);
+        # no agent follows those links. PRIVACY.md says so, and the test checks that sentence.
+        guides = CORE / "skills" / "setup-guides" / "guides"
+        self.assertIn("The setup guides link to sites", self.privacy)
         for path in CORE.rglob("*.md"):
+            if guides in path.parents:
+                continue
             for line in path.read_text().splitlines():
-                if re.search(r"\b(curl|wget|fetch)\b", line):
-                    called |= set(re.findall(r"https?://([a-z0-9.-]+)", line))
-        self.assertIn("registry.npmjs.org", called)
+                if trigger.search(line):
+                    called |= {host for host in re.findall(r"https?://([a-z0-9.-]+)", line) if not host.endswith("example.com")}
+        for expected in ["registry.npmjs.org", "nextjs.org", "turborepo.dev", "lingui.dev", "www.npmjs.com"]:
+            self.assertIn(expected, called, expected)
         for host in called:
-            self.assertIn(host, self.core, host)
+            self.assertIn(host, self.privacy, host)
+
+    def test_the_installs_and_documentation_reads_are_listed(self):
+        for phrase in ["`playwright install chromium`", "`@playwright/test`", "`npm install -g npm@latest`", "Claude in Chrome",
+                       "`@behivetech/styles`", "`@behivetech/tokens`", "public documentation", "homepage"]:
+            self.assertIn(phrase, self.core, phrase)
+        # network.hosts stays the two hosts the work itself uses; the statement says why the others are not in it.
+        self.assertIn("public documentation reads, and package or tool installs", self.core)
+
+    def test_agent_memory_is_described_as_the_agents_own_local_notes(self):
+        store = section(self.privacy, "## What they store, and where")
+        self.assertIn("~/.claude/agent-memory/", store)
+        self.assertIn("on their own", store)
+        self.assertNotIn("nothing else", store)
+        agents = sum(1 for path in (CORE / "agents").glob("*.md") if re.search(r"^memory: user$", path.read_text(), re.M))
+        self.assertIn({8: "eight"}.get(agents, str(agents)), store)
+        self.assertIn("time (UTC)", store)  # the welcome marker holds a timestamp
 
     def test_every_kind_of_call_is_in_the_table(self):
         for phrase in ["`gh api`", "GitHub connector", "`git push`", "registry.npmjs.org/-/v1/search", "`npm view`",
@@ -266,6 +292,8 @@ class TheSubmissionAnswersAreReady(unittest.TestCase):
                          "How long does it keep data", "intended for people under 18"]:
             self.assertIn(question, data, question)
         self.assertIn("`PRIVACY.md`", data)
+        self.assertIn("agent-memory", data)
+        self.assertIn("hooks.log", data)
 
     def test_it_answers_the_compliance_step(self):
         compliance = section(self.doc, "## Step 4: Compliance")
@@ -311,6 +339,13 @@ class TheChangelogSaysWhatToDo(unittest.TestCase):
                        "`.claude/bht-profile.json`", "`BHT_ALLOW_LINT_CONFIG=1`", "init --update", "release/2.x"]:
             self.assertIn(phrase, after, phrase)
 
+    def test_a_repo_with_its_own_copy_is_not_told_to_install_the_plugins(self):
+        after = self.entry[self.entry.index("**After updating:**"):]
+        own = next(line for line in after.splitlines() if "its own copy" in line)
+        self.assertNotIn("install the extras plugin", own)
+        self.assertIn("needs Node and git", own)
+        self.assertIn("run twice", own)
+
     def test_the_2_1_0_entry_is_untouched(self):
         log = (ROOT / "CHANGELOG.md").read_text()
         entry = log[log.index("## 2.1.0"):log.index("## 2.0.0")]
@@ -329,12 +364,14 @@ class TheUpdateNoticeNamesAMajor(unittest.TestCase):
         self.assertIn("3.0.0 is available (you have 2.1.0)", line)
         self.assertIn("new major version", line)
         self.assertIn(f"{REPO_URL}/blob/main/CHANGELOG.md", line)
+        self.assertIn("run the team's setup once in every repo", line)
         self.assertNotIn("\n", line)
 
     def test_a_minor_or_a_patch_does_not(self):
         for newest in [(2, 2, 0), (2, 1, 1)]:
             line = self.un.notice((2, 1, 0), newest, "x")
             self.assertNotIn("major", line)
+            self.assertNotIn("setup", line)
             self.assertNotIn("CHANGELOG", line)
 
 

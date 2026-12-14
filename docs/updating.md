@@ -31,7 +31,7 @@ A marketplace install is pinned to a release tag on purpose, so Claude Code's ma
 
 Version 3.0.0 changes how a repo is set up for the team and moves the tools the plugin bundled (the installer, the MCP server and the Codex second opinion) into the optional extras plugin. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
 
-- **The plugin, added at a version 2 release tag** (`#v2.0.0`, `#v2.1.0`): nothing. It stays on that tag. Don't run `update`, because it moves the plugin to the newest release.
+- **The plugin, added at a version 2 release tag** (`#v<version>` with a 2.x version): nothing. It stays on that tag. Don't run `update`, because it moves the plugin to the newest release.
 - **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterwards:
 
   ```
@@ -51,4 +51,4 @@ Version 3.0.0 changes how a repo is set up for the team and moves the tools the 
 
 A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
 
-Once the plugin is listed in Anthropic's directory, the directory follows the branch or tag the submission names and publishes each version that passes its checks; `docs/directory-submission.md` has the details.
+Once the plugin is listed in Anthropic's directory, the directory follows the branch or tag the submission names and scans each new version; with auto-publish off, as proposed, a version that passes goes live only when the owner selects **Publish**; `docs/directory-submission.md` has the details.
