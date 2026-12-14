@@ -1,29 +1,58 @@
 ---
 name: ci-cd-standards
-description: How every BEhive Tech repo keeps CI/CD fast, cheap and correct - the release train (dev, release/<version> into staging, staging into main; what runs and deploys where), a usage budget (nothing on every push, drafts skip CI, e2e on label or dispatch, timeouts and cancelling concurrency, no automatic deploys, nothing new and automatic without the owner's yes); run each check once, only on what changed, at the right point in the flow; Turborepo scoping (--affected, task inputs, transit nodes, dry runs); when e2e runs; batching pushes; one pin for Node and the package manager. Preloaded into reviewer, frontend and backend; load it for any change to workflows, hooks, turbo.json, vercel.json or the toolchain. How turbo itself works (tasks, inputs and outputs, filters, caching) is in the turborepo skill.
+description: The CI, release and cost rules, as defaults a repo can change - a usage budget (nothing on every push, drafts skip CI, e2e on label or dispatch, timeouts and cancelling concurrency), deploys started by hand, and one pin for Node and the package manager, each a rule group the repo's profile can turn off in standards.off; the release flow the profile names in branches.flow (the release train - dev, release/<version> into staging, staging into main - or main only; what runs and deploys where); run each check once, only on what changed, at the right point in the flow; Turborepo scoping (--affected, task inputs, transit nodes, dry runs); when e2e runs; batching pushes. Every rule names its group and gives its reason, which is cost. Preloaded into reviewer, frontend and backend; load it for any change to workflows, hooks, turbo.json, vercel.json or the toolchain. How turbo itself works (tasks, inputs and outputs, filters, caching) is in the turborepo skill.
 user-invocable: false
 ---
 
 # CI/CD standards
 
-Waiting on CI is the team's most expensive habit. Every rule here exists so a check runs once, only on what changed, at the point in the flow where it can catch something. The repo's CLAUDE.md and `.claude/bht-profile.json` name its own commands, branches and workflows; where they say more, they win.
+Waiting on CI is the team's most expensive habit. Every rule here exists so a check runs once, only on what changed, at the point in the flow where it can catch something. The repo's profile, `.claude/bht-profile.json`, names its own commands, branches and flow, and says which of these rules the repo keeps. A repo's `CLAUDE.md` can add rules of its own on top; it is not where a default is changed.
+
+## Defaults a repo can change
+
+The rules in this skill are defaults, and their reason is cost. They are written for a small account: CI minutes and hosting build minutes are paid for, and running out stops every repo on the account until the next cycle. A team with another budget or another release process changes them in its profile, and is then not held to them. The three things at the end of this section are the exception: they are not defaults, and no profile changes them.
+
+Each section names what its rules belong to, and gives the reason:
+
+| Rules | Belong to | The repo changes them with |
+| --- | --- | --- |
+| The usage budget, each check once, labels, scoping, expensive setup, when e2e runs, pushes | the rule group `ciBudget` | `ciBudget` in `standards.off` |
+| Deploys started by hand | the rule group `manualDeploys` | `manualDeploys` in `standards.off` |
+| One pin for the toolchain | the rule group `toolchainPins` | `toolchainPins` in `standards.off` |
+| The release train, and main only | the flow | `branches.flow` |
+
+**How a rule group is read.** `standards.off` in the profile lists the rule groups the repo turned off. This is the rule for every group that list can name, in this skill and in any other:
+
+- **Where a rule says its group.** A `**Group:**` line under a heading puts every rule of that section in the group. A rule that belongs to another group than its section names that group on its own line. A rule that names no group has no switch in `standards.off`.
+- **On.** A group that is not in the list is on. So is every group when the profile has no `standards.off`, when the repo has no profile, and when the profile is in the old format: the default is the whole list of rules. A breach of a rule that is on is must-fix, and the finding names the group and gives the rule's reason as it is written here, so the team can weigh the rule or turn it off.
+- **Off.** A rule whose group is in the list is not raised at all: not as a must-fix, not as a should-fix, not as a nit and not as a note, and the review does not say that it was skipped. A builder does not apply the rule of its own accord and does not mention it: it writes what the issue asks for, the way the repo's own files are written. Reason: a reviewer that keeps mentioning a rule the team declined is noise.
+- **From the base branch.** The reviewer reads `standards.off` from the base branch, like every rule, so a pull request cannot turn a group off for itself.
+- **One at a time.** Setup leaves this skill's three groups on, and turns one off only when the repo's owner asks (`/bht-team:setup-project`).
+
+**What no group turns off.** Three things hold in every repo, whatever `standards.off` lists:
+
+- **The workflow security checks** (security-standards, and the reviewer's workflow list): every action a workflow uses is pinned to a commit sha, `permissions` are the least the steps need, and no secret is within reach of a pull request's code. Reason: one unpinned action is enough to lose the repo's secrets. `toolchainPins` is about the versions of Node and the package manager, never about these.
+- **A person's permission for every deploy an agent runs.** An agent deploys only when the owner's own message to the main session gives permission for that one deploy, and no setting grants it. `manualDeploys` in `standards.off` only stops the reviewer flagging the host's own automatic deploys. Reason: a gate an agent can open for itself is not a gate.
+- **A check that guards nothing.** A gate that fails open, a selection that no longer reaches a dependent, a required check that was deleted and a cached result that hides a regression are defects, and each is raised as one in every repo. Reason: a group is a choice about cost, and a broken check is not a choice.
 
 ## Usage budget
 
-GitHub Actions minutes and hosting build minutes cost money, and running out stops every repo on the account until the next cycle. These are the defaults; a repo's CLAUDE.md can only tighten them.
+**Group:** `ciBudget`, except the two rules below that name `manualDeploys`. **Reason:** cost. GitHub Actions minutes and hosting build minutes are paid for, a run nobody reads spends them, and running out stops every repo on the account until the next cycle.
 
-- **Nothing runs on every push unless it's required.** A `push` trigger is limited to the release and production branches. A `pull_request` workflow skips drafts: `ready_for_review` in its `types`, and `if: github.event.pull_request.draft == false` on its jobs (a required check skipped this way still passes).
+- **Nothing runs on every push unless it's required.** A `push` trigger is limited to the release and production branches. A `pull_request` workflow skips drafts: `ready_for_review` in its `types`, and `if: github.event.pull_request.draft == false` on its jobs (a required check skipped this way still passes). With `ciBudget` off, a workflow that runs on push is accepted.
 - **One CI run per PR.** The team opens a PR only once its private review is clean (work-issue), so review fixes land before CI runs at all. A PR opened early as a draft, such as a contract draft, stays a draft until it's ready and is marked ready once. Every push to a ready PR runs CI again.
 - **e2e runs only on its label (`run-e2e`) or on `workflow_dispatch`.** Never on a push, never on a draft.
 - **Every job has `timeout-minutes`,** set to what it can really need, not left at GitHub's six-hour default.
 - **Every workflow has a cancelling `concurrency` group** (`cancel-in-progress: true`), so a newer run replaces an older one. A release or publish job that would leave things half done uses `false`, and a workflow whose queued runs must all finish (the project sync) has no group; either says why in a comment.
 - **Local hooks are the gate.** Lint, types and unit tests run in the pre-commit and pre-push hooks first. CI is the backstop on the PR, not the first place a mistake is found.
-- **No automatic deploys.** Hosting builds start only when the owner runs a deploy (CLAUDE.md `## Deploy`). On Vercel, `vercel.json` keeps `git.deploymentEnabled` false and Vercel's PR comments stay off (setup-guides `vercel.md`). A deploy workflow is `workflow_dispatch` only (`templates/.github/workflows/deploy.yml`).
-- **Nothing new and automatic without the owner's yes.** That covers a workflow, a schedule, a Vercel or other hosting project, and turning automatic deploys back on. Before proposing one, check what the account already spends (GitHub **Settings** → **Billing and licensing** → **Usage**, and the Vercel dashboard's **Usage** page) and say in the issue or PR what the new thing would add. The yes is recorded there.
+- **No automatic deploys.** **Group:** `manualDeploys`. **Reason:** cost. A host that builds every branch on every push spends its build minutes on deploys nobody asked for. Nothing deploys on a push or a merge: a hosting build starts only when a person starts a deploy, with the commands the profile names (`hosting.previewCommand`, `hosting.productionCommand`). On Vercel, `vercel.json` keeps `git.deploymentEnabled` false and Vercel's PR comments stay off (setup-guides `vercel.md`). A deploy workflow is `workflow_dispatch` only (`templates/.github/workflows/deploy.yml`). With `manualDeploys` off, the host's own automatic deploys are not raised: a host that builds on a push or a merge, `git.deploymentEnabled` set to true or left out, a deploy job that a push or a merge starts. That is all it changes: an agent still deploys only on the owner's permission for that one deploy.
+- **Nothing new and automatic without the owner's yes.** A new workflow or schedule belongs to `ciBudget`. A new hosting project, and turning automatic deploys back on, belong to `manualDeploys`. Before proposing one, check what the account already spends (GitHub **Settings** → **Billing and licensing** → **Usage**, and the host's usage page, on Vercel the dashboard's **Usage** page) and say in the issue or PR what the new thing would add. The yes is recorded there. With its group off, the yes is not asked for; the issue still has to ask for the thing, like anything a builder adds.
 
 ## The release train
 
-The default flow for every repo set up by the team (CLAUDE.md `## Release and QA` says `Flow: release train`, and `branches.base` in the profile is `dev`). Work is batched, so the heavy checks and the deploys run a few times per release, not on every merge.
+**Belongs to:** the flow, which is `branches.flow` in the profile and no group of `standards.off`. **Reason:** cost. Work is batched, so the heavy checks and the deploys run a few times per release, not on every merge.
+
+The flow is the repo's choice, and the profile is the one place that records it. With `release-train` this section applies, and with `main-only` its last rule does. With no flow recorded (no `branches.flow`, or no profile) neither is assumed: keep `branches.base` as it is, raise nothing from this section, and leave the question to setup, which recommends the release train and gives this reason. The branch names below are the train's defaults; the repo's own are `branches.base`, `branches.staging`, `branches.production` and `branches.releasePrefix`.
 
 - **Branches:** feature branches start from `dev` and are squash-merged into `dev`. When it's time to ship, a release branch `release/<version>` is cut from `dev` and opened as a PR into `staging`. Then `staging` is merged into `main`. `main` is production and only takes releases (and a hotfix cut from it).
 - **What runs where:**
@@ -32,11 +61,13 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
   - `staging` into `main`: the QA agent, when it's on (`/bht-team:qa-release`). Then the owner merges.
   - `dev`, nightly (optional): only what changed since its last passing run.
 - **Versions** are bumped on the release branch, by changesets in a version workflow. Packages publish only when the release reaches `main`, at most 9 packages per batch with 10 minutes 20 seconds between batches, so npm doesn't lock the account (the npm-publishing skill and its `scripts/npm-publish-batches.sh`).
-- **Deploys:** nothing deploys on a merge. `dev` deploys only when someone asks, through a dispatch-only workflow. `staging` and production deploy from the release workflows, after that environment's migrations. Every `vercel.json` keeps Git deployments off.
+- **Deploys:** nothing deploys on a merge. `dev` deploys only when someone asks, through a dispatch-only workflow. `staging` and production deploy from the release workflows, after that environment's migrations. Every `vercel.json` keeps Git deployments off. **Group:** `manualDeploys`: with it off, a deploy on a merge and a host's own Git deployments are not raised.
 - **Concurrency:** every release workflow (version, staging deploy, production deploy, publish) shares one concurrency group with `cancel-in-progress: false`, so a release step is never cut off halfway. Every job has `timeout-minutes`.
-- **Main only** (a small repo, chosen at setup): feature branches start from `main` and PRs go into `main`. There is no `staging` and no release PR, so no full e2e suite and no QA agent. Production deploys only when the owner runs a deploy (`hosting.productionCommand` in the profile, or the Deploy workflow), and packages publish from a dispatch-only workflow with the same batch limits. Everything else in this skill still holds, with `main` as the base branch.
+- **Main only** (`branches.flow` is `main-only`; a small repo, chosen at setup): feature branches start from `main` and PRs go into `main`. There is no `staging` and no release PR, so no full e2e suite and no QA agent. Production deploys only when the owner runs a deploy (`hosting.productionCommand` in the profile, or the Deploy workflow), and packages publish from a dispatch-only workflow with the same batch limits. Everything else in this skill still holds, with `main` as the base branch.
 
 ## Each check runs once, at one point in the flow
+
+**Group:** `ciBudget`. **Reason:** cost. A check that runs twice on the same commit spends its minutes twice and tells nothing new. One rule here is not about cost and holds in every repo: a required check is skipped, never deleted, because a missing one blocks the merge forever.
 
 - Lint, unit tests, type checks and builds run on PRs into the base branch (`branches.base`), and in the pre-push and pre-commit hooks. Nowhere else.
 - A release PR (into `staging`, or `staging` into `main`) carries code that already passed on its own PR. It does not re-run them, unless it holds commits that are not on the base branch: a hotfix cut from production, or a cherry-pick. Those combinations were never tested together, so CI runs, scoped with `--affected` against the base branch. Merge commits and the release bot's version commit do not count. `staging` into `main` carries what `staging` already had, so it never runs CI.
@@ -47,6 +78,8 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
 
 ## Labels never start work they are not for
 
+**Group:** `ciBudget`. **Reason:** cost. Labels change many times on one pull request in this workflow, so a label that starts CI re-runs it each time.
+
 - A label never starts lint, tests or builds. The CI workflow has no `labeled`/`unlabeled` trigger.
 - A workflow that does listen to labels acts only on its own label, through a job-level `if` on `github.event.label.name` (`run-e2e` for PR e2e, the QA labels for a QA status). GitHub cannot filter by label name in `on:`, so any other label leaves a skipped run and starts no runner. That is the floor; nothing more is acceptable.
 - A label that marks a state (`run-e2e` removed by the run that read it) must be removed with the workflow's own token, so the removal starts nothing.
@@ -54,6 +87,8 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
 - A PR under the changeset paths that releases nothing commits an empty changeset (`changeset --empty`, run through the repo's package manager). It does not carry a skip label: a label the CI must read is a label that re-runs the CI.
 
 ## Scope every check to what changed (Turborepo)
+
+**Group:** `ciBudget`. **Reason:** cost, and the wait. A check on a package nothing touched spends minutes and tells nothing. With the group off, a repo may run every check on every change. Where a repo does scope its checks, the rules below are how to scope them correctly, and a selection that misses a dependent is a defect in every repo.
 
 These rules are for a repo that uses Turborepo; the turborepo skill, loaded there, says how turbo itself works. A repo with another task runner, or none, scopes its checks with its own tools to the same end: a check runs only on what changed.
 
@@ -78,11 +113,15 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 ## Gate expensive setup on the same selection
 
+**Group:** `ciBudget`. **Reason:** cost. A browser install or a database started for a job that then runs nothing is minutes spent on nothing. The last rule, that the gate fails closed, holds in every repo: a gate that skips the setup and stays green guards nothing.
+
 - A slow setup step (a browser install, a service container, a database) runs only when a task that needs it is selected.
 - Decide it from the same `turbo run ... --affected --dry=json` the task step uses, so the two cannot disagree. A path filter written by hand drifts.
 - The gate fails closed: an unreadable plan, or a renamed or moved package it names, fails the step. It never skips the setup and leaves the test green while guarding nothing.
 
 ## e2e
+
+**Group:** `ciBudget`. **Reason:** cost. End-to-end is the slowest and costliest check, so it runs where it can gate something and nowhere else. The label is the one `e2e.label` in the profile names (`run-e2e` in the wording below). The rules for the release PR and for production follow the flow (`branches.flow`). With `e2e: none` the repo has no end-to-end step, and nothing here is raised.
 
 - **PRs into the base branch:** e2e starts only from the `run-e2e` label, added once the review is clean and its fixes are pushed, on the head that will merge.
   - It runs only the suites of the apps turbo reports affected.
@@ -99,6 +138,8 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 ## Pushes
 
+**Group:** `ciBudget`. **Reason:** cost. Each push to an open PR starts its CI again, so three pushes for one round of fixes pay for three runs and read one.
+
 - Every push to an open PR restarts its CI and makes its e2e result stale.
 - Write all the fixes for a round, verify them locally once (the hooks run the affected checks), then push once.
 - Do not push while CI or e2e is running on the head unless the push fixes that run.
@@ -107,8 +148,10 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 ## One pin for the toolchain
 
+**Group:** `toolchainPins`. **Reason:** cost. With one pin a CI run fails for the code and not for a version that differs between machines, so no run is spent finding that out. With the group off, the pins are not asked for and a hardcoded version is not raised. Pinning the actions a workflow uses is a security check and stays.
+
 - Node is pinned once, in `package.json#devEngines.runtime`.
-  - Workflows read it with `actions/setup-node` (v6.3.0 or later) and `node-version-file: package.json`. A hardcoded `node-version` is a must-fix.
+  - Workflows read it with `actions/setup-node` (v6.3.0 or later) and `node-version-file: package.json`. A hardcoded `node-version` is a must-fix while the group is on.
   - Vercel takes only a major: each deployed app's `engines.node` names it (for example `26.x`), and it overrides the dashboard setting.
   - There is no `.nvmrc`. `check:versions` (or the repo's equivalent) compares the pin with every `engines.node`.
 - The package manager is pinned once too, in `packageManager` in `package.json`: the one the profile's `packageManager` names.
@@ -117,9 +160,9 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 ## Reviewing a CI/CD change
 
-Read it against this skill as well as the reviewer's workflow checklist:
-- Does any check now run in two places, or in a place the flow does not need?
-- Does selection still reach dependents? Ask for, or run, the dry runs above.
-- Does a gate fail closed?
-- Is a version hardcoded?
-- Does the e2e trigger match the rules above?
+Read the profile's `standards.off` and `branches.flow` first (the reviewer: from the base branch), then read the change against this skill as well as the reviewer's workflow checklist. Ask a question only when its group is on, and say the group and the reason in the finding:
+
+- `ciBudget`: does any check now run in two places, or in a place the flow does not need? Does a workflow run on every push, on drafts, without a time limit or without giving way to a newer run? Does the e2e trigger match the rules above?
+- `manualDeploys`: does anything now deploy on a push or a merge?
+- `toolchainPins`: is a version hardcoded?
+- In every repo: does selection still reach dependents? Ask for, or run, the dry runs above. Does a gate fail closed? Is every action pinned to a commit sha, with the least `permissions`?
