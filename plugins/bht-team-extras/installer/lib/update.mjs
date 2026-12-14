@@ -82,7 +82,7 @@ const updateRepo = (system, { root, repo }) => {
     code = vendored ? 0 : 1;
   }
   if (code === 0) {
-    log("\nRefreshing the repo's setup (labels, templates, workflows and the profile's missing keys; nothing you set is overwritten)...");
+    log("\nRefreshing the repo's setup (labels, templates and workflows; the profile is /bht-team:setup-project's, and nothing you set is overwritten)...");
     // setup-project.sh prints what went wrong, its guide and the contact line itself.
     code = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "setup-project.sh"), repo, root, "--refresh"]).status === 0 ? 0 : 1;
   }

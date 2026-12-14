@@ -71,7 +71,7 @@ const skillsIn = (root) =>
   readdirSync(join(root, "skills"))
     .filter((name) => !LEFT_OUT_SKILLS.has(name) && statSync(join(root, "skills", name)).isDirectory())
     .sort();
-/** The core plugin's skills, then the extras plugin's (its `scripts` skill names the scripts this copy carries). */
+/** The core plugin's skills, then the extras plugin's (its `extras-scripts` skill names the scripts this copy carries). */
 export const skillNames = () => [...skillsIn(CORE_ROOT), ...skillsIn(EXTRAS_ROOT)].map((name) => `${SKILL_PREFIX}${name}`);
 
 /** The hook script a plugin hook command runs, e.g. "guard-lint-config.sh". */

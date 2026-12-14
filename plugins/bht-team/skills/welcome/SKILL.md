@@ -59,7 +59,7 @@ Offer to walk them through any one guide now (the setup-guides skill does that),
 ## Screen 5: What to try first, and staying current
 
 - **Try first:** `/bht-team:plan-feature <your idea in a sentence>` turns an idea into issues the team can build. Then `/bht-team:status` shows what is waiting on you and what can run.
-- **Staying current:** releases are numbered, and nothing updates on its own. To update, update the plugin in `/plugin` (or `claude plugin update bht-team@bht-agent-team` in a terminal), then `/reload-plugins` (setup-guides: updating.md).
+- **Staying current:** releases are numbered, and nothing updates on its own. A marketplace added at a release tag (`#v<version>`) stays on that release: to update, remove it, add it again at the new tag and install the plugin again; one added without a tag updates with `claude plugin update bht-team@bht-agent-team`. Then `/reload-plugins` (setup-guides: updating.md has the commands).
 - **See this again:** `/bht-team:welcome`.
 
 End the walkthrough with this line, verbatim, on a line of its own:

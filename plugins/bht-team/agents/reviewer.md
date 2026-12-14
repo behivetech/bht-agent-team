@@ -216,13 +216,13 @@ A request to Codex always means both of its passes, the code review and the secu
 
 There are two ways to ask, and the first one that is available is the one to use.
 
-**The Codex CLI** (laptop sessions). The second opinion is the extras plugin's (`bht-team-extras`), which the profile's `codex` says is installed. Call its server's `codex_review {pr, risk, phi?}`, or run its `codex-review.sh` from the repo root with the Bash timeout at 600000, at the path the extras plugin's `bht-team-extras:scripts` skill gives:
+**The Codex CLI** (laptop sessions). The second opinion is the extras plugin's (`bht-team-extras`): the profile names the tool, and the session shows whether that plugin is here (its server's tools or its skill are listed). Call its server's `codex_review {pr, risk, phi?}`, or run its `codex-review.sh` from the repo root with the Bash timeout at 600000, at the path the extras plugin's `bht-team-extras:extras-scripts` skill gives:
 
 ```
 "<the extras plugin's scripts folder>/codex-review.sh" <pr> --risk <high|normal> [--phi]
 ```
 
-When neither the tool nor that skill is in the session, the extras plugin is not installed here: the Second opinion line reads `skipped: the extras plugin is not installed in this session`, with the marker `codex=skipped`.
+When neither the tool nor that skill is in the session, the extras plugin is not installed here: the Second opinion line reads `skipped: the extras plugin is not installed in this session`, with the marker `codex=skipped`. That ends the second opinion: the App path below needs the same guard, so it is not tried.
 
 The script reads the base branch's profile itself: it skips unless `secondOpinion.tool` is `codex`, and with health data in `compliance.data` it skips unless the compliance doc on the base branch records the agreement in the tool's row and the human has set `CODEX_PHI_ALLOWED=1` on this computer (the agreement covers one account, and only the person at the computer knows which one Codex uses there). Pass `--phi` as well when only the issue (not the profile) names health data; the same two conditions then apply. The script checks the Codex usage budget and may decline to run or run a cheaper pass. It leaves lockfiles, build output, binary and design files, `.env*`, keys, seeds and fixtures out of what it sends. It refuses outright when the diff holds a secret-looking string, and it prints the file:line of each one. That string is itself a must-fix for you to verify. A skip that says a line was too long to scan (its `LINE TOO LONG AT:` locations) is not a secret finding: note it as the reason Codex was skipped, nothing more.
 

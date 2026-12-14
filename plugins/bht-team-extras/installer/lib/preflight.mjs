@@ -175,7 +175,7 @@ export const describeFailure = (system, failure) => {
     const path = join(CORE_ROOT, "skills", "setup-guides", "guides", failure.guide);
     lines.push("", `Here is the guide that fixes it (${failure.guide}):`, "");
     // The guide ends with the contact line itself.
-    lines.push(system.exists(path) ? system.read(path).trimEnd() : `https://github.com/behivetech/bht-agent-team/blob/main/skills/setup-guides/guides/${failure.guide}\n\n${CONTACT}`);
+    lines.push(system.exists(path) ? system.read(path).trimEnd() : `https://github.com/behivetech/bht-agent-team/blob/main/plugins/bht-team/skills/setup-guides/guides/${failure.guide}\n\n${CONTACT}`);
   } else {
     lines.push("", CONTACT);
   }

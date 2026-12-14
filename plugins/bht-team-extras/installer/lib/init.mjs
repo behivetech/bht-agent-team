@@ -80,9 +80,12 @@ export const detect = (system, flags) => {
     [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
     [join(root, ".claude", "settings.local.json"), "this repo's .claude/settings.local.json"],
     [join(config, "settings.json"), "this computer's Claude Code settings"],
-  ].filter(([path]) => pluginEnabled(system, path)).map(([, where]) => where);
+  ].filter(([path]) => pluginsEnabled(system, path).length > 0).map(([, where]) => where);
   if (enabledIn.length > 0) {
-    notes.push(`The bht-team plugin is turned on in ${enabledIn.join(" and ")}. With this copy too, the agents and hooks load twice: once init's pull request is merged, turn the plugin off for this repo (\`/plugin\`, or set its enabledPlugins entry to false).`);
+    // Both plugins count: the copy carries the extras plugin's scripts and skill too.
+    const names = TEAM_PLUGINS.filter((name) => [join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"), join(config, "settings.json")].some((path) => pluginsEnabled(system, path).includes(name)));
+    const which = names.length > 1 ? `The ${names.join(" and ")} plugins are` : `The ${names[0]} plugin is`;
+    notes.push(`${which} turned on in ${enabledIn.join(" and ")}. With this copy too, the agents and hooks load twice: once init's pull request is merged, turn ${names.length > 1 ? "both plugins" : "the plugin"} off for this repo (\`/plugin\`, or set ${names.length > 1 ? "their enabledPlugins entries" : "its enabledPlugins entry"} to false).`);
   }
   if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
     notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries.");
@@ -117,13 +120,17 @@ const newer = (a, b) => {
   return at !== -1 && x[at] > (y[at] ?? 0);
 };
 
-/** True when a Claude Code settings file turns the bht-team plugin on (enabledPlugins "bht-team@..."). */
-const pluginEnabled = (system, path) => {
+/** The core plugin and the extras plugin: a copy of the team stands in for both. */
+const TEAM_PLUGINS = ["bht-team", "bht-team-extras"];
+
+/** Which of the two plugins a Claude Code settings file turns on (enabledPlugins "bht-team@...", "bht-team-extras@..."). */
+const pluginsEnabled = (system, path) => {
   try {
     const enabled = system.exists(path) ? JSON.parse(system.read(path)).enabledPlugins : null;
-    return Boolean(enabled) && Object.entries(enabled).some(([name, on]) => name.split("@")[0] === "bht-team" && on === true);
+    const on = enabled ? Object.entries(enabled).filter(([, value]) => value === true).map(([name]) => name.split("@")[0]) : [];
+    return TEAM_PLUGINS.filter((name) => on.includes(name));
   } catch {
-    return false;
+    return [];
   }
 };
 

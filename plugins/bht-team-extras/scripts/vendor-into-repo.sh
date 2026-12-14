@@ -134,6 +134,7 @@ for event, groups in hooks.items():
         if g["hooks"]:
             existing.append(g)
 settings.setdefault("enabledPlugins", {})["bht-team@bht-agent-team"] = False
+settings["enabledPlugins"]["bht-team-extras@bht-agent-team"] = False
 json.dump(settings, open(settings_path, "w"), indent=2)
 open(settings_path, "a").write("\n")
 PY

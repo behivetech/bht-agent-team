@@ -79,9 +79,9 @@ cp "$TEAM/templates/bht-profile.md.template" "$DIR/.claude/bht-profile.md"
 # The profile is written in the setup conversation (version 2), on the owner's yes. This script knows only
 # the old format, so it never writes one: it leaves the file as it is, or its absence, and says so.
 if [ -f "$DIR/.claude/bht-profile.json" ]; then
-  echo "Profile: $DIR/.claude/bht-profile.json was left as it is; /bht-team:setup-project keeps it up to date."
+  echo "Profile: $DIR/.claude/bht-profile.json was left as it is; /bht-team:setup-project (/bht-setup-project in a repo with its own copy of the team) keeps it up to date."
 else
-  echo "Profile: none yet. Run /bht-team:setup-project in a Claude Code session to write it."
+  echo "Profile: none yet. Run /bht-team:setup-project (/bht-setup-project in a repo with its own copy of the team) in a Claude Code session to write it."
 fi
 if [ ! -f "$DIR/.claude/bht-compliance.md" ]; then
   cp "$TEAM/templates/bht-compliance.md.template" "$DIR/.claude/bht-compliance.md"

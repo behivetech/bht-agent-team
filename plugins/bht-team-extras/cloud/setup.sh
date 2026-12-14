@@ -49,5 +49,7 @@ for bin in node_modules/.bin/playwright apps/*/node_modules/.bin/playwright; do
 done
 if [ -n "$PLAYWRIGHT" ]; then
   "$PLAYWRIGHT" install --with-deps chromium || echo "warning: playwright install failed" >&2
+elif ls playwright.config.* apps/*/playwright.config.* >/dev/null 2>&1; then
+  echo "warning: a Playwright config is here but no Playwright in node_modules/.bin or apps/*/node_modules/.bin; the browser was not installed" >&2
 fi
 exit 0

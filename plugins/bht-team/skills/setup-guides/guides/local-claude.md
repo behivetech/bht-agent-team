@@ -30,9 +30,9 @@ The agent team runs inside Claude Code. A local session can do things a cloud se
 
 Skip steps 8 to 10 in a repo that carries its own copy of the team (it has a `.claude/bht-team/VENDORED` file). There the team is already in the repo, and its commands have no `bht-team:` prefix: `/work-issue`, `/plan-feature`, `/status`.
 
-8. In a Claude Code session (any of the three), type these two commands, one at a time. The `#v1.1.0` part pins the team to one release; use `v` followed by the newest number in the changelog.
+8. In a Claude Code session (any of the three), type these two commands, one at a time. The `#v<version>` part pins the team to one release; replace `<version>` with the newest number in the changelog, such as `#v2.0.0`.
    ```
-   /plugin marketplace add behivetech/bht-agent-team#v1.1.0
+   /plugin marketplace add behivetech/bht-agent-team#v<version>
    ```
    ```
    /plugin install bht-team@bht-agent-team

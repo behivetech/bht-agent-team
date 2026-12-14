@@ -1,6 +1,7 @@
 ---
-name: scripts
+name: extras-scripts
 description: Where the scripts of the optional bht-team-extras plugin are, so a bht-team agent or skill can run one - the Codex second opinion (codex-review.sh), the npm publishing helpers (npm-publish-batches.sh, npm-trust-all.sh) and the project sync script setup copies into a repo (project-sync.py). Load it when a bht-team agent or skill names one of these scripts.
+user-invocable: false
 ---
 
 The core `bht-team` plugin names these scripts but does not carry them: they need programs on the computer (python3, gh, npm, the Codex CLI), so they live in this optional plugin. Each path below is this plugin's own folder. Run each one exactly as the agent or skill that sent you here says, from the repo root.

@@ -6,14 +6,14 @@ Contract for issue #18. It was written and reviewed as this document. Once the b
 
 | Part of the contract | Where it is |
 | --- | --- |
-| The words, the profile keys, the rules for every operation | `skills/seams/SKILL.md` |
-| The two operation lists | `skills/seams/SKILL.md` |
-| Each tracker operation, what the tracker stores, the guarded lines | `skills/seams/tracker.md` |
-| Each code-host operation, and what plain git does | `skills/seams/code-host.md` |
-| The branches no agent writes to | `skills/seams/SKILL.md` |
-| GitHub's three forms, how to read the tables, what a session does without the named form | `skills/seams/github.md` |
-| The GitHub table of each seam | `skills/seams/github-tracker.md`, `skills/seams/github-code-host.md` |
-| Adapters, and the firm rules they cannot weaken | `skills/seams/adapters.md` |
+| The words, the profile keys, the rules for every operation | `plugins/bht-team/skills/seams/SKILL.md` |
+| The two operation lists | `plugins/bht-team/skills/seams/SKILL.md` |
+| Each tracker operation, what the tracker stores, the guarded lines | `plugins/bht-team/skills/seams/tracker.md` |
+| Each code-host operation, and what plain git does | `plugins/bht-team/skills/seams/code-host.md` |
+| The branches no agent writes to | `plugins/bht-team/skills/seams/SKILL.md` |
+| GitHub's three forms, how to read the tables, what a session does without the named form | `plugins/bht-team/skills/seams/github.md` |
+| The GitHub table of each seam | `plugins/bht-team/skills/seams/github-tracker.md`, `plugins/bht-team/skills/seams/github-code-host.md` |
+| Adapters, and the firm rules they cannot weaken | `plugins/bht-team/skills/seams/adapters.md` |
 
 The tests that held this document hold those files now: `tests/test_seams_contract.py`.
 

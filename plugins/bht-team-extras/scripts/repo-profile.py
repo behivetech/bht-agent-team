@@ -1,11 +1,10 @@
 """Detect a repo's profile and compare it with `.claude/bht-profile.json`.
 
-Usage: repo-profile.py <check|write> [<repo dir>]
+Usage: repo-profile.py check [<repo dir>]
   check  prints JSON: the stored profile, what detection found, keys missing from the profile,
          drift (stored value differs from detection), and suggestions for the owner to confirm.
-  write  fills in only the missing keys of a version 1 profile. It never creates a profile (the
-         setup-project skill writes one, version 2, on the owner's yes), never touches a version 2
-         one, and never overwrites a stored value: the owner's answers win, and drift is reported, not "fixed".
+It writes nothing. The profile is the setup-project skill's: it writes it (version 2), upgrades an older one and
+fills its missing keys, in a conversation and on the owner's yes.
 Repo-agnostic: everything comes from the repo's own files and git remote.
 """
 import json, os, re, subprocess, sys
@@ -213,16 +212,6 @@ def flatten(d, prefix=""):
     return out
 
 
-def fill_missing(stored, found):
-    merged = json.loads(json.dumps(stored))
-    for k, v in found.items():
-        if k not in merged:
-            merged[k] = v
-        elif isinstance(v, dict) and isinstance(merged[k], dict):
-            merged[k] = fill_missing(merged[k], v)
-    return merged
-
-
 # Keys the owner decides; detection only suggests them, so a difference is not drift.
 OWNER_KEYS = ("branches.",)
 
@@ -248,7 +237,6 @@ def drift(flat_stored, flat_found, stored):
 # This script knows profile version 1. A version 2 profile is written, upgraded and checked by the
 # setup-project skill, in a conversation and on the owner's yes: nothing here may change or second-guess it.
 VERSION_2_NOTE = "This is a version 2 profile: /bht-team:setup-project checks it and keeps it up to date; this script leaves it alone."
-NO_PROFILE_NOTE = "There is no profile yet: /bht-team:setup-project writes one (version 2) on the owner's yes; this script does not."
 
 
 def is_version_2(stored):
@@ -282,26 +270,12 @@ def report(root):
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
+    if mode != "check":
+        # `write` once filled a profile from detection, which speaks the old format; setup-project owns the profile now.
+        sys.exit("usage: repo-profile.py check [<repo dir>] (the profile is written by /bht-team:setup-project)")
     root = git(sys.argv[2] if len(sys.argv) > 2 else ".", "rev-parse", "--show-toplevel") or os.path.abspath(
         sys.argv[2] if len(sys.argv) > 2 else ".")
-    if mode not in ("check", "write"):
-        sys.exit("usage: repo-profile.py <check|write> [<repo dir>]")
-    result = report(root)
-    if mode == "write" and is_version_2(result["profile"]):
-        # Filling "missing" keys would add an `e2e` object where the step is skipped, and keys nobody said yes to.
-        print(VERSION_2_NOTE, file=sys.stderr)
-    elif mode == "write" and result["profile"] is None:
-        # Detection speaks version 1, so a profile written from it would be in the old format.
-        print(NO_PROFILE_NOTE, file=sys.stderr)
-    elif mode == "write":
-        merged = fill_missing(result["profile"], result["detected"])
-        path = os.path.join(root, PROFILE)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(merged, f, indent=2)
-            f.write("\n")
-        result["profile"], result["written"] = merged, path
-    print(json.dumps(result, indent=2))
+    print(json.dumps(report(root), indent=2))
 
 
 if __name__ == "__main__":
