@@ -13,7 +13,7 @@ Waiting on CI is the team's most expensive habit. Every rule here exists so a ch
 GitHub Actions minutes and hosting build minutes cost money, and running out stops every repo on the account until the next cycle. These are the defaults; a repo's CLAUDE.md can only tighten them.
 
 - **Nothing runs on every push unless it's required.** A `push` trigger is limited to the release and production branches. A `pull_request` workflow skips drafts: `ready_for_review` in its `types`, and `if: github.event.pull_request.draft == false` on its jobs (a required check skipped this way still passes).
-- **One CI run per PR.** The team opens a PR only once its private review is clean (work-issue), so review fixes land before CI runs at all. A PR opened early as a draft, such as a contract draft, stays a draft until it's ready and is marked ready once. Every push to a ready PR runs CI again.
+- **One CI run per PR.** The team opens every PR as a draft and marks it ready only once its private review is clean (work-issue), so the review rounds and their fixes land before CI runs at all. Drafts get no CI, so a fix round costs none, and a PR is marked ready once. Every push to a ready PR runs CI again.
 - **e2e runs only on its label (`run-e2e`) or on `workflow_dispatch`.** Never on a push, never on a draft.
 - **Every job has `timeout-minutes`,** set to what it can really need, not left at GitHub's six-hour default.
 - **Every workflow has a cancelling `concurrency` group** (`cancel-in-progress: true`), so a newer run replaces an older one. A release or publish job that would leave things half done uses `false`, and a workflow whose queued runs must all finish (the project sync) has no group; either says why in a comment.

@@ -4,6 +4,20 @@ What changed in each release of the BEhive Tech agent team, in plain words, and 
 
 To update: `npx @behivetech/agent-team@latest update` (the plugin) or `npx @behivetech/agent-team@latest init --update` (a repo's own copy). It shows the entries below that are new to you before it changes anything.
 
+## 2.1.0
+
+Review rounds got expensive: one pull request ran eleven of them. This flow is built to take four or five.
+
+- **Every opinion in the first round.** The reviewer, the security review on risky changes and Codex's second opinion now all run on the first pushed commit, so every finding comes back at once. Codex used to be asked only after everything else had passed, and what it found then cost further rounds.
+- **Fixes aim at the cause, not the cases.** Findings come back grouped by root cause, and a fix round fixes the whole kind with one test that covers it, instead of patching the examples the review happened to list.
+- **Two fix rounds, then stop.** After the second, the small items go to one follow-up issue, and anything still broken stops the run and asks you rather than starting a third.
+- **A cheaper re-check.** A fresh, smaller agent (`re-reviewer`) checks the fix against the earlier report, instead of the reviewer resuming and re-reading its whole earlier pass.
+- **The pull request opens as a draft** before the review, so the last report posts straight to it as its one review and there is no separate publishing run afterwards. Drafts get no CI, so the rounds still cost none.
+- **The design stops changing once review starts.** A suggestion that would change it becomes a follow-up issue, and work on auth, secrets or CI gets a short plan review before any code exists, where a design change is cheap.
+- **The review fits the risk.** A docs-only or move-only change gets one reviewer pass and nothing else, and the builders no longer review their own diff with `/code-review` when the reviewers are going to run on the same head anyway.
+
+**After updating:** nothing to do. The next `/bht-team:work-issue` run uses the new flow; a repo with its own copy of the team picks it up the next time you run `init --update`.
+
 ## 2.0.0
 
 `init` now puts the team in your repo instead of on your computer, through one pull request you review.
