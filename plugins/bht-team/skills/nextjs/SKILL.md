@@ -6,7 +6,7 @@ user-invocable: false
 
 # Next.js
 
-Written from the official docs (https://nextjs.org/docs) for Next.js 16.4 with React 19, the versions the `@behivetech` packages are built against (checked November 2026). Read the app's `next` version in its `package.json` first. On another major version, read the official docs and its upgrade guide before relying on a rule here. The team's own rules (a block for each component's styles, the repo's i18n library for text, tokens, no CSS-in-JS) are in frontend-standards and still apply.
+Written from the official docs (https://nextjs.org/docs) for Next.js 16.4 with React 19 (checked November 2026). Read the app's `next` version in its `package.json` first. On another major version, read the official docs and its upgrade guide before relying on a rule here. The team's own rules (a block for each component's styles, the repo's i18n library for text, tokens, no CSS-in-JS) are in frontend-standards and apply here as the repo's profile sets them (`standards.off`, `standards.i18n`).
 
 **This skill applies only to a Next.js app** (one whose `package.json` lists `next`). No agent preloads it: frontend loads it when the app it works in is one, because it is long, and wrong for an app on another framework.
 

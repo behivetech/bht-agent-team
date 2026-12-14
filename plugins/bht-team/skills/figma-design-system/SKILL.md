@@ -10,7 +10,7 @@ The repo's design file is `design.file` in its profile, `.claude/bht-profile.jso
 
 Three of these rules are house style: dark as the default, and brand and scheme switched by a mode and never by a copy. Each names the rule group `darkFirst` and gives its reason, and a repo turns the group off under `standards.off` in its profile (issue-spec, "Rule groups", says how a group is read: one that is off is not applied and not mentioned). The rest is how the file is built wherever the ux agent designs. Those rules name no group and have no switch there.
 
-These rules were written from the restructure of the "Modular App Designs" file (two brands, light and dark, eight pages). Read Figma's current help pages on variables, modes, styles and components before relying on memory: limits and APIs change.
+These rules were written from the restructure of a real product file (two brands, light and dark, eight pages). Read Figma's current help pages on variables, modes, styles and components before relying on memory: limits and APIs change.
 
 ## Two hard rules
 

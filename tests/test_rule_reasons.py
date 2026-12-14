@@ -654,7 +654,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
             self.assertIn(mark, text(rel), rel)
             self.assertIn("Reason: " + choices("firmRule")[firm].split("Reason: ")[1], text(rel), rel)
             self.assertNotIn("**Group:**", text(rel), rel)
-        self.assertIn("`compliance.data: none` states a fact about the repo and is not a switch", text("skills/pii-compliance/SKILL.md"))
+        self.assertIn("`compliance.data: none` states a fact, not a switch: it means the repo holds no personal data.", text("skills/pii-compliance/SKILL.md"))
 
     def test_the_one_list_of_them_gives_each_with_the_contract_s_reason(self):
         held = sections(SPEC)["Rule groups"]

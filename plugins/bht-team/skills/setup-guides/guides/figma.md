@@ -27,7 +27,7 @@ A design step catches layout, flow and wording problems while they cost minutes 
 **C. The design file**
 
 6. Open https://www.figma.com/files and click **New design file** (or **+** → **Design**). Name it after your app.
-7. When the BEhive Tech UI kit is published on Figma Community, start from it instead: open its Community page and click **Open in Figma** to get your own copy, or add it to your file as a library (**Assets** → **Libraries**) where your plan allows it. Until then, the blank file is right; the design agent builds the components it needs.
+7. If your team already has a UI kit in Figma (a library of its components), add it to the new file as a library (**Assets** → **Libraries**) where your plan allows it, so the design agent builds from it. Otherwise the blank file is right; the design agent builds the components it needs.
 8. Click **Share** → **Copy link**, and give the link to the agent. It records the link in your repo's profile, `.claude/bht-profile.json`, under `design`.
 
 ## Check it worked
