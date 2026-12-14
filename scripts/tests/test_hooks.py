@@ -285,7 +285,7 @@ class Guard(HookCase):
     def test_other_files_pass_without_a_word(self):
         repo = Repo(self, {"version": 2})
         for name in ["src/index.ts", "eslint.config", "my.eslintrc", "myeslint.config.js", "docs/prettierrc.md", ".claude/bht-profile.json",
-                     "package.json", "biome.json/", "src/"]:
+                     "package.json", "src/", "biome.json.d/", "src/biome.json/.."]:
             self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
 
     def test_a_repo_with_no_profile_is_left_alone(self):
@@ -324,13 +324,21 @@ class Guard(HookCase):
         root = str(repo.root)
         for path in [f"{root}/ESLint.Config.JS", f"{root}/.PRETTIERRC", f"{root}/src/../eslint.config.js", f"{root}//src/./../.eslintrc.json",
                      f"{root}/src/../../{repo.root.name}/biome.json", "C:\\work\\app\\eslint.config.js", f"{root}/sub\\.editorconfig",
-                     f"{root}/" + "./" * 3000 + "eslint.config.js", f"{root}/" + "x/../" * 3000 + ".stylelintrc"]:
+                     f"{root}/" + "./" * 3000 + "eslint.config.js", f"{root}/" + "x/../" * 3000 + ".stylelintrc",
+                     # The edit tools resolve these to the config file itself, so the guard must too.
+                     f"{root}/eslint.config.js/.", f"{root}/eslint.config.js/", f"{root}/eslint.config.js/x/..", f"{root}/.prettierrc//"]:
             self.assertBlocked(run("guard-lint-config.sh", edit(path), project=repo.root), path[:120])
             if path.startswith(root):
                 self.assertBlocked(run("guard-lint-config.sh", edit(path), project=elsewhere.root), path[:120])
         # A relative path is read from the working directory the input names.
         self.assertBlocked(run("guard-lint-config.sh", edit("apps/web/.eslintrc", cwd=root), project=elsewhere.root))
         self.assertSilent(run("guard-lint-config.sh", edit("apps/web/.eslintrc", cwd=str(elsewhere.root)), project=elsewhere.root))
+        for rel in ["eslint.config.js/.", "eslint.config.js/", "eslint.config.js/x/..", ".prettierrc//", "./src/../.prettierrc/."]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(rel, cwd=root), project=repo.root), rel)
+            self.assertBlocked(run("guard-lint-config.sh", edit(rel, cwd=root), project=elsewhere.root), rel)
+        # A path that names no file at all cannot be cleared, so a set-up repo blocks it.
+        for odd in ["/", f"{root}/..\\", ""]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(odd), project=repo.root), odd)
         # ".." that leaves the set-up repo leaves the guard's ground too.
         self.assertSilent(run("guard-lint-config.sh", edit(f"{root}/../{elsewhere.root.name}-x/eslint.config.js"), project=elsewhere.root))
 
@@ -461,6 +469,17 @@ class Lint(HookCase):
         self.assertEqual(os.path.realpath(pathlib.Path(repo.rec + ".cwd").read_text().strip()), os.path.realpath(repo.root))
         # The command reads nothing of the hook input.
         self.assertEqual(pathlib.Path(repo.rec + ".stdin").read_text(), "")
+
+    def test_installed_and_generated_files_are_not_linted(self):
+        repo = self.repo()
+        for folder in ("node_modules/pkg", "dist", "apps/web/build", "apps/web/.next/server", "coverage/lcov"):
+            self.assertSilent(self.lint(repo, repo.file(f"{folder}/a.js")), folder)
+            self.assertEqual(self.recorded(repo), (None, None), folder)
+        # Only the part below the repo counts: a repo that sits in a folder named build is linted.
+        nested = self.repo(name="build/repo")
+        target = nested.file("src/a.ts")
+        self.assertSilent(self.lint(nested, target))
+        self.assertEqual(self.recorded(nested), ("1", str(target)))
 
     def test_findings_go_back_to_claude_as_a_block_reason(self):
         repo = self.repo("sh ./fail.sh {file}")
@@ -779,13 +798,21 @@ class RunHook(HookCase):
     def through(self, repo, script, payload=None, **more):
         return run("run-hook.sh", payload if payload is not None or "raw" in more else edit(repo.root / "eslint.config.js"), project=repo.root, scripts=repo.scripts, args=(script,), **more)
 
-    def lines(self, repo):
-        return repo.log.read_text().splitlines() if repo.log.exists() else []
+    @staticmethod
+    def lines(repo, want=None):
+        """The log's lines. After a block the line is written in the background, so with `want` this waits for that many."""
+        deadline = time.monotonic() + 20
+        while True:
+            found = repo.log.read_text().splitlines() if repo.log.exists() else []
+            if want is None or len(found) >= want or time.monotonic() > deadline:
+                return found
+            time.sleep(0.02)
 
     def test_each_run_is_one_log_line_and_the_guard_s_block_passes_through(self):
         repo = self.copy()
         blocked = self.through(repo, "guard-lint-config.sh")
         self.assertBlocked(blocked)
+        self.lines(repo, 1)
         passed = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
         self.assertSilent(passed)
         first, second = self.lines(repo)
@@ -809,7 +836,7 @@ class RunHook(HookCase):
             r = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
             self.assertBlocked(r, label)
             self.assertIn(".claude/bht/logs/hooks.log", r.err)
-            self.assertRegex(self.lines(repo)[-1], r"\terror: the script guard-lint-config\.sh .* \(blocked\)$")
+            self.assertRegex(self.lines(repo, 1)[-1], r"\terror: the script guard-lint-config\.sh .* \(blocked\)$")
             self.assertEqual(self.through(repo, "guard-lint-config.sh", env={"BHT_ALLOW_LINT_CONFIG": "1"}).returncode, 0, label)
             # The same broken guard in a repo with no profile stops nothing.
             plain = self.copy(profile=False, **kwargs)
@@ -850,6 +877,16 @@ class RunHook(HookCase):
         self.assertEqual((passed.returncode, passed.out), (0, ""))
         self.assertIn("could not write the log", passed.err)
         self.assertBlocked(self.through(repo, "guard-lint-config.sh"))
+
+    def test_a_block_does_not_wait_for_the_log(self):
+        # Reading a large input again for the log must not hold back the block past the hook's time limit.
+        repo = self.copy()
+        slow_date = '#!/bin/sh\n"%s" 3\necho 2026-01-01T00:00:00Z\n' % shutil.which("sleep")
+        bin_dir = make_bin("slow-date", shutil.which("sh"), shutil.which("awk"), drop=("date",), extra={"date": slow_date})
+        r = run("run-hook.sh", edit(repo.root / "eslint.config.js"), project=repo.root, scripts=repo.scripts, args=("guard-lint-config.sh",), bin_dir=bin_dir)
+        self.assertBlocked(r)
+        self.assertLess(r.seconds, 2.5)
+        self.assertTrue(self.lines(repo, 1)[-1].endswith("\t2\tblocked"))
 
     def test_the_wrapper_and_the_hooks_agree_on_which_hook_fails_closed(self):
         text = (SCRIPTS / "run-hook.sh").read_text()
@@ -908,7 +945,7 @@ class EveryShellAndAwk(HookCase):
                 copy = RunHook.copy(self)
                 wrapped = run("run-hook.sh", edit(copy.root / ".editorconfig"), project=copy.root, scripts=copy.scripts, args=("guard-lint-config.sh",), bin_dir=folder)
                 self.assertBlocked(wrapped)
-                self.assertTrue(copy.log.read_text().endswith(f"\tguard-lint-config.sh\tPreToolUse\tEdit\t{copy.root / '.editorconfig'}\t2\tblocked\n"))
+                self.assertTrue("\n".join(RunHook.lines(copy, 1) + [""]).endswith(f"\tguard-lint-config.sh\tPreToolUse\tEdit\t{copy.root / '.editorconfig'}\t2\tblocked\n"))
                 self.assertEqual(repo.pwned() + copy.pwned(), [])
 
     def test_a_python_node_or_jq_on_the_path_is_never_called(self):

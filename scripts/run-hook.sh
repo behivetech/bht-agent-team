@@ -14,10 +14,10 @@
 #   other hooks fail open: one line on stderr and in the log, and the action goes through, because a
 #   hook that can only break must not stop the work. In a repo with no .claude/bht-profile.json
 #   nothing blocks.
-# - A log that cannot be written is said once on stderr and stops nothing.
+# - A log that cannot be written is said once on stderr and stops nothing. After a block the log line
+#   is written in the background, once the block is final, and a failure to write it is not said.
 #
-# Needs a POSIX shell, awk, tr, cut, date and mkdir. Without awk, tr or cut the log line holds "-"
-# where a field would be.
+# Needs a POSIX shell, awk, date and mkdir. Without awk the log line holds "-" where a field would be.
 
 NAME=${1:-}
 case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
@@ -34,19 +34,48 @@ if [ -r "$HERE/_hook-lib.sh" ]; then
   HAVE_LIB=1
 fi
 
-# One field of the hook input for the log: no control character, at most 300 bytes, "-" when absent.
-field() {
-  FIELD=
-  if [ "$HAVE_LIB" = 1 ] && bht_json_get "$1"; then
-    FIELD=$(printf '%s' "$BHT_VALUE" | LC_ALL=C tr -d '\000-\037\177' 2>/dev/null | LC_ALL=C cut -c 1-300 2>/dev/null) || FIELD=
-  fi
-  printf '%s' "${FIELD:--}"
+# The three fields of the hook input the log keeps (event, tool, file path), read in one pass and
+# joined by tabs: no control character, at most 300 bytes each, "-" for one that is absent.
+BHT_AWK_FIELDS='
+END {
+  K[1] = "hook_event_name"; K[2] = "tool_name"; K[3] = "tool_input.file_path"
+  for (i = 1; i <= 3; i++) WANT[K[i]] = 1
+  ok = scan()
+  ORS = ""
+  for (i = 1; i <= 3; i++) {
+    v = ""
+    if (ok && SEEN[K[i]] == 1 && TYPE[K[i]] == "s") {
+      v = decode(RAW[K[i]])
+      if (DECODE_BAD) v = ""
+      for (c = 1; c < 32; c++) v = repl(v, sprintf("%c", c), "")
+      v = substr(repl(v, sprintf("%c", 127), ""), 1, 300)
+    }
+    print ((v == "") ? "-" : v) ((i < 3) ? "\t" : "")
+  }
+}
+'
+TAB=$(printf '\tx')
+TAB=${TAB%x}
+FIELDS="-$TAB-$TAB-"
+read_fields() {
+  [ "$HAVE_LIB" = 1 ] || return 0
+  bht_fields=$(printf '%s' "$BHT_INPUT" | LC_ALL=C awk "$BHT_AWK_LIB$BHT_AWK_FIELDS" 2>/dev/null) || return 0
+  case $bht_fields in *"$TAB"*"$TAB"*) FIELDS=$bht_fields ;; esac
 }
 
 log_line() {
-  mkdir -p "$LOGS" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$(field hook_event_name)" "$(field tool_name)" "$(field tool_input.file_path)" "$1" "$2" >>"$LOG" 2>/dev/null ||
+  read_fields
+  mkdir -p "$LOGS" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$FIELDS" "$1" "$2" >>"$LOG" 2>/dev/null ||
     printf '%s\n' "bht-team hook ${NAME:-run-hook}: could not write the log .claude/bht/logs/hooks.log" >&2
+}
+
+# A block is final before anything is logged: reading the input again for the log takes time, and a
+# hook cut off by its time limit lets the edit through. So the reason goes out first and the log line
+# is written by a job of its own, detached from Claude Code's pipes, while this script exits 2.
+block_and_log() {
+  ( log_line "$1" "$2" ) </dev/null >/dev/null 2>&1 &
+  exit 2
 }
 
 # The hook did not do its job. $1 is the status to log, $2 what went wrong.
@@ -54,9 +83,8 @@ broken() {
   case $NAME in
     guard-lint-config.sh)
       if [ -f "$PROFILE" ] && [ "${BHT_ALLOW_LINT_CONFIG:-0}" != 1 ]; then
-        log_line "$1" "error: $2 (blocked)"
         printf '%s\n' "Blocked by the bht-team lint-config guard: $2, so it cannot tell whether this edit changes lint or formatter configuration, and it blocks to be safe. An agent fixes the code, not the rule. $OVERRIDE Details: .claude/bht/logs/hooks.log" >&2
-        exit 2
+        block_and_log "$1" "error: $2 (blocked)"
       fi
       ;;
   esac
@@ -86,8 +114,7 @@ case $STATUS in
       *BHT_ALLOW_LINT_CONFIG*) ;;
       *) broken 2 "the script $NAME ended with exit 2 and gave no reason" ;;
     esac
-    log_line 2 blocked
-    exit 2
+    block_and_log 2 blocked
     ;;
   *) broken "$STATUS" "the script $NAME ended with exit $STATUS" ;;
 esac

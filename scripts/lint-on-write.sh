@@ -53,6 +53,12 @@ FILE=$BHT_PATH
 [ "${#FILE}" -le "$BHT_PATH_MAX" ] || exit 0
 [ -f "$FILE" ] || exit 0
 bht_profile_above "${FILE%/*}" || exit 0
+# Installed and generated files are not the agent's to fix, and linting them only costs time. Only
+# the part of the path below the repo is looked at, so a repo that itself sits in a folder named
+# build is still linted.
+case /${FILE#"$BHT_ROOT"/} in
+  */node_modules/* | */dist/* | */build/* | */.next/* | */coverage/*) exit 0 ;;
+esac
 
 # The lint command, read from the profile with the same reader as the hook input.
 BHT_INPUT=$(cat "$BHT_ROOT/.claude/bht-profile.json" 2>/dev/null) || give_up "could not read .claude/bht-profile.json"

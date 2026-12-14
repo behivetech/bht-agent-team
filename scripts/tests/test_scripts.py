@@ -2076,26 +2076,35 @@ class Vendor(unittest.TestCase):
             self.skipTest("mcp/dist/index.js not built")
         old = lambda script: {"type": "command", "command": '"${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % script}
         mine = {"type": "command", "command": "my-hook"}
+        # The repo's own hook on a copied script the plugin never wired as a hook: it is not the plugin's to remove.
+        labels = {"type": "command", "command": 'bash "$CLAUDE_PROJECT_DIR/.claude/bht-team/scripts/issue-labels.sh" --check'}
         before = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {
             "SessionStart": [{"matcher": "startup", "hooks": [old("welcome-once.sh"), old("update-notice.sh")]}],
-            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old("guard-lint-config.sh"), mine]}],
-            "PostToolUse": [{"matcher": "Bash", "hooks": [old("filter-test-output.sh")]}],
+            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old("guard-lint-config.sh"), mine]},
+                           {"matcher": "Bash", "hooks": [labels]}],
+            "PostToolUse": [{"matcher": "Bash", "hooks": [old("filter-test-output.sh"), old("filter-test-output.py"), old("run-hook.sh")]}],
             "Stop": [{"hooks": [mine]}]}}
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
             os.makedirs(os.path.join(d, ".claude"))
             settings = pathlib.Path(d, ".claude", "settings.json")
             settings.write_text(json.dumps(before))
+            # A script an earlier copy held and this release dropped.
+            stale = pathlib.Path(d, ".claude", "bht-team", "scripts", "filter-test-output.py")
+            stale.parent.mkdir(parents=True)
+            stale.write_text("# old\n")
             for _ in range(2):
                 r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 after = json.loads(settings.read_text())
                 commands = [h["command"] for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
-                team = sorted(c for c in commands if "/.claude/bht-team/scripts/" in c)
+                team = sorted(c for c in commands if "/.claude/bht-team/scripts/" in c and c != labels["command"])
                 # Each hook once, by the command this release ships; the update notice is no longer wired.
                 self.assertEqual(team, sorted('sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % s for s in
                                               ["welcome-once.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"]))
                 self.assertEqual(commands.count("my-hook"), 2)
+                self.assertIn({"matcher": "Bash", "hooks": [labels]}, after["hooks"]["PreToolUse"])
+                self.assertFalse(stale.exists())
                 self.assertEqual(after["hooks"]["Stop"], [{"hooks": [mine]}])
                 self.assertEqual(after["permissions"], before["permissions"])
             # The copied hooks are whole: the guard runs from the copy with its helper beside it.

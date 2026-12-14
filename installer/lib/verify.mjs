@@ -44,7 +44,7 @@ const makeSample = (system, root) => {
     [...files.map(([path]) => path), join(brokenLogs, "hooks.log")].forEach((path) => system.remove(path));
     emptied.forEach((dir) => system.removeDir(dir));
   };
-  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), remove };
+  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(brokenLogs, "hooks.log"), remove };
 };
 
 const toolInput = (event, tool, path) => ({ hook_event_name: event, tool_name: tool, tool_input: { file_path: path } });
@@ -88,6 +88,17 @@ const runHook = (system, runner, script, input, project) =>
     env: { ...system.env, CLAUDE_PROJECT_DIR: project, CI: "1", BHT_ALLOW_LINT_CONFIG: "0" },
   });
 
+// After a block, run-hook.sh writes its log line in the background (the block must not wait on it), so
+// a check of the log waits a moment for that line.
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const waitFor = (test, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!test() && Date.now() < end) {
+    pause(25);
+  }
+  return test();
+};
+
 const logLines = (system, root) => {
   const path = join(root, LOG_DIR, "hooks.log");
   return system.exists(path) ? system.read(path).split("\n").filter(Boolean).length : 0;
@@ -122,7 +133,7 @@ const checkHooks = (system, root) => {
       for (const each of known[script] ?? [{ project: sample.passing, input: {}, expect: 0, what: "runs" }]) {
         const before = logLines(system, root);
         const result = runHook(system, runner, script, each.input, each.project);
-        const logged = logLines(system, root) > before;
+        const logged = waitFor(() => logLines(system, root) > before);
         const printed = !each.prints || each.prints.test(result.stdout.trim());
         const ok = result.status === each.expect && logged && printed;
         const why = [result.status === each.expect ? null : `exit ${result.status}, expected ${each.expect}`, logged ? null : "nothing logged", printed ? null : "it did not print what a working hook prints"].filter(Boolean).join(", ");
@@ -132,6 +143,8 @@ const checkHooks = (system, root) => {
     const edit = toolInput("PreToolUse", "Edit", join(sample.passing, "src", "index.ts"));
     const guard = runHook(system, sample.brokenRunner, "guard-lint-config.sh", edit, sample.passing);
     const named = guard.stderr.includes("BHT_ALLOW_LINT_CONFIG=1");
+    // Its log line comes in the background; it is waited for so the sample can be removed whole.
+    waitFor(() => system.exists(sample.brokenLog));
     results.push({ ok: guard.status === 2 && named, text: guard.status === 2 && named ? "A guard whose script is missing blocks and names the override (fails closed)" : `A guard whose script is missing did not block and name the override (exit ${guard.status}): ${firstLine(guard.stderr)}` });
     const lint = runHook(system, sample.brokenRunner, "lint-on-write.sh", toolInput("PostToolUse", "Write", join(sample.passing, "src", "index.ts")), sample.passing);
     results.push({ ok: lint.status === 0, text: lint.status === 0 ? "Any other hook whose script is missing lets the action through (fails open)" : `A lint hook whose script is missing stopped the action (exit ${lint.status}): ${firstLine(lint.stderr)}` });

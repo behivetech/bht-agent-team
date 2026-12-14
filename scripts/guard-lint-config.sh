@@ -38,12 +38,24 @@ bht_project_dir
 
 bht_json_get tool_input.file_path || undecided "it could not read the file path from the hook input"
 FILE=$BHT_VALUE
+[ -n "$FILE" ] || undecided "the hook input names no file"
+
+# The path as the edit tools will resolve it: a relative one against the working directory, then
+# "//", "." and ".." taken out, so that eslint.config.js/. or .prettierrc// is the file it names.
+case $FILE in
+  /*) ;;
+  *)
+    if bht_json_get cwd; then BASE=$BHT_VALUE; else BASE=$PWD; fi
+    FILE=$BASE/$FILE
+    ;;
+esac
+bht_normalize "$FILE" || undecided "it could not resolve the file path"
 
 # The file's own name: what follows the last slash, of either kind. Compared in lower case, because
 # on a file system that ignores case ESLint.Config.JS is the same file as eslint.config.js.
-NAME=${FILE##*/}
+NAME=${BHT_PATH##*/}
 NAME=${NAME##*\\}
-[ -n "$NAME" ] || exit 0
+[ -n "$NAME" ] || undecided "the file path names no file"
 LOWER=$(printf '%sx' "$NAME" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz' 2>/dev/null) || LOWER=
 [ -n "$LOWER" ] || undecided "it could not compare the file name"
 LOWER=${LOWER%x}
@@ -62,14 +74,6 @@ REASON='the file being edited is lint or formatter configuration, and an agent f
 [ -f "$BHT_PROJECT/.claude/bht-profile.json" ] && block "$REASON"
 
 # Not in a set-up project folder: the repo the file itself sits in may still be one.
-case $FILE in
-  /*) ;;
-  *)
-    if bht_json_get cwd; then BASE=$BHT_VALUE; else BASE=$PWD; fi
-    FILE=$BASE/$FILE
-    ;;
-esac
-bht_normalize "$FILE" || exit 0
 [ "${#BHT_PATH}" -le "$BHT_PATH_MAX" ] || exit 0
 bht_profile_above "${BHT_PATH%/*}" && block "$REASON"
 exit 0
