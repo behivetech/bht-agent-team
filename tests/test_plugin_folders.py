@@ -189,8 +189,9 @@ class TheCoreNeedsNothingFromTheExtras(unittest.TestCase):
         # The reviewer reaches the Codex script only when the profile names codex; the npm and project-sync steps only
         # when the extras plugin's skill is in the session, with a way that needs no extras plugin otherwise.
         reviewer = (CORE / "agents" / "reviewer.md").read_text()
-        self.assertIn("which the profile's `codex` says is installed", reviewer)
+        self.assertIn("the profile names the tool, and the session shows whether that plugin is here", reviewer)
         self.assertIn("`skipped: the extras plugin is not installed in this session`", reviewer)
+        self.assertIn("the App path below needs the same guard, so it is not tried", reviewer)
         npm = (CORE / "skills" / "npm-publishing" / "SKILL.md").read_text()
         self.assertIn("without it, use the website", npm)
         self.assertIn("without that plugin, or in a repo on another manager, publish the same way by hand", npm)
@@ -263,7 +264,7 @@ class ThePluginsMeet(unittest.TestCase):
         self.assertEqual(re.findall(r'"([\w-]+)"', fallback), [label["name"] for label in labels if label.get("humanOnly")])
 
     def test_the_extras_scripts_skill_names_files_that_are_there(self):
-        skill = (EXTRAS / "skills" / "scripts" / "SKILL.md").read_text()
+        skill = (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text()
         named = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", skill)
         self.assertEqual(sorted(named), ["scripts/codex-review.sh", "scripts/npm-publish-batches.sh", "scripts/npm-trust-all.sh", "scripts/project-sync.py"])
         for rel in named:
@@ -278,6 +279,61 @@ class ThePluginsMeet(unittest.TestCase):
         for each in ['"$CORE"/agents/*.md', '"$CORE"/skills/*/ "$HERE"/skills/*/', '"$CORE"/scripts/*.sh "$HERE"/scripts/*.sh "$HERE"/scripts/*.py',
                      '"$CORE/hooks/hooks.json"', '"$HERE/mcp/dist/index.js"']:
             self.assertIn(each, script)
+
+
+class TheRepoDocsNameFilesThatExist(unittest.TestCase):
+    """The repo's own docs and both plugin READMEs name paths in the new layout."""
+
+    DOCS = [ROOT / "README.md", ROOT / "SECURITY.md", ROOT / "CLAUDE.md", CORE / "README.md", EXTRAS / "README.md"]
+    # Paths that are meant to be somewhere else: a branch, a target repo's files, a branch name the installer creates.
+    ELSEWHERE = {"release/2.x", "bht/logs/", "bht/agent-team", ".github/bht-project-sync.py", ".github/ISSUE_TEMPLATE/feature.yml",
+                 ".github/workflows/bht-project-sync.yml", ".github/workflows/deploy.yml",
+                 "dist/"}  # a target repo's build folder, which most repos gitignore
+
+    def test_every_backticked_path_resolves(self):
+        docs = self.DOCS + sorted((ROOT / "docs").rglob("*.md"))
+        checked = 0
+        for doc in docs:
+            bases = [ROOT] if doc.parent == ROOT or "docs" in doc.relative_to(ROOT).parts else [doc.parent, ROOT]
+            for number, line in enumerate(doc.read_text().splitlines(), 1):
+                for token in re.findall(r"`([^`\s]+)`", line):
+                    path = token.rstrip(".,;:)")
+                    if "/" not in path or re.match(r"(https?:|\.claude/|~|\$|@|#|/|-|\.\./)", path) or any(c in path for c in "<*{"):
+                        continue
+                    if path in self.ELSEWHERE:
+                        continue
+                    checked += 1
+                    self.assertTrue(any((base / path).exists() for base in bases), f"{doc.relative_to(ROOT)}:{number}: {token}")
+        self.assertGreater(checked, 25)
+
+    def test_the_installer_s_fallback_link_names_the_guides_where_they_are(self):
+        preflight = (EXTRAS / "installer" / "lib" / "preflight.mjs").read_text()
+        link = re.search(r"https://github\.com/behivetech/bht-agent-team/blob/main/([\w./-]+)/\$\{failure\.guide\}", preflight).group(1)
+        self.assertTrue((ROOT / link).is_dir(), link)
+
+
+class VendoringBothPlugins(unittest.TestCase):
+    """vendor-into-repo.sh, end to end: both plugins off in the repo, and the extras skill under a name of its own."""
+
+    @unittest.skipUnless((EXTRAS / "mcp" / "dist" / "index.js").is_file(), "mcp/dist/index.js not built")
+    def test_a_vendored_repo_turns_both_plugins_off_and_keeps_its_own_scripts_skill(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            own = pathlib.Path(repo, ".claude", "skills", "scripts", "SKILL.md")
+            own.parent.mkdir(parents=True)
+            own.write_text("---\nname: scripts\ndescription: the repo's own\n---\n")
+            r = subprocess.run(["bash", str(EXTRAS / "scripts" / "vendor-into-repo.sh"), repo], capture_output=True, text=True, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            settings = json.loads(pathlib.Path(repo, ".claude", "settings.json").read_text())
+            self.assertEqual(settings["enabledPlugins"], {"bht-team@bht-agent-team": False, "bht-team-extras@bht-agent-team": False})
+            self.assertIn("the repo's own", own.read_text())
+            copied = pathlib.Path(repo, ".claude", "skills", "extras-scripts", "SKILL.md").read_text()
+            self.assertIn("name: extras-scripts", copied)
+            self.assertIn("${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/codex-review.sh", copied)
+            reviewer = pathlib.Path(repo, ".claude", "agents", "reviewer.md").read_text()
+            self.assertIn("`extras-scripts` skill gives", reviewer.replace("the extras plugin's `extras-scripts`", "`extras-scripts`"))
+            self.assertNotIn("bht-team-extras:", reviewer)
 
 
 class TheExtrasScriptsHandover(unittest.TestCase):

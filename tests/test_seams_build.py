@@ -361,10 +361,10 @@ class TheSkillShips(unittest.TestCase):
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")
-        paths = set(re.findall(r"`(skills/seams/[a-z-]+\.md|skills/seams/SKILL\.md|tests/[a-z_]+\.py)`", record))
+        paths = set(re.findall(r"`(plugins/bht-team/skills/seams/[a-zA-Z-]+\.md|tests/[a-z_]+\.py)`", record))
         self.assertGreaterEqual(len(paths), 8)
         for path in paths:
-            self.assertTrue(locate(path).is_file(), path)
+            self.assertTrue((REPO / path).is_file(), path)
 
     def test_the_readme_and_the_profile_guide_name_it(self):
         self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("README.md"))

@@ -966,7 +966,7 @@ class Profile(unittest.TestCase):
             path = os.path.join(d, ".claude", "bht-profile.json")
             with open(path, "w") as f:
                 f.write("{ not json")
-            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "check", d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 1)
             self.assertIn("not valid JSON", r.stderr)
             with open(path) as f:
@@ -988,36 +988,22 @@ class Profile(unittest.TestCase):
             f.write(json.dumps(self.V2, indent=2) + "\n")
         return path
 
-    def test_write_leaves_a_version_2_profile_untouched(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = self.v2_repo(d)
-            before = pathlib.Path(path).read_bytes()
-            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(pathlib.Path(path).read_bytes(), before)
-            self.assertIn("This is a version 2 profile: /bht-team:setup-project checks it", r.stderr)
-            out = json.loads(r.stdout)
-            self.assertNotIn("written", out)
-            self.assertEqual(out["profile"], self.V2)
-        # A version 1 profile in the same repo is still filled, so the difference is the version and nothing else.
-        with tempfile.TemporaryDirectory() as d:
-            path = self.v2_repo(d)
-            pathlib.Path(path).write_text(json.dumps({"version": 1}) + "\n")
-            subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True, check=True)
-            written = json.loads(pathlib.Path(path).read_text())
-            self.assertEqual(written["e2e"], {"baseUrlEnv": "PLAYWRIGHT_BASE_URL"})
-            self.assertEqual(written["commands"]["lint"], "npm run lint")
-
-    def test_write_never_creates_a_profile(self):
-        # Issue #29 (handed over from #16): detection speaks the old format, so a repo with no profile gets none.
-        with tempfile.TemporaryDirectory() as d:
-            path = self.v2_repo(d)
-            os.remove(path)
-            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("There is no profile yet: /bht-team:setup-project writes one", r.stderr)
-            self.assertFalse(os.path.exists(path))
-            self.assertNotIn("written", json.loads(r.stdout))
+    def test_there_is_no_write_mode_and_no_profile_is_written(self):
+        # Issue #29 (handed over from #16): detection speaks the old format, and setup-project owns the profile, so the
+        # script writes nothing: not to a version 2 profile, not to an older one, and not where there is none.
+        for profile in [json.dumps(self.V2, indent=2) + "\n", json.dumps({"version": 1}) + "\n", None]:
+            with tempfile.TemporaryDirectory() as d:
+                path = self.v2_repo(d)
+                if profile is None:
+                    os.remove(path)
+                else:
+                    pathlib.Path(path).write_text(profile)
+                r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("the profile is written by /bht-team:setup-project", r.stderr)
+                self.assertEqual(pathlib.Path(path).read_text() if profile is not None else None, profile)
+                self.assertEqual(os.path.exists(path), profile is not None)
+        self.assertFalse(hasattr(rp, "fill_missing"))
 
     def test_check_reports_no_drift_and_no_missing_key_on_a_version_2_profile(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1150,7 +1136,7 @@ class SetupProjectLeavesVersion2Alone(unittest.TestCase):
             r, after = self.run_setup(profile)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(after, profile)
-            self.assertIn("was left as it is; /bht-team:setup-project keeps it up to date.", r.stdout)
+            self.assertIn("was left as it is; /bht-team:setup-project (/bht-setup-project in a repo with its own copy of the team) keeps it up to date.", r.stdout)
             self.assertNotIn("detection report", r.stdout)
 
     def test_no_profile_is_written_in_the_old_format(self):
@@ -1166,7 +1152,7 @@ class SetupProjectLeavesVersion2Alone(unittest.TestCase):
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
             r = subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("Profile: none yet. Run /bht-team:setup-project", r.stdout)
+            self.assertIn("Profile: none yet. Run /bht-team:setup-project (/bht-setup-project in a repo with its own copy of the team)", r.stdout)
             self.assertFalse(pathlib.Path(repo, ".claude", "bht-profile.json").exists())
             self.assertTrue(pathlib.Path(repo, ".claude", "bht-profile.md").exists())
 
@@ -2011,9 +1997,20 @@ class Updates(unittest.TestCase):
     def test_the_guide_and_the_readme_explain_updating(self):
         g = (GUIDES / "updating.md").read_text()
         # Issue #29: the core's guide updates the plugin through Claude Code; the installer's update is the extras plugin's.
-        for phrase in ["claude plugin update bht-team@bht-agent-team", "**After updating:**", "auto-update", "`/reload-plugins`", "bht-team-extras"]:
+        for phrase in ["claude plugin update bht-team@bht-agent-team", "**After updating:**", "`/reload-plugins`", "bht-team-extras"]:
             self.assertIn(phrase, g, phrase)
         self.assertNotIn("npx @behivetech/agent-team", g)
+        # A marketplace added at a release tag (as local-claude.md adds it) re-reads that tag on update: the guide moves it.
+        self.assertNotIn("auto-update", g)
+        steps = re.findall(r"```\n(.*?)\n   ```", g)
+        sequence = ["claude plugin marketplace remove bht-agent-team", "claude plugin marketplace add behivetech/bht-agent-team#v<new>",
+                    "claude plugin install bht-team@bht-agent-team", "claude plugin install bht-team-extras@bht-agent-team"]
+        found = [step.strip() for step in steps]
+        self.assertEqual([found.index(each) for each in sequence], sorted(found.index(each) for each in sequence), found)
+        self.assertLess(found.index(sequence[-1]), found.index("claude plugin update bht-team@bht-agent-team"))
+        self.assertIn("/plugin marketplace add behivetech/bht-agent-team#v<version>", (GUIDES / "local-claude.md").read_text())
+        welcome = self.text("skills/welcome/SKILL.md")
+        self.assertIn("A marketplace added at a release tag (`#v<version>`) stays on that release", welcome)
         self.assertLessEqual(len(g.splitlines()), 120)
         readme = self.text("README.md")
         section = readme[readme.index("## Updating"):readme.index("## Cloud sessions and routines")]
