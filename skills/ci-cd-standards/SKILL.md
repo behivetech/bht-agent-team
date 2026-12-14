@@ -34,7 +34,7 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
 - **Versions** are bumped on the release branch, by changesets in a version workflow. Packages publish only when the release reaches `main`, at most 9 packages per batch with 10 minutes 20 seconds between batches, so npm doesn't lock the account (the npm-publishing skill and its `scripts/npm-publish-batches.sh`).
 - **Deploys:** nothing deploys on a merge. `dev` deploys only when someone asks, through a dispatch-only workflow. `staging` and production deploy from the release workflows, after that environment's migrations. Every `vercel.json` keeps Git deployments off.
 - **Concurrency:** every release workflow (version, staging deploy, production deploy, publish) shares one concurrency group with `cancel-in-progress: false`, so a release step is never cut off halfway. Every job has `timeout-minutes`.
-- **Main only** (a small repo, chosen at setup): feature branches start from `main` and PRs go into `main`. There is no `staging` and no release PR, so no full e2e suite and no QA agent. Production deploys only when the owner runs a deploy (`pnpm deploy:production` or the Deploy workflow), and packages publish from a dispatch-only workflow with the same batch limits. Everything else in this skill still holds, with `main` as the base branch.
+- **Main only** (a small repo, chosen at setup): feature branches start from `main` and PRs go into `main`. There is no `staging` and no release PR, so no full e2e suite and no QA agent. Production deploys only when the owner runs a deploy (`hosting.productionCommand` in the profile, or the Deploy workflow), and packages publish from a dispatch-only workflow with the same batch limits. Everything else in this skill still holds, with `main` as the base branch.
 
 ## Each check runs once, at one point in the flow
 
@@ -51,9 +51,11 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
 - A workflow that does listen to labels acts only on its own label, through a job-level `if` on `github.event.label.name` (`run-e2e` for PR e2e, the QA labels for a QA status). GitHub cannot filter by label name in `on:`, so any other label leaves a skipped run and starts no runner. That is the floor; nothing more is acceptable.
 - A label that marks a state (`run-e2e` removed by the run that read it) must be removed with the workflow's own token, so the removal starts nothing.
 - Issue labels trigger nothing: no workflow listens to `issues` events unless that is its whole job.
-- A PR under the changeset paths that releases nothing commits an empty changeset (`pnpm changeset --empty`). It does not carry a skip label: a label the CI must read is a label that re-runs the CI.
+- A PR under the changeset paths that releases nothing commits an empty changeset (`changeset --empty`, run through the repo's package manager). It does not carry a skip label: a label the CI must read is a label that re-runs the CI.
 
 ## Scope every check to what changed (Turborepo)
+
+These rules are for a repo that uses Turborepo; the turborepo skill, loaded there, says how turbo itself works. A repo with another task runner, or none, scopes its checks with its own tools to the same end: a check runs only on what changed.
 
 - Run `turbo run <tasks> --affected` with `TURBO_SCM_BASE` set to the base branch in hooks (`origin/<base>`) and to the PR's base sha in CI.
   - turbo's local default base is `main`, which is wrong in a repo whose base is `dev`.
@@ -70,7 +72,7 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
   - one shared package file (that package plus every dependent);
   - the shared lint and TypeScript configs (every dependent's lint and check-types);
   - each out-of-package input you added.
-- Parse `--dry=json` from the turbo binary itself (`node_modules/.bin/turbo`). `pnpm turbo` can print warnings ahead of the JSON.
+- Parse `--dry=json` from the turbo binary itself (`node_modules/.bin/turbo`). Started through the package manager, its output can have the manager's warnings ahead of the JSON.
 - Never run two turbo builds that write the same `dist/` at once: a `verify` and a pre-push hook, or two worktrees sharing a cache dir. Wait for one to finish.
 - Where the hooks run tests on push, run one builder at a time per repo, not several throttled ones: they share the machine, and every push waits on all of them. Parallel builders only when they touch disjoint packages and no shared file (the lockfile, app demos, guides, catalogs); a shared file is where they collide.
 
@@ -105,14 +107,12 @@ The default flow for every repo set up by the team (CLAUDE.md `## Release and QA
 
 ## One pin for the toolchain
 
-- Node is pinned once, in `package.json#devEngines.runtime` (`pnpm runtime set node <version>`).
-  - pnpm downloads that version, runs every script on it and records it in the lockfile.
+- Node is pinned once, in `package.json#devEngines.runtime`.
   - Workflows read it with `actions/setup-node` (v6.3.0 or later) and `node-version-file: package.json`. A hardcoded `node-version` is a must-fix.
   - Vercel takes only a major: each deployed app's `engines.node` names it (for example `26.x`), and it overrides the dashboard setting.
   - There is no `.nvmrc`. `check:versions` (or the repo's equivalent) compares the pin with every `engines.node`.
-- The package manager is pinned in `packageManager`, and pnpm switches itself to it.
-  - Wherever turbo runs, pnpm 12 or later must be a native install (the install script, `npm i -g`, or `pnpm/action-setup`). A pnpm 12 reached by self-switching or Corepack is a shebang-less placeholder that turbo cannot start (`ENOEXEC`, "Exec format error").
-  - pnpm 11's native package has no Intel-Mac (darwin-x64) build. An Intel Mac runs a pnpm-11-pinned repo through the JS package, and moves to native only when the pin moves to 12.
+- The package manager is pinned once too, in `packageManager` in `package.json`: the one the profile's `packageManager` names.
+  - What a package manager does with these pins, and where it trips turbo, is in the turborepo skill ("Toolchain"), for the manager that skill is written with.
 - Upgrade the toolchain in an order where nothing breaks, one moving part per step. Test each against the others (turbo with the package manager, the lockfile format with `turbo prune`) before the next.
 
 ## Reviewing a CI/CD change

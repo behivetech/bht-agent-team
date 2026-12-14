@@ -25,7 +25,7 @@ Never paste a value into a chat, an issue, a pull request or a commit message, a
 
 ## Check it worked
 
-- Locally: stop the dev server and start it again (`pnpm dev`). The app starts without a "missing environment variable" error, and the feature that needed it works.
+- Locally: stop the dev server and start it again (the agent gives you the command, `commands.dev` in your repo's profile). The app starts without a "missing environment variable" error, and the feature that needed it works.
 - `git status` does not list your `.env.*.local` file.
 - Vercel: the variable shows in **Settings** → **Environment Variables** with the right environments ticked, and the next deployment's build log has no "missing" error for it.
 
