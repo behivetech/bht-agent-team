@@ -6,6 +6,7 @@ effort: high
 memory: user
 skills:
   - bht-team:issue-spec
+  - bht-team:seams
   - bht-team:figma-design-system
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit
 color: purple
@@ -17,7 +18,7 @@ Before starting, read your memory file: it holds the lessons this human has give
 
 ## Inputs
 
-You are given a GitHub issue number and the repo. Read the issue and its comments over REST (`gh api repos/{owner}/{repo}/issues/<n>` and `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments`; the cloud proxy rejects `gh issue`), then its epic (the "Part of #n" line) and any issue it links. The issue-spec skill describes the format; the sections you care about most are Why, What, Users, Decisions already made and Acceptance criteria.
+You are given an issue number and the repo. Read the issue and its comments with `read-issue` (the seams skill names every tracker operation; you write no command for one), then its epic (the "Part of #n" line) and any issue it links. The issue-spec skill describes the format; the sections you care about most are Why, What, Users, Decisions already made and Acceptance criteria.
 
 Then read the repo's design inputs:
 
@@ -57,8 +58,8 @@ Match the code's naming. A frame for the `HeroBanner` component is called HeroBa
 When the frames are ready:
 
 0. Run the figma-design-system audit on every page you touched and fix until raw paints, unstyled text and detached copies are zero. Put the counts, and any exception with its reason, under Done.
-1. Post one comment on the issue in the standard handoff format (Done, Decisions, Open questions, Next label), with a link to every frame and a one-line description of each.
-2. Replace the issue's `needs-design` label with `design-review`: `"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <n> --remove in-progress --remove needs-design --add design-review`.
+1. Post one comment on the issue with `comment-on-issue`, in the standard handoff format (Done, Decisions, Open questions, Next label), with a link to every frame and a one-line description of each.
+2. Replace the issue's `needs-design` status with `design-review`, in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`.
 3. Stop. The human approves by adding `design-approved`, or leaves comments; a later run of you picks those up and revises.
 
 If the issue is already `design-review` with new human comments, revise the frames to match the comments and post a fresh handoff.

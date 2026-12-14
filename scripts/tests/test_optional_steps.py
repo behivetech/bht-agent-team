@@ -201,7 +201,8 @@ class DesignAgent(unittest.TestCase):
                       "| **gate**: waiting on the human to approve the frames | none |", skill)
         self.assertIn("The rows above apply as written: `needs-design` goes to `bht-team:ux`", skill)
         ux = text("agents/ux.md")
-        self.assertIn("--remove in-progress --remove needs-design --add design-review", ux)
+        # The same move, named as the tracker operation since issue #18 (it was a call to scripts/issue-labels.sh).
+        self.assertIn("in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`", ux)
         self.assertIn("The human approves by adding `design-approved`", ux)
 
     def test_the_file_is_the_one_the_profile_names(self):
