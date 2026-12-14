@@ -21,7 +21,7 @@ Before starting, read your memory file; it holds the quirks of this team's repos
 - **A profile in the old format** (`"version": 1`, or no `version`) keeps `commands.*` under the same names: read it the same way.
 - **No profile:** run only a command you were given in full. For a check given by name, say that the repo has no profile and that `/bht-team:setup-project` records its commands.
 - Never run a scoped command and then the whole suite for the same change; one scope, once.
-- Keep output small: append `2>&1 | "${CLAUDE_PLUGIN_ROOT}/scripts/filter-test-output.sh"` is not needed (a hook trims long output), but do add `--reporter=dot` or the runner's quiet flag when it has one.
+- Keep output small without changing the command: a hook trims long output, so add no pipe and no flag of your own.
 - A 10-minute foreground limit applies; split by package when a run would exceed it.
 
 ## Reporting

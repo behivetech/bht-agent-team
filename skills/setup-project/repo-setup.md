@@ -50,7 +50,7 @@ A label that fails is reported with its name and the reason (the signed-in accou
 
 When the doc exists, keep everything in it; add rows for new fields or vendors the person confirms, and list rows that no longer match the code as questions.
 
-**A starter `CLAUDE.md`.** When the repo has none, create it from `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.md.template` and replace every `<placeholder>` with the repo's real stack, commands and layout, read from `package.json` and the existing config. Keep it under 200 lines.
+**A starter `CLAUDE.md`.** When the repo has none, create it from `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.md.template` and replace every `<placeholder>` with the repo's real stack and layout, read from `package.json` and the existing config. Do not write the repo's commands into `CLAUDE.md`: the profile holds them under `commands`, no agent reads them from anywhere else, and a second record can disagree with it. Keep it under 200 lines.
 
 - `Publishes to npm:` is `no` when the package, or every workspace package, is `"private": true`; otherwise ask, and write `yes` with the scope.
 - A placeholder the repo has no value for is not filled with a guess: delete its line, and say in your summary which lines you left out.

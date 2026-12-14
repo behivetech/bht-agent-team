@@ -6,7 +6,7 @@ The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Eac
 
 Not one of the eight: a suggestion, made only when the repo has no app yet (no `package.json`, or one with no dependencies). A repo that already has an app keeps its stack: say nothing about switching.
 
-Suggest a stack, in plain words: Next.js for the app and Turborepo for the monorepo, with pnpm, because the agents already carry skills for both (`nextjs` and `turborepo`) and build, review and scope CI with them from the first issue, and the `turborepo` skill is written with pnpm. pnpm is a suggestion, never a requirement: the agents run the commands the profile names, whatever the package manager. Say that Astro or another React framework still works, and that the agents then lean on the official docs instead. Ask which they want.
+Suggest a stack, in plain words: Next.js for the app and Turborepo for the monorepo, with pnpm, because the agents already carry skills for both (`nextjs` and `turborepo`) and build, review and scope CI with them from the first issue, and the `turborepo` skill is written with pnpm. pnpm is a suggestion, never a requirement, because the agents run the commands the profile names, whatever the package manager. Say that Astro or another React framework still works, and that the agents then lean on the official docs instead. Ask which they want.
 
 On a yes to Next.js and Turborepo, the repo starts from a starter, never by hand and never from a copy of another repo. Setup installs nothing, so give them the command and let them run it:
 

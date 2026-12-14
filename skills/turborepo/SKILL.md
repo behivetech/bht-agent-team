@@ -72,7 +72,7 @@ ci-cd-standards ("One pin for the toolchain") says where Node and the package ma
 - pnpm switches itself to the version `packageManager` pins.
 - Wherever turbo runs, pnpm 12 or later must be a native install (the install script, `npm i -g`, or `pnpm/action-setup`). A pnpm 12 reached by self-switching or Corepack is a shebang-less placeholder that turbo cannot start (`ENOEXEC`, "Exec format error").
 - pnpm 11's native package has no Intel-Mac (darwin-x64) build. An Intel Mac runs a pnpm-11-pinned repo through the JS package, and moves to native only when the pin moves to 12.
-- Parse `--dry=json` from the turbo binary itself (`node_modules/.bin/turbo`). `pnpm turbo` can print warnings ahead of the JSON.
+- `pnpm turbo` can print warnings ahead of turbo's JSON. That is why ci-cd-standards has `--dry=json` parsed from the turbo binary itself.
 
 ## Other commands
 

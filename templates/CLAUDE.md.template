@@ -9,13 +9,8 @@
 
 ## Commands
 
-- Install: `<pnpm install>`
-- Dev: `<pnpm dev>` (port <n>)
-- Unit tests: `<pnpm test>`; one package: `<pnpm --filter <name> test>`
-- Lint: `<pnpm lint>`; types: `<pnpm check-types>`
+- The install, dev, test, lint, type-check, end-to-end and full-gate commands are in `.claude/bht-profile.json`, under `commands`. They are not repeated here, because the agents read them from the profile and a second record can disagree with it.
 - Lint config: `<eslint.config.mjs>`, extends `<the shared config it builds on, or none>`
-- E2E: `<pnpm test:e2e>`; base URL env var: `<PLAYWRIGHT_BASE_URL>`
-- Full gate before a PR: `<pnpm verify>`
 
 ## Repo facts for the agents
 
