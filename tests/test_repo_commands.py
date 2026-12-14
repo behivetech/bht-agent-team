@@ -1,13 +1,16 @@
 """Holds the Story "agents and skills run the repo's own lint, test and build commands": every agent and
 skill runs the command the profile names (`commands.*`, `packageManager`) and never one of its own, a command
 the profile does not name is skipped with one line, and the skills written for one stack are loaded only in
-a repo that uses that stack. Run: python3 -I -m unittest discover -s scripts/tests
+a repo that uses that stack. Run: python3 -I -m unittest discover -s tests
 
 The agents and skills are prose, so these tests hold the sentences an agent acts on, and they check them
 against the contract (templates/bht-profile.schema.json and the guide beside it), so the two cannot part."""
 import json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 GUIDE = (ROOT / "templates" / "bht-profile.md.template").read_text()
 PROSE = sorted(str(path.relative_to(ROOT)) for folder in ("agents", "skills") for path in (ROOT / folder).rglob("*.md"))
@@ -25,7 +28,7 @@ OLD_FORMAT = "A profile in the old format"
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def front_matter(rel):
@@ -82,12 +85,10 @@ def gives_a_reason(line, fenced=False):
 def kind(rel, line, fenced, before):
     """Why a line that names pnpm or npx may stay, or None when nothing allows it. The Story allows two kinds: a skill
     that applies only to repos using the tool, and a recommendation that gives its reason. Three more are not
-    instructions to use pnpm at all, and each is checked by its own rule here so that nothing else can pass as one."""
-    installer = "npx @behivetech/agent-team"
+    instructions to use pnpm at all, and each is checked by its own rule here so that nothing else can pass as one.
+    The installer's own command is not one of them any more: it lives in the extras plugin, and the core names it nowhere (#29)."""
     if rel == "skills/turborepo/SKILL.md":
         return "tool's own skill"
-    if rel == "skills/setup-guides/guides/updating.md" or (installer in line and not SEARCHED.search(line.replace(installer, ""))):
-        return "the installer's own command"
     if rel == "skills/setup-project/upgrade.md" and fenced:
         return "example profile"
     if all(re.search(rf"\b{name}\b", line) for name in MANAGERS):
@@ -159,10 +160,7 @@ class RepoCommands(unittest.TestCase):
             "skills/setup-project/repo-setup.md": {"reasoned suggestion", "every manager named"},
             "skills/setup-project/SKILL.md": {"every manager named"},
             "skills/setup-project/upgrade.md": {"example profile"},
-            "skills/setup-guides/guides/cloud-environment.md": {"every manager named", "the installer's own command"},
-            "skills/setup-guides/guides/local-claude.md": {"the installer's own command"},
-            "skills/setup-guides/guides/updating.md": {"the installer's own command"},
-            "skills/welcome/SKILL.md": {"the installer's own command"},
+            "skills/setup-guides/guides/cloud-environment.md": {"every manager named"},
         })
         # No agent names either word: an agent takes every command from the profile.
         self.assertEqual([rel for rel in AGENTS if SEARCHED.search(text(rel))], [])

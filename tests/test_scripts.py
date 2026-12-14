@@ -1,13 +1,17 @@
-"""Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s scripts/tests
+"""Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
 import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from unittest import mock
 
-SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+TESTS = pathlib.Path(__file__).resolve().parent
+# The core plugin's hook scripts; `find_script(name)` finds any script in either plugin.
+SCRIPTS = CORE / "scripts"
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), find_script(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -230,7 +234,7 @@ class ScanMode(unittest.TestCase):
             self.assertIn("old format, and /bht-team:setup-project upgrades it", out)
         code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAllowed": False}})
         self.assertEqual(code, 0, "version 2 has no such key, and nothing reads it")
-        self.assertNotIn("codexAllowed", (SCRIPTS / "codex-review.py").read_text())
+        self.assertNotIn("codexAllowed", (find_script("codex-review.py")).read_text())
 
     PASSED = "codex CLI not found"  # on the CLI path, the gate after the health gates: reaching it means they passed
 
@@ -715,7 +719,7 @@ class CodexProcess(unittest.TestCase):
             with open(binary, "w") as f:
                 f.write(f"#!/bin/sh\necho $$ > {pid_file}\nsleep 30 &\nwait\n")
             os.chmod(binary, 0o755)
-            driver = (f"import sys; sys.path.insert(0, {str(SCRIPTS / 'tests')!r}); from test_scripts import cr\n"
+            driver = (f"import sys; sys.path.insert(0, {str(TESTS)!r}); from test_scripts import cr\n"
                       f"cr.run_codex({binary!r}, 'full', {tmp!r}, 'p', {os.path.join(tmp, 's')!r}, {os.path.join(tmp, 'o')!r}, 'b')\n")
             proc = subprocess.Popen([sys.executable, "-I", "-c", driver], stdout=subprocess.PIPE, text=True)
             deadline = time.time() + 10
@@ -962,7 +966,7 @@ class Profile(unittest.TestCase):
             path = os.path.join(d, ".claude", "bht-profile.json")
             with open(path, "w") as f:
                 f.write("{ not json")
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 1)
             self.assertIn("not valid JSON", r.stderr)
             with open(path) as f:
@@ -988,7 +992,7 @@ class Profile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = self.v2_repo(d)
             before = pathlib.Path(path).read_bytes()
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(pathlib.Path(path).read_bytes(), before)
             self.assertIn("This is a version 2 profile: /bht-team:setup-project checks it", r.stderr)
@@ -999,15 +1003,26 @@ class Profile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = self.v2_repo(d)
             pathlib.Path(path).write_text(json.dumps({"version": 1}) + "\n")
-            subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "write", d], capture_output=True, text=True, check=True)
+            subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True, check=True)
             written = json.loads(pathlib.Path(path).read_text())
             self.assertEqual(written["e2e"], {"baseUrlEnv": "PLAYWRIGHT_BASE_URL"})
             self.assertEqual(written["commands"]["lint"], "npm run lint")
 
+    def test_write_never_creates_a_profile(self):
+        # Issue #29 (handed over from #16): detection speaks the old format, so a repo with no profile gets none.
+        with tempfile.TemporaryDirectory() as d:
+            path = self.v2_repo(d)
+            os.remove(path)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "write", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("There is no profile yet: /bht-team:setup-project writes one", r.stderr)
+            self.assertFalse(os.path.exists(path))
+            self.assertNotIn("written", json.loads(r.stdout))
+
     def test_check_reports_no_drift_and_no_missing_key_on_a_version_2_profile(self):
         with tempfile.TemporaryDirectory() as d:
             self.v2_repo(d)
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "check", d], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "check", d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = json.loads(r.stdout)
             # Not the version, not the keys version 2 dropped, not a step that is `none`, not a command the profile leaves out.
@@ -1024,13 +1039,13 @@ class Profile(unittest.TestCase):
             os.makedirs(os.path.join(d, "fixtures", "broken"))
             with open(os.path.join(d, "fixtures", "broken", "package.json"), "w") as f:
                 f.write("{ nope")
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "repo-profile.py"), "check", d], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, "-I", str(find_script("repo-profile.py")), "check", d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["detected"]["commands"]["test"], "npm run test")
 
 
-REPO_ROOT = SCRIPTS.parent
-GUIDES = REPO_ROOT / "skills" / "setup-guides" / "guides"
+REPO_ROOT = REPO
+GUIDES = CORE / "skills" / "setup-guides" / "guides"
 CLOSING = "*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*"
 SECTIONS = ["## What it is", "## Why you need it", "## Steps", "## Check it worked", "## Common errors"]
 
@@ -1052,7 +1067,7 @@ class SetupGuides(unittest.TestCase):
         self.assertIn("every repository your account can reach", step)
 
     def test_the_index_lists_every_guide_and_every_listed_guide_exists(self):
-        index = (REPO_ROOT / "skills" / "setup-guides" / "SKILL.md").read_text()
+        index = (CORE / "skills" / "setup-guides" / "SKILL.md").read_text()
         listed = set(re.findall(r"\(guides/([a-z0-9-]+\.md)\)", index))
         self.assertEqual(listed, {g.name for g in GUIDES.glob("*.md")})
 
@@ -1073,7 +1088,7 @@ class SetupProjectStops(unittest.TestCase):
         with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
             fake_gh(bindir, gh_script)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            return subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
 
     def test_not_signed_in_names_the_github_guide_and_the_help_line(self):
         r = self.run_setup('[ "$1 $2" = "auth token" ] && exit 1\nexit 0\n')
@@ -1102,7 +1117,7 @@ class SetupProjectStops(unittest.TestCase):
             os.makedirs(os.path.join(repo, ".github"))
             open(os.path.join(repo, ".github", "ISSUE_TEMPLATE"), "w").close()  # a file where the folder goes
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("setup-project stopped: the step on line", r.stderr)
         self.assertEqual(r.stderr.count("Stuck?"), 1, r.stderr)
@@ -1127,7 +1142,7 @@ class SetupProjectLeavesVersion2Alone(unittest.TestCase):
             path = pathlib.Path(repo, ".claude", "bht-profile.json")
             path.write_text(profile)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo, "--refresh"], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo, "--refresh"], capture_output=True, text=True, env=env)
             return r, path.read_text()
 
     def test_a_version_2_profile_is_not_written_and_the_script_says_so(self):
@@ -1135,15 +1150,25 @@ class SetupProjectLeavesVersion2Alone(unittest.TestCase):
             r, after = self.run_setup(profile)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(after, profile)
-            self.assertIn("is version 2 and was left as it is; /bht-team:setup-project keeps it up to date.", r.stdout)
+            self.assertIn("was left as it is; /bht-team:setup-project keeps it up to date.", r.stdout)
             self.assertNotIn("detection report", r.stdout)
 
-    def test_a_version_1_profile_is_still_filled(self):
+    def test_no_profile_is_written_in_the_old_format(self):
+        # Issue #29 (handed over from #16): the script knows only the old format, so it writes no profile at all.
         for profile in ['{"version": 1}', "{}", '{"version": 20}', '{"version": 2.5}']:
             r, after = self.run_setup(profile)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("detection report", r.stdout)
-            self.assertEqual(json.loads(after)["commands"]["lint"], "npm run lint", profile)
+            self.assertEqual(after, profile)
+            self.assertNotIn("detection report", r.stdout)
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            fake_gh(bindir, "exit 0\n")
+            pathlib.Path(repo, "package.json").write_text(json.dumps({"name": "x", "scripts": {"lint": "eslint ."}}))
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("Profile: none yet. Run /bht-team:setup-project", r.stdout)
+            self.assertFalse(pathlib.Path(repo, ".claude", "bht-profile.json").exists())
+            self.assertTrue(pathlib.Path(repo, ".claude", "bht-profile.md").exists())
 
 
 class SetupProjectProjects(unittest.TestCase):
@@ -1153,7 +1178,7 @@ class SetupProjectProjects(unittest.TestCase):
             if claude_md is not None:
                 pathlib.Path(repo, "CLAUDE.md").write_text(claude_md)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            return subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            return subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
 
     def test_it_says_how_planning_shows_types_for_each_owner_type(self):
         self.assertIn("GitHub issue types", self.run_setup("Organization").stdout)
@@ -1179,23 +1204,23 @@ class SetupProjectIssueTemplate(unittest.TestCase):
                 target.parent.mkdir(parents=True)
                 target.write_text(existing)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            r = subprocess.run(["bash", str(SCRIPTS / "setup-project.sh"), "someone/app", repo], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(find_script("setup-project.sh")), "someone/app", repo], capture_output=True, text=True, env=env)
             return r, target.read_text()
 
     def test_it_adds_the_template_when_there_is_none(self):
         r, text = self.run_setup()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(text, (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text())
+        self.assertEqual(text, (CORE / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text())
 
     def test_it_leaves_the_owners_own_template_alone(self):
         r, text = self.run_setup("name: Mine\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(text, "name: Mine\n")
         self.assertIn("left as it is", r.stdout)
-        self.assertIn(str(REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml"), r.stdout)
+        self.assertIn(str(CORE / "templates/.github/ISSUE_TEMPLATE/feature.yml"), r.stdout)
 
     def test_it_keeps_the_teams_own_copy_current(self):
-        current = (REPO_ROOT / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text()
+        current = (CORE / "templates/.github/ISSUE_TEMPLATE/feature.yml").read_text()
         marked = current.splitlines(True)[0] + "name: Older\n"
         r, text = self.run_setup(marked)
         self.assertEqual(text, current)
@@ -1210,10 +1235,10 @@ class SetupProjectIssueTemplate(unittest.TestCase):
 class PlanningProjects(unittest.TestCase):
     """Issue #37, as changed by #21: a board is optional. Every planning flow reads ## Projects, places issues with
     the optional `place-on-board` when the repo names a board, and plans anyway when it names none."""
-    SKILLS = REPO_ROOT / "skills"
+    SKILLS = CORE / "skills"
 
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_planning_never_uses_graphql_only_commands(self):
         for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
@@ -1250,7 +1275,7 @@ class QaOptIn(unittest.TestCase):
     """Issue #39: QA is opt-in and never hardcoded. Setup records it in the profile (`qa`), and the qa agent and
     qa-release read it there (issue #22; scripts/tests/test_optional_steps.py holds what `none` does)."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_the_qa_settings_live_in_the_profile_not_in_claude_md(self):
         t = self.text("templates/CLAUDE.md.template")
@@ -1321,7 +1346,7 @@ class FigmaOptIn(unittest.TestCase):
     """Issue #40: the Figma design step is opt-in, explained first, and work-issue sends needs-design to ux only when
     the profile says the agent designs (issue #22; scripts/tests/test_optional_steps.py holds the three values)."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_the_design_choice_lives_in_the_profile_not_in_claude_md(self):
         t = self.text("templates/CLAUDE.md.template")
@@ -1373,7 +1398,7 @@ class FigmaOptIn(unittest.TestCase):
 class ComponentsFirst(unittest.TestCase):
     """Issue #41: published @behivetech components first, atomic design always."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_frontend_standards_has_the_catalog_and_atomic_sections(self):
         t = self.text("skills/frontend-standards/SKILL.md")
@@ -1416,7 +1441,7 @@ class ComponentsFirst(unittest.TestCase):
 class Leftovers(unittest.TestCase):
     """A change is done when what it replaced is removed, what describes it is updated and its outside setup is accounted for."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def check(self):
         lines = self.text("agents/reviewer.md").splitlines()
@@ -1467,7 +1492,7 @@ class StackSkills(unittest.TestCase):
     """Issue #42: nextjs and turborepo skills exist, are vendored, and setup suggests the stack.
     Which agents load them, and when, is held in test_repo_commands.py."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_the_skills_exist_with_their_names(self):
         for name in ["nextjs", "turborepo"]:
@@ -1493,16 +1518,16 @@ class StackSkills(unittest.TestCase):
         self.assertIn('`questions.md` ("A new repo\'s stack")', self.text("skills/setup-project/SKILL.md"))
 
     def test_the_vendor_script_copies_both_skills(self):
-        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
             self.skipTest("mcp/dist/index.js not built")
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
-            r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             for name in ["nextjs", "turborepo"]:
                 out = pathlib.Path(d, ".claude", "skills", name, "SKILL.md")
                 source = self.text(f"skills/{name}/SKILL.md")
-                want = (source.replace("mcp__plugin_bht-team_bht-cli__", "mcp__bht-cli__").replace("bht-team:", "")
+                want = (source.replace("mcp__plugin_bht-team-extras_bht-cli__", "mcp__bht-cli__").replace("bht-team:", "")
                         .replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht-team"))
                 self.assertEqual(out.read_text(), want, name)  # the whole file, body included, as the vendor rewrite leaves it
 
@@ -1513,7 +1538,7 @@ class ComponentProposals(unittest.TestCase):
               "why composing existing components isn't enough"]
 
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def section(self):
         t = self.text("skills/frontend-standards/SKILL.md")
@@ -1536,7 +1561,7 @@ class ComponentProposals(unittest.TestCase):
         self.assertIn("Only on their yes", s)
         # The call itself is a GitHub command, so it lives in the seams skill's GitHub reference (issue #18).
         self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", s)
-        reference = (REPO_ROOT / "skills" / "seams" / "github-tracker.md").read_text()
+        reference = (CORE / "skills" / "seams" / "github-tracker.md").read_text()
         self.assertIn("gh api -X POST repos/behivetech/bht-agent-team/issues", reference)
         self.assertIn("labels[]=component-proposal", reference)
         self.assertIn("On a no, file nothing", s)
@@ -1578,7 +1603,7 @@ class ComponentProposals(unittest.TestCase):
 class GeneratorsFirst(unittest.TestCase):
     """Issue #51: agents scaffold through generators, setup offers the public starters, plop generators are detected."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def repo(self, d, scripts, files):
         with open(os.path.join(d, "package.json"), "w") as f:
@@ -1670,7 +1695,7 @@ class BlocksAndLingui(unittest.TestCase):
     STANDARDS = "skills/frontend-standards/SKILL.md"
 
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def section(self, start, end):
         t = self.text(self.STANDARDS)
@@ -1802,17 +1827,20 @@ class BlocksAndLingui(unittest.TestCase):
 class Installer(unittest.TestCase):
     """Issue #46: the npx installer package and its release workflow. Its behaviour is tested in installer/test (npm test)."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_the_package_ships_what_init_runs(self):
         pkg = json.loads(self.text("package.json"))
         self.assertEqual(pkg["name"], "@behivetech/agent-team")
-        self.assertEqual(pkg["bin"], {"agent-team": "installer/bin/agent-team.mjs"})
+        self.assertEqual(pkg["bin"], {"agent-team": "plugins/bht-team-extras/installer/bin/agent-team.mjs"})
         self.assertEqual(pkg["publishConfig"], {"access": "public"})
         self.assertNotIn("dependencies", pkg)
-        for path in ["scripts/*.sh", "scripts/*.py", "templates", "skills", "agents", "hooks", "mcp/dist", "mcp/bin", "installer/lib", ".claude-plugin"]:
+        # Issue #29: the package ships both plugins' folders, from the repo's root; the installer reads the core one beside it.
+        core = ["plugins/bht-team/" + path for path in ["scripts/*.sh", "templates", "skills", "agents", "hooks", ".claude-plugin"]]
+        extras = ["plugins/bht-team-extras/" + path for path in ["scripts/*.sh", "scripts/*.py", "skills", "mcp/dist", "mcp/bin", "installer/lib", "installer/bin", ".claude-plugin", ".mcp.json"]]
+        for path in core + extras + [".claude-plugin", "CHANGELOG.md"]:
             self.assertIn(path, pkg["files"], path)
-        self.assertTrue(os.access(REPO_ROOT / "installer" / "bin" / "agent-team.mjs", os.X_OK))
+        self.assertTrue(os.access(EXTRAS / "installer" / "bin" / "agent-team.mjs", os.X_OK))
         # Provenance needs repository.url to match the repo the workflow runs in.
         self.assertEqual(pkg["repository"]["url"], "git+https://github.com/behivetech/bht-agent-team.git")
 
@@ -1841,7 +1869,9 @@ class Installer(unittest.TestCase):
     def test_the_readme_and_the_guide_lead_with_the_installer(self):
         readme = self.text("README.md")
         self.assertLess(readme.index("npx @behivetech/agent-team init"), readme.index("claude plugin marketplace add behivetech/bht-agent-team"))
-        self.assertIn("`npx @behivetech/agent-team init`", (GUIDES / "local-claude.md").read_text())
+        # The installer is the extras plugin's: no guide of the core plugin names its command (#29).
+        for guide in sorted(GUIDES.glob("*.md")):
+            self.assertNotIn("npx @behivetech/agent-team", guide.read_text(), guide.name)
 
 
 un = load("update-notice")
@@ -1850,13 +1880,13 @@ un = load("update-notice")
 class Updates(unittest.TestCase):
     """Issue #47: versioned releases with a changelog, a once-a-day notice that never updates anything, an update guide."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def hook(self, home, tags, **env):
         tags_file = pathlib.Path(home, "tags.json")
         tags_file.write_text(json.dumps([{"name": t} for t in tags]) if tags is not None else "not json")
         base = {"PATH": os.environ["PATH"], "HOME": home, "BHT_TEAM_TAGS_URL": tags_file.as_uri()}
-        return subprocess.run(["bash", str(SCRIPTS / "update-notice.sh")], capture_output=True, text=True, env={**base, **env})
+        return subprocess.run(["bash", str(find_script("update-notice.sh"))], capture_output=True, text=True, env={**base, **env})
 
     def current(self):
         return json.loads(self.text(".claude-plugin/plugin.json"))["version"]
@@ -1929,8 +1959,8 @@ class Updates(unittest.TestCase):
             (copy / "scripts").mkdir(parents=True)
             (copy / ".claude-plugin").mkdir()
             for name in ["update-notice.sh", "update-notice.py"]:
-                shutil.copy(SCRIPTS / name, copy / "scripts" / name)
-            shutil.copy(REPO_ROOT / ".claude-plugin" / "plugin.json", copy / ".claude-plugin" / "plugin.json")
+                shutil.copy(find_script(name), copy / "scripts" / name)
+            shutil.copy(CORE / ".claude-plugin" / "plugin.json", copy / ".claude-plugin" / "plugin.json")
             tags = pathlib.Path(home, "tags.json")
             tags.write_text(json.dumps([{"name": self.newer()}]))
             env = {"PATH": os.environ["PATH"], "HOME": home, "BHT_TEAM_TAGS_URL": tags.as_uri()}
@@ -1958,8 +1988,8 @@ class Updates(unittest.TestCase):
             scripts = root / "scripts"
             scripts.mkdir()
             for name in ["update-notice.sh", "update-notice.py", "_node-path.sh"]:
-                if (SCRIPTS / name).exists():
-                    shutil.copy(SCRIPTS / name, scripts / name)
+                if (find_script(name)).exists():
+                    shutil.copy(find_script(name), scripts / name)
             tags = pathlib.Path(home, "tags.json")
             tags.write_text(json.dumps([{"name": "v99.0.0"}]))
             r = subprocess.run(["bash", str(scripts / "update-notice.sh")], capture_output=True, text=True,
@@ -1973,15 +2003,17 @@ class Updates(unittest.TestCase):
         # It needs python3 and the network, so the core plugin does not wire it (issue #28). The script stays
         # until the extras plugin takes it, and it still never updates anything.
         self.assertNotIn("update-notice", self.text("hooks/hooks.json"))
-        self.assertTrue(os.access(SCRIPTS / "update-notice.sh", os.X_OK))
+        self.assertTrue(os.access(find_script("update-notice.sh"), os.X_OK))
         source = self.text("scripts/update-notice.py")
         for forbidden in ["subprocess", "os.system", "plugin update", "git "]:
             self.assertNotIn(forbidden, source, forbidden)
 
     def test_the_guide_and_the_readme_explain_updating(self):
         g = (GUIDES / "updating.md").read_text()
-        for phrase in ["npx @behivetech/agent-team@latest update", "**After updating:**", "auto-update", "pinned to one release", "BHT_TEAM_NO_UPDATE_NOTICE=1", "never overwrites"]:
+        # Issue #29: the core's guide updates the plugin through Claude Code; the installer's update is the extras plugin's.
+        for phrase in ["claude plugin update bht-team@bht-agent-team", "**After updating:**", "auto-update", "`/reload-plugins`", "bht-team-extras"]:
             self.assertIn(phrase, g, phrase)
+        self.assertNotIn("npx @behivetech/agent-team", g)
         self.assertLessEqual(len(g.splitlines()), 120)
         readme = self.text("README.md")
         section = readme[readme.index("## Updating"):readme.index("## Cloud sessions and routines")]
@@ -1993,10 +2025,10 @@ class Updates(unittest.TestCase):
 class GoPublic(unittest.TestCase):
     """Issue #49: a LICENSE, a README that gets a newcomer started, manifests ready for a listing, no internal names."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_the_icon_is_a_square_png_the_directory_accepts(self):
-        data = (REPO_ROOT / ".claude-plugin" / "icon.png").read_bytes()
+        data = (CORE / ".claude-plugin" / "icon.png").read_bytes()
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
         width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
         self.assertEqual(width, height)
@@ -2031,7 +2063,7 @@ class GoPublic(unittest.TestCase):
         self.assertEqual(plugin["supportUrl"], "https://www.behivetech.com/contact")
         entry = json.loads(self.text(".claude-plugin/marketplace.json"))["plugins"][0]
         self.assertIn("nine AI agents", entry["description"])
-        agents = sorted(p.stem for p in (REPO_ROOT / "agents").glob("*.md"))
+        agents = sorted(p.stem for p in (CORE / "agents").glob("*.md"))
         self.assertEqual(len(agents), 9, agents)
 
     def test_nothing_names_an_internal_repo_or_a_person(self):
@@ -2053,14 +2085,14 @@ class GoPublic(unittest.TestCase):
 
 class Vendor(unittest.TestCase):
     def test_skill_reference_files_are_copied_and_rewritten(self):
-        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
             self.skipTest("mcp/dist/index.js not built")
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
             stale = os.path.join(d, ".claude", "skills", "setup-guides", "guides", "removed.md")
             os.makedirs(os.path.dirname(stale))
             open(stale, "w").close()
-            r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = pathlib.Path(d, ".claude", "skills", "setup-guides")
             self.assertEqual({p.name for p in (out / "guides").glob("*.md")}, {g.name for g in GUIDES.glob("*.md")})
@@ -2072,7 +2104,7 @@ class Vendor(unittest.TestCase):
             self.assertFalse(pathlib.Path(d, ".claude", "skills", "setup-project").exists())
 
     def test_vendoring_again_replaces_the_hook_entries_of_the_copy_before(self):
-        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
             self.skipTest("mcp/dist/index.js not built")
         old = lambda script: {"type": "command", "command": '"${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % script}
         mine = {"type": "command", "command": "my-hook"}
@@ -2094,7 +2126,7 @@ class Vendor(unittest.TestCase):
             stale.parent.mkdir(parents=True)
             stale.write_text("# old\n")
             for _ in range(2):
-                r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+                r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 after = json.loads(settings.read_text())
                 commands = [h["command"] for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
@@ -2176,7 +2208,7 @@ class ProjectSync(unittest.TestCase):
             with open(os.path.join(state, "mode"), "w") as f:
                 f.write(mode)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_GH_STATE=state, **(env_extra or {}))
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "project-sync.py"), "--repo", "o/r", *args],
+            r = subprocess.run([sys.executable, "-I", str(find_script("project-sync.py")), "--repo", "o/r", *args],
                                capture_output=True, text=True, env=env)
             log, sent = pathlib.Path(state, "calls.jsonl"), pathlib.Path(state, "dispatch.json")
             calls = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
@@ -2392,7 +2424,7 @@ class ProjectSync(unittest.TestCase):
 
 
 class ProjectSyncWorkflow(unittest.TestCase):
-    text = (REPO_ROOT / "templates" / ".github" / "workflows" / "bht-project-sync.yml").read_text()
+    text = (CORE / "templates" / ".github" / "workflows" / "bht-project-sync.yml").read_text()
 
     def test_dispatch_only_least_privilege_with_a_timeout(self):
         on_block = self.text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
@@ -2414,7 +2446,7 @@ class ProjectSyncWorkflow(unittest.TestCase):
 class VercelDeploy(unittest.TestCase):
     """Issue #44: Vercel is recommended with no automatic builds or PR checks, and CI keeps to a usage budget."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_vercel_json_turns_off_deploys_for_every_branch(self):
         cfg = json.loads(self.text("templates/vercel.json.template"))
@@ -2501,7 +2533,7 @@ class VercelDeploy(unittest.TestCase):
 class ReleaseTrain(unittest.TestCase):
     """Issue #50: the release train is the default flow, with a main-only option, and the agents follow it."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def test_a_repo_with_no_flow_keeps_its_base_branch(self):
         row = next(l for l in self.text("templates/bht-profile.md.template").splitlines() if l.startswith("| `branches.flow`"))
@@ -2567,7 +2599,7 @@ class ReleaseTrain(unittest.TestCase):
 class NpmPublishing(unittest.TestCase):
     """Issue #45: the npm-publishing skill, the 9-per-batch publish script and the trusted-publisher script."""
     def text(self, rel):
-        return (REPO_ROOT / rel).read_text()
+        return locate(rel).read_text()
 
     def write_tool(self, bindir, name, body):
         path = os.path.join(bindir, name)
@@ -2604,7 +2636,7 @@ class NpmPublishing(unittest.TestCase):
             for n, _, _ in packages:
                 os.makedirs(os.path.join(pkgdir, n.replace("/", "_")), exist_ok=True)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            r = subprocess.run(["bash", str(SCRIPTS / script), *args], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(find_script(script)), *args], capture_output=True, text=True, env=env)
             return r, pathlib.Path(log).read_text().splitlines()
 
     def test_the_skill_covers_every_topic_and_ends_with_the_contact_line(self):
@@ -2701,7 +2733,7 @@ class Welcome(unittest.TestCase):
         # CI too: the hook stays quiet on a CI runner, and the release workflow runs these tests on one.
         e = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CI")}
         e.update(HOME=home, **env)
-        return subprocess.run(["sh", str(SCRIPTS / "welcome-once.sh")], capture_output=True, text=True, env=e)
+        return subprocess.run(["sh", str(find_script("welcome-once.sh"))], capture_output=True, text=True, env=e)
 
     def test_the_first_session_asks_for_the_welcome_and_later_ones_do_not(self):
         with tempfile.TemporaryDirectory() as home:
@@ -2733,10 +2765,10 @@ class Welcome(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout), (0, ""))
 
     def test_the_hook_is_registered_on_startup(self):
-        hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
+        hooks = json.loads((CORE / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
         self.assertEqual([g["matcher"] for g in hooks], ["startup"])
         self.assertEqual(hooks[0]["hooks"][0]["command"], 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh"')
-        self.assertTrue(os.access(SCRIPTS / "welcome-once.sh", os.X_OK))
+        self.assertTrue(os.access(find_script("welcome-once.sh"), os.X_OK))
 
     def test_ci_runs_never_show_it(self):
         with tempfile.TemporaryDirectory() as home:
@@ -2747,8 +2779,8 @@ class Welcome(unittest.TestCase):
             self.assertTrue(self.run_hook(home, CI="false").stdout)
 
     def test_the_skill_covers_the_screens_and_ends_with_the_help_line(self):
-        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
-        for want in ["/bht-team:plan-feature", "/bht-team:status", "/bht-team:welcome", "pinned to its release",
+        t = (CORE / "skills" / "welcome" / "SKILL.md").read_text()
+        for want in ["/bht-team:plan-feature", "/bht-team:status", "/bht-team:welcome", "claude plugin update bht-team@bht-agent-team",
                      "Accessibility", "Security", "Privacy", "Budget-safe", "`@behivetech` components", "Atomic design",
                      "a seasoned software engineer's years of building and shipping production software", "Never name a person"]:
             self.assertIn(want, t)
@@ -2756,7 +2788,7 @@ class Welcome(unittest.TestCase):
         self.assertIn("/bht-team:welcome", (REPO_ROOT / "README.md").read_text())
 
     def test_the_setup_screen_reads_the_profile_and_runs_nothing(self):
-        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
+        t = (CORE / "skills" / "welcome" / "SKILL.md").read_text()
         screen = t[t.index("## Screen 4: Your setup"):t.index("## Screen 5:")]
         self.assertIn("allowed-tools: Read", t.split("---")[1])
         self.assertNotIn("```", screen)
@@ -2767,11 +2799,11 @@ class Welcome(unittest.TestCase):
         for step in ["design", "secondOpinion", "e2e", "qa", "hosting", "components"]:
             self.assertIn(f"`{step}`", screen, step)
         for guide in re.findall(r"`setup-guides/(guides/[a-z-]+\.md)`", screen):
-            self.assertTrue((REPO_ROOT / "skills" / "setup-guides" / guide).is_file(), guide)
-        self.assertIn("run `/bht-team:welcome`", (REPO_ROOT / "skills" / "setup-guides" / "SKILL.md").read_text())
+            self.assertTrue((CORE / "skills" / "setup-guides" / guide).is_file(), guide)
+        self.assertIn("run `/bht-team:welcome`", (CORE / "skills" / "setup-guides" / "SKILL.md").read_text())
 
     def test_a_repo_with_its_own_copy_of_the_team_is_sent_to_a_computer_with_the_plugin(self):
-        t = (REPO_ROOT / "skills" / "welcome" / "SKILL.md").read_text()
+        t = (CORE / "skills" / "welcome" / "SKILL.md").read_text()
         screen = t[t.index("## Screen 4: Your setup"):t.index("## Screen 5:")]
         self.assertIn("`.claude/bht-team/VENDORED`", screen)
         self.assertIn("has no setup command of its own", screen)
@@ -2779,7 +2811,7 @@ class Welcome(unittest.TestCase):
         self.assertIn(sent, screen)
         # The vendor rewrite strips "bht-team:" from the copied skill; the instruction must survive it whole.
         self.assertIn(sent, t.replace("bht-team:", ""))
-        self.assertTrue((REPO_ROOT / "skills" / "setup-guides" / "guides" / "cloud-environment.md").is_file())
+        self.assertTrue((CORE / "skills" / "setup-guides" / "guides" / "cloud-environment.md").is_file())
 
 
 if __name__ == "__main__":

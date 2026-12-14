@@ -1,7 +1,7 @@
 """Holds issue #27: the CI, release and cost rules are defaults a repo can change. Each rule names the rule
 group it belongs to and gives its reason, a group listed in `standards.off` is not raised at all, the flow
 comes from `branches.flow`, and the workflow security checks have no switch.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 The reviewer and the skills are prompts, so these tests read their text. Where a check sits decides whether a
 profile can turn it off, so `reviewer_checks` reads the reviewer's workflow list into the group each check is
@@ -9,7 +9,10 @@ under, and `raised` applies the reading rule to it: one class per acceptance cri
 lines handed over to it and the decisions that bind it."""
 import itertools, json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 SKILL = "skills/ci-cd-standards/SKILL.md"
 REVIEWER = "agents/reviewer.md"
@@ -39,7 +42,7 @@ KEPT = {
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def line(rel, start):

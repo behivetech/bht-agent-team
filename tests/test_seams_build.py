@@ -1,11 +1,14 @@
 """Holds the build of issue #18 with its Tasks #19, #20 and #21: every skill and agent names a tracker or
 code-host operation of the `seams` skill, and no GitHub command for one is written anywhere else.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 test_seams_contract.py holds the skill's own files. This file holds what the rest of the plugin does with them."""
 import json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SEAMS = ROOT / "skills" / "seams"
 CORE = (SEAMS / "SKILL.md").read_text()
 REFERENCE = [SEAMS / "github.md", SEAMS / "github-tracker.md", SEAMS / "github-code-host.md"]
@@ -23,7 +26,7 @@ PLANNING = ["skills/planning-breakdown/SKILL.md", "skills/plan-epic/SKILL.md", "
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def files():
@@ -152,9 +155,9 @@ class TheGatesStayTheOwners(unittest.TestCase):
         self.assertIn("The server's `issue_labels` refuses them itself. `gh` and the connector do not: with those forms the refusal is the "
                       "caller's own check, made before the first command", note)
 
-    @unittest.skipUnless((ROOT / "mcp" / "src" / "guards.ts").exists(), "the server has moved out of this repo")
+    @unittest.skipUnless((EXTRAS / "mcp" / "src" / "guards.ts").exists(), "the server has moved out of this repo")
     def test_the_server_refuses_them_in_its_own_code(self):
-        self.assertIn("Only a human may add or remove", (ROOT / "mcp" / "src" / "guards.ts").read_text())
+        self.assertIn("Only a human may add or remove", (EXTRAS / "mcp" / "src" / "guards.ts").read_text())
         gates = [label["name"] for label in json.loads(text("templates/labels.json")) if label.get("humanOnly")]
         self.assertEqual(gates, ["design-approved", "contract-approved"])
 
@@ -348,7 +351,7 @@ class TheSkillShips(unittest.TestCase):
     def test_it_is_a_skill_the_agents_carry_and_nobody_types(self):
         self.assertTrue(CORE.startswith("---\nname: seams\n"))
         self.assertIn("\nuser-invocable: false", CORE[:CORE.index("\n---", 4)])
-        self.assertIn("skills", json.loads(text("package.json"))["files"])
+        self.assertIn("plugins/bht-team/skills", json.loads(text("package.json"))["files"])
 
     def test_every_file_it_names_is_beside_it(self):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
@@ -358,10 +361,10 @@ class TheSkillShips(unittest.TestCase):
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")
-        paths = set(re.findall(r"`(skills/seams/[a-z-]+\.md|skills/seams/SKILL\.md|scripts/tests/[a-z_]+\.py)`", record))
+        paths = set(re.findall(r"`(skills/seams/[a-z-]+\.md|skills/seams/SKILL\.md|tests/[a-z_]+\.py)`", record))
         self.assertGreaterEqual(len(paths), 8)
         for path in paths:
-            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertTrue(locate(path).is_file(), path)
 
     def test_the_readme_and_the_profile_guide_name_it(self):
         self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("README.md"))

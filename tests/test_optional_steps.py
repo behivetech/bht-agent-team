@@ -1,13 +1,16 @@
 """Holds issue #22: the design, second-opinion, end-to-end, QA and hosting steps run only when the toolset
 profile names a tool for them, and every agent, skill, script and guide reads those settings from the profile.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 The agents and skills are prompts, so most checks here read their text: one class per acceptance criterion of
 the issue, then the rules that hold for all five steps. What the Codex script does with `secondOpinion` is
 held by running it, in test_scripts.py (ScanMode)."""
 import json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 STEPS = ("design", "secondOpinion", "e2e", "qa", "hosting")
 # The one line each skipped step is reported with, and the files that say it.
 SKIP_LINES = {
@@ -21,7 +24,7 @@ SKIP_LINES = {
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def between(rel, start, end):
@@ -448,14 +451,15 @@ class EveryStep(unittest.TestCase):
                "codexAllowed", "When Figma is off", "update the app's `docs/qa.md`", "gets a Playwright spec"]
         # upgrade.md reads the old places on purpose: it is how a profile written by plugin 2.x is brought over.
         upgrade = ROOT / "skills" / "setup-project" / "upgrade.md"
-        files = [path for folder in ("agents", "skills", "templates", "cloud") for path in sorted((ROOT / folder).rglob("*"))
+        folders = [CORE / "agents", CORE / "skills", CORE / "templates", EXTRAS / "cloud"]
+        files = [path for folder in folders for path in sorted(folder.rglob("*"))
                  if path.is_file() and path != upgrade and path.suffix in (".md", ".template", ".json", ".yml")]
-        files += [ROOT / "README.md"] + sorted((ROOT / "scripts").glob("*.py")) + sorted((ROOT / "scripts").glob("*.sh"))
+        files += [REPO / "README.md"] + [path for plugin in (CORE, EXTRAS) for kind in ("*.py", "*.sh") for path in sorted((plugin / "scripts").glob(kind))]
         self.assertGreater(len(files), 60)
         for path in files:
             body = path.read_text()
             for phrase in old:
-                self.assertNotIn(phrase, body, (str(path.relative_to(ROOT)), phrase))
+                self.assertNotIn(phrase, body, (str(path.relative_to(REPO)), phrase))
 
     def test_the_labels_and_the_issue_form_do_not_say_who_designs(self):
         labels = {label["name"]: label["description"] for label in json.loads(text("templates/labels.json"))}

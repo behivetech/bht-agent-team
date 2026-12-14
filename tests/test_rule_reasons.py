@@ -1,7 +1,7 @@
 """Holds issue #25: each rule in the standards skills carries its reason and says what it belongs to, and a repo
 turns a rule group off in its profile. A group that is off is not raised in any form, a group that is on is
 must-fix with the rule's reason, and no list `standards.off` can hold turns off a rule that is not style.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 The skills and the agents are prompts, so these tests read their text. `rules` reads a skill into its rules, each
 with what it belongs to (a rule group, a profile key of its own, or every repo), and `raised` applies the one
@@ -10,7 +10,10 @@ import itertools, json, pathlib, re, unittest
 
 from test_profile_contract import changed, problems  # the repo's own check of a profile against the schema
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 GUIDE = "templates/bht-profile.md.template"
 SPEC = "skills/issue-spec/SKILL.md"
@@ -89,7 +92,7 @@ RULES = {
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def line(rel, start):

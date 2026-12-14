@@ -1,13 +1,16 @@
 """Holds issue #26: one profile setting, `components`, says where a repo's components come from, and the ux
 agent, the frontend agent, plan-feature, the reviewer and the figma-design-system skill all follow it.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 The agents and skills are prompts, so the checks here read their text: one class per acceptance criterion of
 the issue, then the rules that hold for every value of the setting. The key itself (its values and its
 default) is the contract of #16 and is held in test_profile_contract.py."""
 import json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 STANDARDS = "skills/frontend-standards/SKILL.md"
 FRONTEND, REVIEWER, UX = "agents/frontend.md", "agents/reviewer.md", "agents/ux.md"
@@ -20,7 +23,7 @@ REGISTRY_PACKAGE = re.compile(r"@behivetech/(?!blocks\.|agent-team)[a-z<]")
 
 
 def text(rel):
-    return (ROOT / rel).read_text()
+    return locate(rel).read_text()
 
 
 def between(rel, start, end):

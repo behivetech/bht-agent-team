@@ -1,5 +1,5 @@
 """Holds the tracker and code-host seams contract, which is the `seams` skill: skills/seams/.
-Run: python3 -I -m unittest discover -s scripts/tests
+Run: python3 -I -m unittest discover -s tests
 
 The skill writes each seam's operations in four places: the summary table (SKILL.md), one section per
 operation (tracker.md, code-host.md), the GitHub table (github-tracker.md, github-code-host.md) and the
@@ -7,16 +7,19 @@ adapter template (adapters.md). These tests keep the four in step, and tie what 
 GitHub to the files that are in this repo."""
 import json, pathlib, re, unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+# Most of what these tests read is the core plugin's; `locate` finds the rest.
+ROOT = CORE
 SKILL = ROOT / "skills" / "seams"
 CORE, TRACKER, CODE_HOST, GITHUB, GH_TRACKER, GH_CODE_HOST, ADAPTERS = (
     (SKILL / name).read_text() for name in ("SKILL.md", "tracker.md", "code-host.md", "github.md", "github-tracker.md",
                                             "github-code-host.md", "adapters.md"))
 DOC = "\n".join((CORE, TRACKER, CODE_HOST, GITHUB, GH_TRACKER, GH_CODE_HOST, ADAPTERS))
-RECORD = (ROOT / "docs" / "contracts" / "18-tracker-and-host-seams.md").read_text()
+RECORD = (REPO / "docs" / "contracts" / "18-tracker-and-host-seams.md").read_text()
 LABELS = json.loads((ROOT / "templates" / "labels.json").read_text())
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
-SERVER = ROOT / "mcp" / "src" / "index.ts"
+SERVER = EXTRAS / "mcp" / "src" / "index.ts"
 
 FORMS = ["gh", "connector", "server"]
 PARTS = ["Inputs", "Result", "Fails when", "Not supported"]
@@ -305,7 +308,7 @@ class GitHub(unittest.TestCase):
         for name, forms in cells().items():
             for tool in ("issue_list", "issue_read", "pr_context"):
                 self.assertNotIn(f"`{tool}", forms["server"], f"{name}: {tool} cuts a list short or lacks a field")
-        source = (ROOT / "mcp" / "src" / "tools").glob("*.ts")
+        source = (EXTRAS / "mcp" / "src" / "tools").glob("*.ts")
         text = "\n".join(path.read_text() for path in source)
         # What the document says about those tools, held against their source.
         self.assertIn('issues?state=${state}${labelQuery}`, 300)', text)

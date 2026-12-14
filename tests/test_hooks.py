@@ -1,5 +1,5 @@
 """The plugin's hooks, each run for real the way Claude Code runs it: `sh <script>` with the hook input as
-JSON on stdin. Run: python3 -I -m unittest discover -s scripts/tests
+JSON on stdin. Run: python3 -I -m unittest discover -s tests
 
 Every run here has a PATH that holds a shell, awk and a few POSIX tools and nothing else, so python3, node,
 jq and the package managers are hidden from the hook: a hook that needed one would fail these tests. The
@@ -9,9 +9,13 @@ to stay a name. Where the computer has more than one shell or awk (dash, bash, k
 the main cases run under each pair."""
 import json, os, pathlib, random, re, shutil, subprocess, tempfile, time, unittest
 
-SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
-REPO_ROOT = SCRIPTS.parent
-HOOKS_JSON = REPO_ROOT / "hooks" / "hooks.json"
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+TESTS = pathlib.Path(__file__).resolve().parent
+# The core plugin's hook scripts; `find_script(name)` finds any script in either plugin.
+SCRIPTS = CORE / "scripts"
+REPO_ROOT = REPO
+HOOKS_JSON = CORE / "hooks" / "hooks.json"
 
 FORBIDDEN = ("python3", "python", "node", "jq", "npm", "npx", "pnpm", "yarn", "bun")
 TOOLS = ("cat", "tr", "cut", "date", "mkdir", "ls", "sort", "tail")
@@ -183,27 +187,27 @@ class Wiring(HookCase):
         self.assertEqual(sorted(self.scripts()), sorted(tested))
         for script, case in tested.items():
             self.assertTrue(any(name.startswith("test_") for name in dir(case)), script)
-            path = SCRIPTS / script
+            path = find_script(script)
             self.assertTrue(path.is_file(), script)
             self.assertTrue(os.access(path, os.X_OK), script)
             self.assertEqual(path.read_text().splitlines()[0], "#!/bin/sh", script)
 
     def test_no_shipped_hook_calls_a_tool_the_session_may_not_have(self):
         for script in self.scripts() + ["_hook-lib.sh", "run-hook.sh"]:
-            code = "\n".join(line for line in (SCRIPTS / script).read_text().splitlines() if not line.lstrip().startswith("#"))
+            code = "\n".join(line for line in (find_script(script)).read_text().splitlines() if not line.lstrip().startswith("#"))
             # The two lists of command names the test-log hook matches against are text, not calls.
             code = code.replace("(grep|rg|tail|head|sed|awk|python)", "").replace("(pnpm|npm|yarn|npx|bun|turbo)", "")
             for word in ("python", "jq", "npx", "npm", "pnpm", "node", "eval", "bash", "curl"):
                 self.assertNotRegex(code, rf"(^|[^\w.-]){word}($|[^\w.-])", f"{script} uses {word}")
         # The one place that looks for node only widens PATH for the repo's own lint command.
-        self.assertIn("command -v node", (SCRIPTS / "_node-path.sh").read_text())
+        self.assertIn("command -v node", (find_script("_node-path.sh")).read_text())
 
     def test_the_update_notice_is_not_a_core_hook(self):
         # It needs python3 and the network, so it is unhooked here; its files wait for the extras plugin.
         self.assertNotIn("update-notice", HOOKS_JSON.read_text())
         self.assertIn("make no network call", self.config["description"])
         for name in ("update-notice.sh", "update-notice.py"):
-            self.assertTrue((SCRIPTS / name).is_file(), name)
+            self.assertTrue((find_script(name)).is_file(), name)
 
     def test_the_path_folder_of_these_tests_hides_the_forbidden_tools(self):
         for name, folder in WORLDS:
@@ -221,7 +225,7 @@ class Reader(HookCase):
 
     def shell(self, script, *args, raw=b"", bin_dir=None):
         bin_dir = bin_dir or default_bin()
-        return subprocess.run([os.path.join(bin_dir, "sh"), "-c", script, "sh", str(SCRIPTS / "_hook-lib.sh"), *args], input=raw, capture_output=True, env={"PATH": bin_dir}, timeout=60)
+        return subprocess.run([os.path.join(bin_dir, "sh"), "-c", script, "sh", str(find_script("_hook-lib.sh")), *args], input=raw, capture_output=True, env={"PATH": bin_dir}, timeout=60)
 
     def text(self, rng):
         return "".join(rng.choice(self.PIECES) for _ in range(rng.randint(0, 12)))
@@ -392,7 +396,7 @@ class Guard(HookCase):
         no_awk = make_bin("no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
         no_tr = make_bin("no-tr", shutil.which("sh"), shutil.which("awk"), drop=("tr",))
         alone = tempfile.mkdtemp(dir=WORK)
-        shutil.copy(SCRIPTS / "guard-lint-config.sh", alone)
+        shutil.copy(find_script("guard-lint-config.sh"), alone)
         for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
             # Not even a harmless file can be told apart, so every edit is blocked until the tool is back.
             for name in ("eslint.config.js", "src/a.ts"):
@@ -607,7 +611,7 @@ class Lint(HookCase):
         target = repo.file("src/a.ts")
         no_awk = make_bin("lint-no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
         alone = tempfile.mkdtemp(dir=WORK)
-        shutil.copy(SCRIPTS / "lint-on-write.sh", alone)
+        shutil.copy(find_script("lint-on-write.sh"), alone)
         for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
             self.assertOneLine(self.lint(repo, target, **extra), "lint-on-write", label)
             # Where the team is not set up, a broken hook says nothing at all.
@@ -734,7 +738,7 @@ class TrimTestOutput(HookCase):
         repo, plain = Repo(self, {"version": 2}), Repo(self)
         no_awk = make_bin("trim-no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
         alone = tempfile.mkdtemp(dir=WORK)
-        shutil.copy(SCRIPTS / "filter-test-output.sh", alone)
+        shutil.copy(find_script("filter-test-output.sh"), alone)
         payload = self.payload("npm test", self.log(6))
         for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
             r = run("filter-test-output.sh", payload, project=repo.root, **extra)
@@ -788,7 +792,7 @@ class RunHook(HookCase):
         folder = repo.root / ".claude" / "bht" / "scripts"
         folder.mkdir(parents=True)
         for name in scripts:
-            shutil.copy(SCRIPTS / name, folder / name)
+            shutil.copy(find_script(name), folder / name)
         for name, body in (extra or {}).items():
             (folder / name).write_text(body)
         repo.scripts = folder
@@ -889,7 +893,7 @@ class RunHook(HookCase):
         self.assertTrue(self.lines(repo, 1)[-1].endswith("\t2\tblocked"))
 
     def test_the_wrapper_and_the_hooks_agree_on_which_hook_fails_closed(self):
-        text = (SCRIPTS / "run-hook.sh").read_text()
+        text = (find_script("run-hook.sh")).read_text()
         self.assertEqual(sorted(set(re.findall(r"[\w-]+\.sh", "\n".join(line for line in text.splitlines() if "guard" in line and not line.startswith("#"))))), ["guard-lint-config.sh"])
         self.assertNotIn("onFailure", HOOKS_JSON.read_text())
 
