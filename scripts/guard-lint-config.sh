@@ -31,7 +31,7 @@ undecided() {
   block "$1, so it cannot tell whether this edit changes lint or formatter configuration, and it blocks to be safe. An agent fixes the code, not the rule."
 }
 
-BHT_INPUT=$(cat)
+BHT_INPUT=$(cat 2>/dev/null)
 [ -r "$HERE/_hook-lib.sh" ] || undecided "its helper file _hook-lib.sh is missing"
 . "$HERE/_hook-lib.sh"
 bht_project_dir

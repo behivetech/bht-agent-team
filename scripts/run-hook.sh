@@ -26,7 +26,7 @@ LOGS=$HERE/../logs
 LOG=$LOGS/hooks.log
 PROFILE=$HERE/../../bht-profile.json
 OVERRIDE='To lift the guard for a deliberate change, the person sets BHT_ALLOW_LINT_CONFIG=1 in the environment Claude Code starts from.'
-BHT_INPUT=$(cat)
+BHT_INPUT=$(cat 2>/dev/null)
 
 HAVE_LIB=0
 if [ -r "$HERE/_hook-lib.sh" ]; then

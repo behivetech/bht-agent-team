@@ -16,7 +16,7 @@ case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
 HOOK=filter-test-output
 BHT_PROJECT=
 
-BHT_INPUT=$(cat)
+BHT_INPUT=$(cat 2>/dev/null)
 
 give_up() {
   [ -f "${BHT_PROJECT:-${CLAUDE_PROJECT_DIR:-$PWD}}/.claude/bht-profile.json" ] || exit 0

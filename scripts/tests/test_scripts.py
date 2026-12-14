@@ -2071,6 +2071,41 @@ class Vendor(unittest.TestCase):
             self.assertNotIn("bht-team:", work_issue)
             self.assertFalse(pathlib.Path(d, ".claude", "skills", "setup-project").exists())
 
+    def test_vendoring_again_replaces_the_hook_entries_of_the_copy_before(self):
+        if not (REPO_ROOT / "mcp" / "dist" / "index.js").is_file():
+            self.skipTest("mcp/dist/index.js not built")
+        old = lambda script: {"type": "command", "command": '"${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % script}
+        mine = {"type": "command", "command": "my-hook"}
+        before = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {
+            "SessionStart": [{"matcher": "startup", "hooks": [old("welcome-once.sh"), old("update-notice.sh")]}],
+            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old("guard-lint-config.sh"), mine]}],
+            "PostToolUse": [{"matcher": "Bash", "hooks": [old("filter-test-output.sh")]}],
+            "Stop": [{"hooks": [mine]}]}}
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            os.makedirs(os.path.join(d, ".claude"))
+            settings = pathlib.Path(d, ".claude", "settings.json")
+            settings.write_text(json.dumps(before))
+            for _ in range(2):
+                r = subprocess.run(["bash", str(SCRIPTS / "vendor-into-repo.sh"), d], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                after = json.loads(settings.read_text())
+                commands = [h["command"] for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
+                team = sorted(c for c in commands if "/.claude/bht-team/scripts/" in c)
+                # Each hook once, by the command this release ships; the update notice is no longer wired.
+                self.assertEqual(team, sorted('sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % s for s in
+                                              ["welcome-once.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"]))
+                self.assertEqual(commands.count("my-hook"), 2)
+                self.assertEqual(after["hooks"]["Stop"], [{"hooks": [mine]}])
+                self.assertEqual(after["permissions"], before["permissions"])
+            # The copied hooks are whole: the guard runs from the copy with its helper beside it.
+            pathlib.Path(d, ".claude", "bht-profile.json").write_text('{"version": 2}\n')
+            guard = subprocess.run(["sh", os.path.join(d, ".claude", "bht-team", "scripts", "guard-lint-config.sh")], capture_output=True, text=True,
+                                   input=json.dumps({"tool_input": {"file_path": os.path.join(d, ".eslintrc")}}),
+                                   env={"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": d})
+            self.assertEqual(guard.returncode, 2, guard.stderr)
+            self.assertIn("BHT_ALLOW_LINT_CONFIG=1", guard.stderr)
+
 
 # A fake `gh` for project-sync.py: answers from a state dir, logs every call (args and stdin).
 FAKE_GH = r"""#!/usr/bin/env python3

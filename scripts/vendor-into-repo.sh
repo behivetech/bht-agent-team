@@ -99,6 +99,21 @@ settings_path, hooks_path = sys.argv[1], sys.argv[2]
 settings = json.load(open(settings_path)) if os.path.exists(settings_path) else {}
 hooks = json.load(open(hooks_path))["hooks"]
 merged = settings.setdefault("hooks", {})
+# An earlier vendoring wrote its own entries. Those this release no longer ships (a hook that was
+# dropped, or the same script under a command written another way) go first, or the hook would run twice.
+shipped = {h.get("command") for groups in hooks.values() for g in groups for h in g["hooks"]}
+for event in list(merged):
+    groups = []
+    for g in merged[event]:
+        own = [h for h in g.get("hooks", []) if "/.claude/bht-team/scripts/" in str(h.get("command", "")) and h.get("command") not in shipped]
+        if own:
+            g = {**g, "hooks": [h for h in g["hooks"] if h not in own]}
+        if not own or g["hooks"]:
+            groups.append(g)
+    if groups:
+        merged[event] = groups
+    else:
+        del merged[event]
 for event, groups in hooks.items():
     existing = merged.setdefault(event, [])
     have = {h.get("command") for g in existing for h in g.get("hooks", [])}

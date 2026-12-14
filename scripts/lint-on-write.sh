@@ -22,7 +22,7 @@ case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
 HOOK=lint-on-write
 BHT_ROOT=
 
-BHT_INPUT=$(cat)
+BHT_INPUT=$(cat 2>/dev/null)
 
 # One line, and only where the team is set up: in any other repo the hook stays silent.
 give_up() {
