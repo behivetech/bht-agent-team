@@ -288,6 +288,7 @@ class NoLongerOnlyTighter(unittest.TestCase):
         deploy = line("templates/CLAUDE.md.template", "The host and the deploy commands are in the profile (`hosting`)")
         self.assertIn("By default nothing deploys on a push or a merge, because every automatic build spends the host's build minutes", deploy)
         self.assertIn("lists `manualDeploys` under `standards.off` in the profile", deploy)
+        self.assertIn("`ci-cd-standards` (defaults a repo can turn off in its profile, each with cost as its reason:", text("README.md"))
 
 
 class NoSoloDeveloper(unittest.TestCase):
