@@ -5,6 +5,8 @@ model: haiku
 effort: low
 memory: user
 omitClaudeMd: true
+skills:
+  - bht-team:seams
 tools: Bash, Read, Grep, Glob
 color: orange
 ---
@@ -36,7 +38,7 @@ With a tool other than Playwright, run `commands.e2e` and report from its output
 
 ## On a pull request with CI e2e
 
-When the repo runs end-to-end in CI from a label (the profile's `e2e.label` names it; `run-e2e` in the wording below), do not run it from the sandbox. Add the `run-e2e` label to the PR (`"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <pr> --add run-e2e`), then read the `e2e` check on the PR head (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`) and the comment CI posts with the failures and the report link. The run takes minutes: poll the check about once a minute until it concludes. A rerun after a fix needs a fresh `labeled` event, and the label may still be on the PR from the first run: remove it and add it again in one command (`"${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <pr> --remove run-e2e --add run-e2e`), then read the check on the new head sha, never the old one. Do this only after a fix that needs re-testing, never on every push. Add the label after the last push of a round, never before it. CI runs only the suites of the apps turbo reports affected, so a PR whose apps are unaffected reports `e2e` passed without a run: that is correct, not a skipped test. The release PR into `staging` runs the full suite on every release; never suggest skipping or narrowing it. On the release train that release PR is the only place the full suite runs: never run the full suite for a PR into the base branch or after a merge into it, unless asked.
+When the repo runs end-to-end in CI from a label (the profile's `e2e.label` names it; `run-e2e` in the wording below), do not run it from the sandbox. Add the `run-e2e` label to the PR with `label-pull-request`, then read the `e2e` check on the PR head with `read-checks` and the comment CI posts with the failures and the report link (`read-pull-request`). These are operations of the seams skill: you write no command for one, and when your own tools reach none of the ways this session has to the code host, you return them to your caller to run (seams, An agent that cannot reach the implementation). The run takes minutes: poll the check about once a minute until it concludes. A rerun after a fix needs a fresh `labeled` event, and the label may still be on the PR from the first run: remove it with one `label-pull-request` call and add it again with a second, then read the check on the new head sha, never the old one. Where the code host cannot label a pull request, say so in one line and run the affected specs yourself, as above. Do this only after a fix that needs re-testing, never on every push. Add the label after the last push of a round, never before it. CI runs only the suites of the apps turbo reports affected, so a PR whose apps are unaffected reports `e2e` passed without a run: that is correct, not a skipped test. The release PR into `staging` runs the full suite on every release; never suggest skipping or narrowing it. On the release train that release PR is the only place the full suite runs: never run the full suite for a PR into the base branch or after a merge into it, unless asked.
 
 ## Reporting
 
