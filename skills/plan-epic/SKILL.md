@@ -7,7 +7,7 @@ allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 
 # Plan epic: $ARGUMENTS
 
-Hand this to the `pm` agent when the plan is large, so the back-and-forth stays out of the main context. Load the planning-breakdown and issue-spec skills if they are not in context. Everything decided here must land in the issues, because a later agent sees nothing of this conversation.
+Hand this to the `pm` agent when the plan is large, so the back-and-forth stays out of the main context. Load the planning-breakdown, issue-spec and seams skills if they are not in context: every read and write of an issue below is a tracker operation of the seams skill, by name. Everything decided here must land in the issues, because a later agent sees nothing of this conversation.
 
 For a single feature, `/bht-team:plan-feature` is enough. This skill is for one Epic (several Features) or a plan doc that holds several Epics; with a plan doc, every Epic in it goes through the same steps in one outline.
 
@@ -15,8 +15,8 @@ For a single feature, `/bht-team:plan-feature` is enough. This skill is for one 
 
 - The plan: the file, issue or description given. Note what it calls decided, open, phased and out of scope.
 - The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it is missing, or still holds the template's placeholder, stop and ask the owner which Project the work goes in; offer to draft the section. Never guess a Project.
-- Who owns the repo: `gh api repos/{owner}/{repo} --jq .owner.type`. An organization gets issue types; a personal account gets title prefixes (planning-breakdown, Org or personal repo).
-- What already exists: `gh api 'repos/{owner}/{repo}/issues?state=all&per_page=100'` filtered on the plan's keywords, open Epics (`labels=epic`), and the milestones. Reuse an existing Epic or Feature rather than duplicating it.
+- The types: every issue is created with its `type`. How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
+- What already exists: `list-issues` with the plan's keywords as `text` and `state` `all`, the open Epics (`type` `Epic`), and the phases (`list-phases`). Reuse an existing Epic or Feature rather than duplicating it.
 - The repo, only as deep as the breakdown needs: which packages or apps the work touches and what already exists. Delegate a broad sweep to an Explore agent and keep only its conclusions.
 
 ## 2. Challenge before proposing
@@ -56,11 +56,11 @@ For each PR unit (Story, or small Feature) give a one-line What, the gate labels
 
 ## 4. Create, top down
 
-On yes, on an organization repo check it has the issue types (planning-breakdown, Mechanics; in a cloud session the first create is the check). On a personal repo there is nothing to check: titles carry the type. Check the milestones exist, creating any the outline named. Then, parents before children:
+On yes, check before the first write that the tracker can do what the tree needs (seams, rule 2): `create-issue`, and `link-child` and `set-phase` where the outline uses them. A missing optional one is skipped with its one line. A type the tracker does not have shows on the first create as the failure "unknown type": stop there and tell the owner (planning-breakdown, Mechanics). Then, parents before children:
 
-1. Create each issue with its type (organization) or its title prefix (personal), and with milestone and gate labels on PR units only; `epic` on Epics. Write each body to a file in the scratchpad directory (with a quoted heredoc in Bash when the Write tool is not available, as for the `pm` agent) and pass it with `-F body=@file`. Containers get the epic body, PR units the full issue-spec body, Tasks the short body (planning-breakdown, Bodies), each with Part of naming the direct parent. A Feature with a feature branch records it under Decisions already made.
-2. Link each child to its parent with the `sub_issues` call, using the child's id.
-3. Write `Blocked by #n` lines once the numbers they point at exist, rewriting a body with PATCH where needed.
+1. Create each issue with `create-issue`: its `type`, its `parent`, and the gate statuses on PR units only. Write each body to a file in the scratchpad directory (with a quoted heredoc in Bash when the Write tool is not available, as for the `pm` agent) and pass the file, never an inline body. Containers get the epic body, PR units the full issue-spec body, Tasks the short body (planning-breakdown, Bodies), each with Part of naming the direct parent. A Feature with a feature branch records it under Decisions already made, as the lines `Feature branch:` and `Merge Story PRs into it:`. The two lines go in with the owner's yes, never on the agent's own: the main session passes `byOwnerRequest` because the owner's yes to the outline showed them, and the `pm` agent, which has no conversation with the owner, creates the issue without them and lists them in its report for the main session to add with `update-issue` (seams, rule 5).
+2. Where the tracker could not set the parent at creation, link the child with `link-child`. Put each PR unit in its phase with `set-phase`, which creates a phase the outline named.
+3. Write `Blocked by #n` lines once the numbers they point at exist, rewriting a body with `update-issue` where needed.
 4. Edit each parent's body to replace the child titles with `#n` links in build order.
 5. Add the issues to their Project with the bht-cli `project_add_item` tool, one call per Project with all of that Project's new issues, split into calls of at most 100 issues (the tool's limit). In a cloud session the tool dispatches the repo's sync workflow and waits for the run.
 6. If you drafted the `## Projects` section, show it in the report. The owner, or the main session on their yes, adds it to CLAUDE.md; the `pm` agent edits no repo files.
@@ -71,6 +71,6 @@ Print the created tree in the outline's shape with `#n` numbers, then the cross-
 
 ## Rules
 
-- One tree per call to the GitHub API at a time. If a call fails halfway, stop and report exactly what exists, so a rerun does not duplicate issues.
+- One tree at a time. If a call fails halfway, stop and report exactly what exists, so a rerun does not duplicate issues (seams, rule 3: a write is read back before it is retried).
 - Never close, delete or re-parent existing issues without the owner naming them.
 - Decisions and their reasons go in the issue that owns them: cross-cutting ones in the parent, the rest in the leaf.

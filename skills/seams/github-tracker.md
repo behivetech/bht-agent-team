@@ -21,7 +21,7 @@ What GitHub adds to the tracker operations:
 - **Types and the owner.** A repository owned by an organization carries the type as a GitHub issue type (`type=Story`). A personal repository has no issue types: the title starts with the type (`Story: ...`) and no `type` is sent. Which kind it is, and which types the organization has, are read inside the GitHub implementation at the start of each planning run. The profile has no key for either and there is no operation for them. Reason: they are facts about GitHub that no other tracker shares, and they can change between runs.
   - The owner: `gh api repos/{owner}/{repo} --jq .owner.type` (the server: `github_get` with `repos/<owner>/<repo>`, field `owner.type`).
   - The types: `gh api orgs/{owner}/issue-types` (the connector: `list_issue_types`). A cloud session's `gh` and the server's `github_get` cannot read a path outside the repository. There the implementation creates the first parent with its `type`, and a 422 that names the type is the failure "unknown type".
-  - An Epic also carries the `epic` label, and `list-issues` finds Epics with `labels=epic`.
+  - An Epic also carries the `epic` label: `create-issue` and `update-issue` with the type `Epic` add it, and `list-issues` finds Epics with `labels=epic`.
 - **Pull requests among the issues.** GitHub's issue list includes pull requests, and an entry that has `pull_request` is left out. An issue object that has `pull_request` makes `read-issue` fail with "that is a pull request".
 - **Ids.** `sub_issue_id` is the issue's numeric id, not its number.
 - **Unknown names.** GitHub answers a filter on a label that does not exist with an empty list, and creates a label that is added without existing. That is why every cell that takes a status name reads `labels/<name>` first.
@@ -32,3 +32,11 @@ What GitHub adds to the tracker operations:
   2. Build the new list: the labels read, minus `remove`, plus `add`. Nothing else is left out.
   3. Compare the gate statuses in the new list with those in the list read. When they differ and the call has no `byOwnerRequest`, the call is refused and nothing is written.
   4. Write the list (`issue_write` with `method` `update` and `labels`), then read the labels back. When a gate status changed that the call did not ask to change, the outcome is Failed, and the report names the gate status so the owner can put it back.
+
+## Not an operation: a component proposal
+
+A proposal for a shared component is filed on the plugin's own repository. That repository is on GitHub whatever the team's tracker is, so the call is always this one, and it is not a tracker operation:
+
+`gh api -X POST repos/behivetech/bht-agent-team/issues -f title='Component proposal: <category>.<name>' -f 'labels[]=component-proposal' -F body=@<file>`
+
+With a connector: `issue_write` with `method` `create`, `owner` `behivetech`, `repo` `bht-agent-team`, the same `title`, `labels` and `body`. GitHub drops the label when the person has no triage rights on that repository, so the title prefix is what marks the proposal. It is filed only on the person's yes (frontend-standards).

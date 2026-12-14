@@ -84,7 +84,7 @@ Then release in one command, removing only what you added:
 "${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove in-progress
 ```
 
-The verdict label lives on the PR only (issue-spec, Labels and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
+The verdict label lives on the PR only (issue-spec, Statuses and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
 
 ## 5. Blocked
 

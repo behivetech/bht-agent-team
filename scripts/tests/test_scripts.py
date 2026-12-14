@@ -1050,11 +1050,14 @@ class PlanningProjects(unittest.TestCase):
 
     def test_owner_type_and_prefixes_are_covered(self):
         rules = self.text("skills/planning-breakdown/SKILL.md")
-        self.assertIn(".owner.type", rules)
         for prefix in ["Epic: ", "Feature: ", "Story: ", "Task: "]:
             self.assertIn(prefix, rules)
+        # Who owns the repo is read inside the GitHub implementation of `create-issue` (issue #18): the planning
+        # skills pass a type and leave the rest to the seams skill.
+        self.assertIn(".owner.type", self.text("skills/seams/github-tracker.md"))
         for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            self.assertIn(".owner.type", self.text(rel), rel)
+            self.assertNotIn(".owner.type", self.text(rel), rel)
+            self.assertIn("How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).", self.text(rel), rel)
 
     def test_the_claude_md_template_has_a_projects_section_with_owner_number(self):
         t = self.text("templates/CLAUDE.md.template")
@@ -1352,8 +1355,11 @@ class ComponentProposals(unittest.TestCase):
         for field in self.FIELDS:
             self.assertIn(field, s, field)
         self.assertIn("Only on their yes", s)
-        self.assertIn("repos/behivetech/bht-agent-team/issues", s)
-        self.assertIn("labels[]=component-proposal", s)
+        # The call itself is a GitHub command, so it lives in the seams skill's GitHub reference (issue #18).
+        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", s)
+        reference = (REPO_ROOT / "skills" / "seams" / "github-tracker.md").read_text()
+        self.assertIn("gh api -X POST repos/behivetech/bht-agent-team/issues", reference)
+        self.assertIn("labels[]=component-proposal", reference)
         self.assertIn("On a no, file nothing", s)
 
     def test_the_temporary_version_goes_where_the_registry_section_says(self):

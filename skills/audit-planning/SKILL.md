@@ -11,8 +11,8 @@ Load the planning-breakdown skill if it is not in context. Review the scope give
 
 ## Gather
 
-- The tree: walk down from each Epic with `issues/N/sub_issues`, recursively, reading each issue's type, milestone, labels and body (`issue_read` or `gh api repos/{owner}/{repo}/issues/N`).
-- Issues in scope with no parent: `gh api 'repos/{owner}/{repo}/issues?state=open&milestone=<n>&per_page=100'` and check each one's `parent`.
+- The tree: walk down from each Epic with `read-issue` (the `bht-team:seams` skill), recursively: its `children`, and each issue's type, phase, statuses and body.
+- Issues in scope with no parent: `list-issues` (with the `phase` when the scope is one), then each one's `parent` from `read-issue`.
 - The repo's `## Projects` section in CLAUDE.md for the project map and milestone names.
 
 ## Check
@@ -29,4 +29,4 @@ Load the planning-breakdown skill if it is not in context. Review the scope give
 
 One table: `#n | type | title | problem | suggested fix`, ordered so the fixes that change the tree's shape come first. Then a short list of what is in good shape, so the owner knows what was checked. Finish with the single most useful fix.
 
-Offer to apply the fixes. On the owner's yes (all, or the ones they name), apply them with the Mechanics in planning-breakdown: change a type, re-parent, move a milestone, rewrite a body. Then print what changed. Never close or delete an issue unless the owner names it.
+Offer to apply the fixes. On the owner's yes (all, or the ones they name), apply them with the operations planning-breakdown names (Mechanics): `update-issue` for a type or a body, `link-child` with `move` to re-parent, `set-phase` to move a phase. A rewritten body keeps every `Feature branch:` and `Merge Story PRs into it:` line as it was (seams, rule 5). Then print what changed. Never close or delete an issue unless the owner names it.

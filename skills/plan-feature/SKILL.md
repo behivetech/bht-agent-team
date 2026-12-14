@@ -7,16 +7,16 @@ allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 
 # Plan feature: $ARGUMENTS
 
-Produce a parent issue plus child issues in the issue-spec format, sized one PR each. Load the issue-spec and planning-breakdown skills if they are not in context. The parent is a Feature (under an existing Epic when one fits) and the children are Stories, one PR each. A small Feature is itself one PR with Tasks under it (planning-breakdown). For a Feature with three or more Stories, propose whether it gets a feature branch. When the idea holds several Features, it is an Epic: stop and use `/bht-team:plan-epic` instead. Everything you and the user decide here must land in the issues; a later agent sees nothing of this conversation.
+Produce a parent issue plus child issues in the issue-spec format, sized one PR each. Load the issue-spec, planning-breakdown and seams skills if they are not in context: every read and write of an issue below is a tracker operation of the seams skill, by name. The parent is a Feature (under an existing Epic when one fits) and the children are Stories, one PR each. A small Feature is itself one PR with Tasks under it (planning-breakdown). For a Feature with three or more Stories, propose whether it gets a feature branch. When the idea holds several Features, it is an Epic: stop and use `/bht-team:plan-epic` instead. Everything you and the user decide here must land in the issues; a later agent sees nothing of this conversation.
 
 ## 1. Understand the repo first
 
-Before asking the user anything the code can answer, look: the stack and layout (CLAUDE.md, package.json, the top-level directories), the components or packages the feature would touch, existing issues and epics on the same area (`gh api -X GET search/issues -F q='repo:{owner}/{repo} is:issue <keywords>' --jq '.items[] | "#\(.number) [\(.state)] \(.title)"'`, which works in cloud sessions too; `-F`, not `-f`, because gh fills `{owner}` and `{repo}` only in `-F` values), and the data model (schema files, migrations).
+Before asking the user anything the code can answer, look: the stack and layout (CLAUDE.md, package.json, the top-level directories), the components or packages the feature would touch, existing issues and epics on the same area (`list-issues` with the keywords as `text` and `state` `all`), and the data model (schema files, migrations).
 
 Then two planning facts (planning-breakdown):
 
 - **The Project.** Read CLAUDE.md `## Projects`. If it is missing, or still holds the template's placeholder, stop here and ask the user which GitHub Project this repo plans in; offer to draft the section. Do not guess, and do not go on to the interview without one.
-- **The owner type.** `gh api repos/{owner}/{repo} --jq .owner.type`. An `Organization` repo gets issue types; a `User` repo gets title prefixes (`Feature: `, `Story: `) and no `type`.
+- **The types.** Every issue is created with its `type` (`Feature`, `Story`, `Task`). How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
 
 Delegate a broad sweep to an Explore agent when the area is large; keep the conclusions, not the file dumps.
 
@@ -39,13 +39,13 @@ Ask for a yes, edits, or no. Do not create issues before the yes.
 
 On yes:
 
-1. Create the parent with `gh api -X POST repos/{owner}/{repo}/issues -f title='<title>' -f type=Feature -F body=@<tmp>` on an organization repo, or `-f title='Feature: <title>'` and no `type` on a personal one. Then link it as a sub-issue of its Epic when it has one. Body: brief, users, decisions, the child list (titles for now), definition of done.
-2. Create each child with `gh api -X POST repos/{owner}/{repo}/issues -f title='feat: <title>' -f type=Story -f 'labels[]=<gate label>' -F body=@<tmp>` (on a personal repo, `-f title='Story: <title>'` and no `type`; add `-F milestone=<n>` when the repo uses phase milestones), the body in the full issue-spec format, Part of `#<parent>`, Blocked by lines pointing at the earlier children's numbers. Then link it as a sub-issue of the parent (planning-breakdown, Mechanics).
-3. Edit the parent body to replace the child titles with `#n` links in build order.
+1. Create the parent with `create-issue`: the title, the type `Feature`, and its Epic as `parent` when it has one. Body: brief, users, decisions, the child list (titles for now), definition of done. A feature branch the user agreed to is recorded there as the lines `Feature branch:` and `Merge Story PRs into it:`, with `byOwnerRequest`, because the user's yes to the outline showed them; they are never added on your own (seams, rule 5).
+2. Create each child with `create-issue`: the title `feat: <title>`, the type `Story`, the parent, the gate status, and the phase when the repo uses phases; the body in the full issue-spec format, Part of `#<parent>`, Blocked by lines pointing at the earlier children's numbers. Where the tracker could not set the parent at creation, link it with `link-child` (planning-breakdown, Mechanics).
+3. Edit the parent body with `update-issue` to replace the child titles with `#n` links in build order.
 4. Put the parent and every child in the Project with one bht-cli `project_add_item` call (`project` from `## Projects`, `issues` the new numbers). In a cloud session it dispatches the repo's sync workflow and waits for the run.
 5. Print the list: `#n title [labels] blocked by #m`, then the Project placement: added, or what failed or is not yet confirmed, with the run link.
 
-Write issue bodies to a file in the scratchpad directory and pass `--body-file`; never inline a multi-line body in the shell.
+Write issue bodies to a file in the scratchpad directory and pass the file; never inline a multi-line body in the shell.
 
 ## Rules
 

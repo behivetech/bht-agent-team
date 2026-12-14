@@ -165,7 +165,7 @@ class Operations(unittest.TestCase):
         self.assertIn("name no board never calls this operation", detail("place-on-board"))
 
     def test_nothing_in_the_document_names_an_operation_that_is_not_listed(self):
-        known = {name for seam in SEAMS for name in summary(seam)} | {label["name"] for label in LABELS}
+        known = {name for seam in SEAMS for name in summary(seam)} | {label["name"] for label in LABELS} | {"bht-agent-team"}
         for name in named(DOC):
             if OPERATION.match(name):
                 self.assertIn(name, known, name)
@@ -375,7 +375,7 @@ class Rules(unittest.TestCase):
 
     def test_the_status_names_are_labels_of_the_repo(self):
         labels = {label["name"] for label in LABELS}
-        statuses = named(re.search(r"The names are the label flow of `skills/issue-spec`: (.+?)\. GitHub", DOC).group(1))
+        statuses = named(re.search(r"The names are the status flow of the issue-spec skill: (.+?)\. GitHub", DOC).group(1))
         self.assertEqual(len(statuses), 10)
         self.assertLessEqual(set(statuses), labels)
         on_pull_requests = {"run-e2e", "qa-review", "qa-passed", "qa-failed"}
