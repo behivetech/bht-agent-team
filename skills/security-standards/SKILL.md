@@ -73,6 +73,8 @@ When the diff has Rust (ANSSI secure-coding guide and the Rust secure-code worki
 
 ## Supply chain: OpenSSF Scorecard and SLSA
 
+These checks are firm: they hold in every repo, and no rule group in the profile's `standards.off` turns one off. `toolchainPins` in that list is about the versions of Node and the package manager; pinning the actions a workflow uses and keeping its `permissions` to the least are checks of this section, and they stay. Reason: one unpinned action or one token with too much reach is enough to lose the repo's secrets.
+
 A diff touching `.github/`, release scripts, package manifests or publishing config is checked against these Scorecard checks:
 - **Dangerous-Workflow:** no untrusted checkout or `${{ }}` injection in privileged triggers.
 - **Token-Permissions:** top-level `permissions: {}` or read-only, with write granted per job.

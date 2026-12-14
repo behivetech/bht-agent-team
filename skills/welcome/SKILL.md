@@ -27,7 +27,7 @@ One line each:
 - **Accessibility:** everyone can use what you ship, including people on a keyboard or a screen reader.
 - **Security:** every change is checked for the usual ways apps get broken into; risky ones get a second review.
 - **Privacy:** personal and health data is handled by the rules (the pii and hipaa skills), and never ends up in logs or tickets.
-- **Budget-safe CI and deploys:** nothing heavy runs on every push, and nothing deploys by itself, so your GitHub and hosting bills stay small.
+- **Budget-safe CI and deploys:** by default nothing heavy runs on every push and nothing deploys by itself, so your GitHub and hosting bills stay small. A team with another budget turns these defaults off in its profile.
 
 ## Screen 3: How a feature flows
 

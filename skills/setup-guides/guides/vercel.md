@@ -53,7 +53,7 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
    "deploy:production": "vercel deploy --prod"
    ```
    The `deploy:preview` script gives you a preview address to try. The `deploy:production` script updates your live site. Run each the way your package manager runs a script.
-10. Optional, to deploy from GitHub instead of your computer: the agent copies a **Deploy** workflow into `.github/workflows/deploy.yml`. It runs only when you start it (**Actions** → **Deploy** → **Run workflow**) and never on a push. It needs three repository secrets, which the GitHub guide shows how to add:
+10. Optional, to deploy from GitHub instead of your computer: the agent copies a **Deploy** workflow into `.github/workflows/deploy.yml`, fitted to the package manager your repo uses, and shows it to you first. It runs only when you start it (**Actions** → **Deploy** → **Run workflow**) and never on a push. It needs three repository secrets, which the GitHub guide shows how to add:
     - `VERCEL_TOKEN`: create one at https://vercel.com/account/tokens (**Create**, name it "GitHub deploy", copy the value once).
     - `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`: open `.vercel/project.json` from step 6; they're the `orgId` and `projectId` values.
 
@@ -71,7 +71,7 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
 
 **G. Record it**
 
-13. Tell the agent the project name and your production address. It records Vercel and the deploy commands in your repo's profile, `.claude/bht-profile.json`, under `hosting`, and the project, the production address and automatic deploys off under `## Deploy` in your repo's `CLAUDE.md`.
+13. Tell the agent the project name and your production address. It records Vercel and the deploy commands in your repo's profile, `.claude/bht-profile.json`, under `hosting`, and the project, the production address and automatic deploys off (on, when you asked for it) under `## Deploy` in your repo's `CLAUDE.md`.
 
 ## Check it worked
 
