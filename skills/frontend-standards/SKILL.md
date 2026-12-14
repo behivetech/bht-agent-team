@@ -1,6 +1,6 @@
 ---
 name: frontend-standards
-description: "Frontend rules for every BEhive Tech UI repo: a component's styles as a block (defineBlock and useBlock from @behivetech/blocks.core, which give its BEM class names), the BHT prefix on shared components, semantic HTML, strict accessibility, all text through the repo's i18n library (Lingui by default), no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere."
+description: "Frontend rules for every BEhive Tech UI repo: a component's styles as a block (defineBlock and useBlock from @behivetech/blocks.core, which give its BEM class names), reuse from the repo's component source first (the profile's components key; the published @behivetech components are the house default), semantic HTML, strict accessibility, all text through the repo's i18n library (Lingui by default), no inline styles, design tokens only, and how components are structured. Preloaded into frontend and reviewer; load it for any UI work elsewhere."
 user-invocable: false
 ---
 
@@ -12,7 +12,7 @@ These rules keep every UI package interchangeable: a component from the registry
 
 - **Every class is BEM**: `Block`, `Block__element`, `Block--modifier`. Blocks are PascalCase and match the component's export name. Modifiers belong to the root only: a child element that needs a modifier of its own becomes its own component, with its own block.
 - **A component's styles are a block, and every class comes from it.** A block is one typed definition, `defineBlock` in `<name>.block.ts`: the root's styles, its `children` (the BEM elements) and its `variants` (the BEM modifiers). The component calls `useBlock`, or `resolveBlock` inside an async server component or a callback, where lint rejects a `use*` call, and spreads the props it returns on each element. Never write a class string by hand: no string literal or template literal in `className`, no concatenation, no `classnames`/`clsx`. Reason: one typed definition gives BEM class names that cannot drift from the block's name, the compiler rejects a variant or child the block does not declare, and the same definition styles the web and React Native.
-- **Shared components carry the `BHT` prefix on their root class**: `defineBlock("BHT__HeroBanner", …)`. In the component registry every class carries the prefix. Project-local components do not use the prefix.
+- **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**: `defineBlock("BHT__HeroBanner", …)`. In the component registry every class carries the prefix. Project-local components do not use the prefix. With any other value of `components` (The repo's component source first, below) no prefix is asked for and its absence is never raised. Reason: the prefix is the BEhive registry's own namespace, there so that a class from a published component never collides with a class of the app that installs it; a repo on another library has that library's names to follow.
 
 ## Blocks
 
@@ -170,10 +170,29 @@ Written from Lingui's documentation (https://lingui.dev: Installation and Setup,
 - Prefer fewer, dumber components with clear props over clever ones. Look at how Ant Design and MUI shape an equivalent API before inventing one.
 - Action callbacks are named `action` (singular) when there is one; `onX` for events that mirror DOM events.
 - Props are documented with JSDoc inside the exported Props interface in the component file (react-docgen reads it); the README does not duplicate them.
-- No ad-hoc buttons or inputs: use the published `@behivetech` component, or the repo's own registry one, for every button, field, dialog and so on (Published components first, below). If a needed variant is missing, add it to the registry component, or ask for it when the component is only published.
+- No ad-hoc buttons or inputs in a repo that names a component source: use that source's component for every button, field, dialog and so on that it has (The repo's component source first, below). With `behivetech` that is the published `@behivetech` component, or the repo's own registry one. If a needed variant is missing, add it to the component when the source is the repo's own, or ask for it when the component is only published. With `components: none` there is no source to hold a button to, and this line raises nothing.
 - Micro-frontend boundaries: a page composes registry components and project organisms; shared state crosses a boundary only through the documented contract (props, events, or the data layer), never through a global.
 
+## The repo's component source first
+
+`components` in the repo's profile, `.claude/bht-profile.json`, says where the repo's components come from, and design, planning, build and review all read that one key. Reuse from the source it names before building anything new. Reason: a rebuilt component is a second copy to keep in step, and two copies drift apart the first time one of them is fixed.
+
+Read the key before any UI work. The reviewer reads it from the base branch, like every rule, so a pull request cannot change the source it is reviewed against. The key has four kinds of value:
+
+- **`behivetech`:** the published `@behivetech` packages. This is the house default: the source BEhive Tech's own repos use, and the one setup recommends to a repo that adopts the house style and has no UI library. Reason: those components already follow the house style, so the agents reuse them and build less. It is recommended and never assumed: a profile that does not name it reads as `none`, below. Follow "Published components first" and "When no published component fits", below, in full.
+- **A package scope or name** (`@acme`, `@acme/ui`, `antd`): the repo's own library, or another one. That library is the catalog: the workspace packages whose `name` is that name or sits under that scope, and for a package the repo only installs, what it exports (its type declarations in `node_modules`, its docs, its Storybook). Read what it has before writing a component.
+- **A path with a slash** (`packages/ui`, `./components`): a library that lives in the repo. The components under that path are the catalog: list them and read their exports and props before writing a component.
+- **`none`:** the repo names no component source. A missing key, a repo with no profile and a profile in the old format read the same way, because `none` is the key's default. Search no catalog, the `@behivetech` one included; raise no reuse finding; draft no component proposal. Build from the components the app already has, and build what is missing at its atomic level. Say once, in your return, `component reuse skipped: the profile names no component source`. Reason: with no source named, nobody has said which components are the shared ones, and a finding that points at a library the repo never chose is noise.
+
+With a scope, a name or a path, the same three rules hold as for the published components: use the source's component when it does the job, compose new pieces from its components, and extend one through its props, its `className` and the design tokens. Never copy one into the app or rebuild one under another name. Name the components an issue will reuse before writing code. A component the source lacks is built new: in the library itself when the library lives in this repo and other screens could use the component (through the library's generator when it has one), else app-local at its atomic level. Name each one in your return.
+
+**What belongs to the BEhive registry applies with `behivetech` only:** the npm catalog search, the base packages (`@behivetech/styles`, `@behivetech/tokens`), the `BHT` class prefix, the component proposal and its temporary version, `## Component registry` in `CLAUDE.md`, and the BEhive starters. With any other value none of them is run, asked for or raised, and no agent installs an `@behivetech` component package or base package. Reason: the profile is where the repo chooses its component source, and an agent that adds a package from a source the repo did not choose has made that choice for it.
+
+The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of "Blocks", above, not a component source. This key neither asks for them nor rules them out.
+
 ## Published components first
+
+This section applies when `components` is `behivetech` (The repo's component source first, above).
 
 The public `@behivetech/*` packages on npmjs are the catalog: one package per component, named `@behivetech/<category>.<name>` (`@behivetech/atoms.button`, `@behivetech/organisms.site-header`). Before writing any component, check it (in the repo that publishes these packages, the catalog is its own registry):
 
@@ -189,6 +208,8 @@ curl -s -G https://registry.npmjs.org/-/v1/search --data-urlencode text=@behivet
 - A component brings its CSS through `@behivetech/styles` (`import "@behivetech/styles/index.css"` once, in the root layout) and reads the token sheet `@behivetech/tokens` (`@use "@behivetech/tokens/tokens.scss";` once, before any component stylesheet). `@behivetech/cms.base-styles` is the older package with the same token sheet: an app already on it keeps it until it's deprecated, and new work uses `@behivetech/tokens`. Install each component package with its peer dependencies (`react`, `react-dom`, and any the package lists).
 
 ## When no published component fits
+
+This section applies when `components` is `behivetech`: the proposal goes to the BEhive registry, so a repo on another component source, or on none, files none and writes no `TEMPORARY(...)` marker (The repo's component source first, above, says where its new component goes).
 
 Nobody waits on the catalog. When a screen needs a component that no published package provides and composing published ones isn't enough, do three things in this order: draft a proposal, build a temporary version, and swap it out when the package ships.
 
@@ -241,7 +262,7 @@ Every component is one of five levels, and the level decides what it may use: hi
 
 - Frames' states all exist: empty, loading, error, success; breakpoints match.
 - Component and variant names match the Figma frames.
-- Published `@behivetech` components reused where they fit, none copied; each new component at its level, with no upward import.
+- Components of the repo's component source reused where they fit, none copied (the published `@behivetech` ones when `components` is `behivetech`; with `none` there is nothing to reuse and the line is skipped); each new component at its level, with no upward import.
 - Each new component's styles are a block, `block check` passes, and the generated files are committed beside it.
 - No literal text (unless `standards.i18n` in the profile is `none`), no inline style, no raw color, no class written by hand. With Lingui, new or changed text is extracted and the catalogs are committed.
 - Lint, Stylelint and type check are clean with zero warnings.
