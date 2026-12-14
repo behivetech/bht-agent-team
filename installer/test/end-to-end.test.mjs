@@ -10,7 +10,6 @@ import { PACKAGE_ROOT } from "../lib/run.mjs";
 
 const BIN = join(PACKAGE_ROOT, "installer", "bin", "agent-team.mjs");
 const REMOTE = "https://github.com/acme/app.git";
-const hasPython = spawnSync("python3", ["--version"]).status === 0;
 
 const standIn = (dir, name, body) => {
   const path = join(dir, name);
@@ -61,7 +60,8 @@ esac`,
   return { base, bare, repo, git, run, calls: () => readFileSync(calls, "utf8") };
 };
 
-test("init --yes puts the team in .claude/ through one pushed commit and one pull request, and verify passes", { skip: !hasPython }, () => {
+// No hook needs python3 any more, so this runs wherever node, git and a shell with awk are.
+test("init --yes puts the team in .claude/ through one pushed commit and one pull request, and verify passes", () => {
   const { bare, repo, git, run, calls } = setUp();
   const dry = run("init", "--dry-run");
   assert.equal(dry.status, 0, dry.stderr + dry.stdout);
@@ -85,10 +85,29 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
 
   const verify = run("verify");
   assert.equal(verify.status, 0, verify.stderr + verify.stdout);
-  assert.match(verify.stdout, /guard-lint-config\.sh blocks an edit to eslint\.config\.js/);
-  assert.match(verify.stdout, /A missing hook script blocks \(fails closed\)/);
+  assert.match(verify.stdout, /ok {4}4 hooks wired in \.claude\/settings\.json/);
+  assert.match(verify.stdout, /ok {4}guard-lint-config\.sh blocks an edit to eslint\.config\.js in a repo set up for the team/);
+  assert.match(verify.stdout, /ok {4}guard-lint-config\.sh lets an edit to src\/index\.ts through/);
+  assert.match(verify.stdout, /ok {4}lint-on-write\.sh runs the profile's lint command on the file just written/);
+  assert.match(verify.stdout, /ok {4}lint-on-write\.sh hands a failed lint back to Claude/);
+  assert.match(verify.stdout, /ok {4}filter-test-output\.sh leaves short output alone/);
+  assert.match(verify.stdout, /ok {4}welcome-once\.sh runs \(quiet under verify\)/);
+  assert.match(verify.stdout, /ok {4}A guard whose script is missing blocks and names the override \(fails closed\)/);
+  assert.match(verify.stdout, /ok {4}Any other hook whose script is missing lets the action through \(fails open\)/);
   assert.match(verify.stdout, /All \d+ labels exist in acme\/app/);
-  assert.match(readFileSync(join(repo, ".claude", "bht", "logs", "hooks.log"), "utf8"), /guard-lint-config\.sh\tPreToolUse\tEdit\teslint\.config\.js\t2\tblocked/);
+  const log = readFileSync(join(repo, ".claude", "bht", "logs", "hooks.log"), "utf8");
+  assert.match(log, /guard-lint-config\.sh\tPreToolUse\tEdit\t[^\t]*\/verify-sample\/passing\/eslint\.config\.js\t2\tblocked\n/);
+  assert.match(log, /lint-on-write\.sh\tPostToolUse\tWrite\t[^\t]*\/verify-sample\/failing\/src\/index\.ts\t0\tok\n/);
+  // verify leaves nothing behind but its log lines, and the repo itself is not set up yet: its own
+  // lint config can still be edited, because no hook acts before .claude/bht-profile.json exists.
+  assert.equal(existsSync(join(repo, ".claude", "bht", "logs", "verify-sample")), false);
+  assert.equal(git("status", "--porcelain").stdout.trim(), "");
+  const guard = (path) => spawnSync("sh", [join(repo, ".claude", "bht", "scripts", "run-hook.sh"), "guard-lint-config.sh"], { cwd: repo, encoding: "utf8", input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: path } }), env: { ...process.env, CLAUDE_PROJECT_DIR: repo, BHT_ALLOW_LINT_CONFIG: "0" } });
+  assert.deepEqual([guard(join(repo, "eslint.config.js")).status, guard(join(repo, "eslint.config.js")).stderr], [0, ""]);
+  writeFileSync(join(repo, ".claude", "bht-profile.json"), '{ "version": 2 }\n');
+  assert.equal(guard(join(repo, "eslint.config.js")).status, 2);
+  assert.match(guard(join(repo, "eslint.config.js")).stderr, /BHT_ALLOW_LINT_CONFIG=1/);
+  spawnSync("rm", [join(repo, ".claude", "bht-profile.json")]);
   assert.equal(git("status", "--porcelain").stdout.trim(), "");
 
   git("switch", "-q", "main");

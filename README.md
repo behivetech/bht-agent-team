@@ -11,7 +11,7 @@ You describe a feature. The team plans it into GitHub issues, designs it, agrees
 - **A Claude plan that includes Claude Code.** The agents run inside it.
 - **A GitHub account and a repository on GitHub.** For this phase the team works only with GitHub: the repo, the issues and the planning board (a GitHub Project) all live there. Other trackers and hosts may come later.
 - **React, and pnpm suggested.** The standards and components assume React. pnpm is suggested, not required: the agents run the commands the repo's profile names, whatever its package manager, and Turborepo and workspaces work best with pnpm. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both; Astro and other React frameworks work, with less built-in guidance.
-- **A Mac, Linux, or Windows through WSL.** The hooks and scripts are bash and Python, so plain Windows (PowerShell, or the desktop app without WSL) isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code, your tools and your repo inside it.
+- **A Mac, Linux, or Windows through WSL.** The hooks are POSIX shell scripts and the other scripts are bash and Python, so plain Windows (PowerShell, or the desktop app without WSL) isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code, your tools and your repo inside it.
 - **On your computer:** git, Node 18 or newer (22.21 or newer behind a proxy), python3, Claude Code's `claude` command, and `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes. `init` itself needs only git and Node, and notes anything else that's missing.
 
 ### New to Claude Code?
@@ -35,7 +35,7 @@ It looks at the repo (its GitHub remote and default branch, the package manager,
 
 `--dry-run` prints the changes and stops. `--branch <name>` picks the branch (default `bht/agent-team`). `--yes` confirms without a prompt, for scripts; the changes are still printed. A repo on npm, yarn or bun gets a note on why pnpm, never a stop. Without a GitHub remote or a signed-in `gh`, init commits on the branch and leaves the push and the pull request to you.
 
-Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run to `.claude/bht/logs/hooks.log` (gitignored) and fails closed: a hook that's missing, crashes or can't log blocks the action instead of letting it through.
+Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run to `.claude/bht/logs/hooks.log` (gitignored). The hooks act once the repo is set up (`.claude/bht-profile.json` exists); before that they do nothing. From then on the lint-config guard fails closed and every other hook fails open, as the Hooks section below says.
 
 After the pull request is merged:
 
@@ -43,7 +43,7 @@ After the pull request is merged:
 npx @behivetech/agent-team verify
 ```
 
-It checks the copy: every file there, each hook firing and logging (and a broken one blocking), every agent and skill loading, and the labels a sample issue walks through. `--live` walks a real sample issue in GitHub, then closes it. `.claude/bht/GETTING-STARTED.md` has the first prompts to try.
+It checks the copy: every file there, each hook doing its job and logging (a broken guard blocking, any other broken hook letting the action through), every agent and skill loading, and the labels a sample issue walks through. `--live` walks a real sample issue in GitHub, then closes it. `.claude/bht/GETTING-STARTED.md` has the first prompts to try.
 
 ### The plugin instead
 
@@ -179,13 +179,25 @@ A second opinion is off unless the profile names a tool for it: with `"secondOpi
 
 Two more reviewers back it: Claude Code's built-in `/code-review high`, which is strongest on error paths and cleanup and which the builder runs on its own diff before its first push, and, on high-risk PRs into the base branch, the `security-reviewer` agent, which follows the shape of Claude Code's `/security-review` but with this team's threat model (agent-pushed branches and tool arguments are untrusted, hardening gaps count). The security-reviewer reports to the reviewer, which verifies every finding before it reaches the builder, and only the final verdict reaches the PR. Leftovers are must-fix: what a change replaced and did not remove, a doc or agent instruction that still describes the old way, outside setup the PR does not account for, a "later" with no event and no tracking issue. The builders clear them before review and state them in the PR body under `Removed / Left behind`. A PR is ready at 0 must-fix: one fix round carries every must-fix in one push, and the should-fix items and nits left over go to one deferred list, fixed in one follow-up. A child PR into a feature branch gets one reviewer pass; the security-reviewer, the second opinion, CI and e2e run once, on the final PR into the base. The `review-lessons` skill, preloaded into both reviewers and both builders, holds every class of defect a second opinion has caught after our reviewer passed a PR, and grows by one line per confirmed finding. The `security-standards` skill (OWASP ASVS 5.0 and Top 10:2025, the 2025 CWE Top 25, SEI CERT rule families, CNCF/STRIDE threat modeling and the Rust secure-coding guides, OpenSSF Scorecard and SLSA) is the security reference for the reviewers and the backend agent, and coding-standards now has the don't-repeat-yourself and scalability rules the reviewer's design and code-health check (after Google's engineering practices) holds every PR to.
 
-## Hooks (apply in every repo)
+## Hooks (act only in a repo set up for the team)
 
-- SessionStart (startup): the first session after install on a computer asks Claude to open the `welcome` skill, once; the marker is `~/.claude/bht-team/welcome-shown` (delete it to see the welcome on the next start). Cloud sessions and CI runs (`CI` set) skip it.
-- PreToolUse on Edit/Write: blocks edits to ESLint, Stylelint, Prettier and similar configs. Rule changes go through you, in the repo's lint config or the shared config it extends. Override deliberately with `BHT_ALLOW_LINT_CONFIG=1`.
-- PostToolUse on Edit/Write: lints the file just written with the nearest config and hands errors back to the agent as a block reason.
-- PostToolUse on Bash: when a test command prints a long log, trims what the model sees to the failure lines and the summary.
-- SessionStart: at most once a day, one line when a newer release exists (`scripts/update-notice.sh`). It never updates anything, and it's silent offline, in cloud sessions and CI, and with `BHT_TEAM_NO_UPDATE_NOTICE=1`.
+The plugin is installed once per computer, so its hooks fire in every repo you open. They act in one kind of repo only: a repo set up for the team, which a hook knows by one test, that `.claude/bht-profile.json` exists in the project folder or in a folder above the file being written. In any other repo a hook does nothing and prints nothing, because a repo that never asked for the team must not be linted, guarded or slowed by it. The welcome is the one exception: it belongs to the computer, not to a repo.
+
+The hooks are POSIX shell scripts (`sh`, the shell Claude Code starts a hook with) and read their input with awk and the shell's other standard tools. They need no python3, node, jq or package manager, because a hook that asks for a tool the computer lacks breaks every edit on it. They make no network call.
+
+- **Welcome** (SessionStart, on startup): the first session after install on a computer asks Claude to open the `welcome` skill, once. The marker is `~/.claude/bht-team/welcome-shown` (delete it to see the welcome on the next start). Cloud sessions and CI runs (`CI` set) skip it, because their home folder is new each time and the welcome would show on every run.
+- **Lint-config guard** (PreToolUse on Edit and Write): blocks an edit to ESLint, Stylelint, Prettier, Biome, EditorConfig or lint-staged configuration. Reason: an agent fixes the code, not the rule; an agent that may loosen a rule to get a green build will. The block gives that reason and names the override: set `BHT_ALLOW_LINT_CONFIG=1` in the environment Claude Code starts from, for a change you mean to make.
+- **Lint on write** (PostToolUse on Edit and Write): runs the profile's `commands.lintFile` on the file just written, from the repo's root folder, and hands what the linter found back to the agent as a block reason. With no such key, or with `none`, it does nothing: the hook never guesses a linter. The path replaces `{file}` as one quoted argument, so a name with a space, a quote or a shell character is part of the name and never part of the command.
+- **Test-log trimming** (PostToolUse on Bash): when a test command prints a long log, what the model sees is trimmed to the failure lines and the last lines, because long passing logs are the biggest waste of plan usage in an agent loop. Claude Code calls this hook after a command that ended with exit 0; the output of a failed command reaches the model as it is, since no hook can replace it.
+
+When a hook cannot do its job, the two kinds of hook differ on purpose:
+
+- The guard **fails closed**. In a set-up repo, when it cannot tell which file an edit is for (no awk on the computer, input it cannot read), it blocks the edit and names the override. Reason: a guard that lets an edit through whenever it is unsure is no guard.
+- The lint and test-log hooks **fail open**. When their own machinery breaks (no awk, a profile they cannot read, a lint command that cannot start) they log one line and let the action through. Reason: they only add information, and a hook that can only break must not stop the work. The line goes to the hook's stderr, which Claude Code keeps in its debug log (`claude --debug`); a repo's own copy also has it in `.claude/bht/logs/hooks.log`.
+
+Three limits are worth knowing. The guard covers the edit tools, not a shell command that rewrites a config file. A hook that Claude Code cannot start at all, or cuts off at its time limit, lets the action through: asking Claude Code to block in that case would also block every edit in repos that never asked for the team. And the lint command is the repo's own: it runs with your permissions, like the repo's other commands, so the profile is a file to read before you trust a repo you did not write. It sits under `.claude/`, which Claude Code lists as a protected path: in its default and accept-edits modes it asks you before an agent writes there.
+
+The once-a-day update notice of version 2 is not a hook of this plugin any more. It needs python3 and the network, and a plugin installed from a directory is kept current by Claude Code. Its script (`scripts/update-notice.sh`) is still in the repo and no longer wired.
 
 ## Updating
 

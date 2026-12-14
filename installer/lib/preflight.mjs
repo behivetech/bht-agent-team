@@ -89,7 +89,7 @@ export const CHECKS = [
     run: ({ capture }) =>
       capture("python3", ["--version"]).status === 0
         ? pass()
-        : fail("python3 is not installed; the repo profile and the hooks need it.", null, "Install Python 3 from https://www.python.org/downloads/, open a new terminal and run this command again."),
+        : fail("python3 is not installed; the repo profile script needs it.", null, "Install Python 3 from https://www.python.org/downloads/, open a new terminal and run this command again."),
   },
   {
     name: "pnpm",

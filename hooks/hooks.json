@@ -1,5 +1,5 @@
 {
-  "description": "Standards enforcement for every repo: block lint-config edits, lint each file as it is written, trim test logs to failures. Once per machine, the first session after install opens the welcome walkthrough. Once a day, one line when a newer release exists; nothing updates on its own.",
+  "description": "Hooks that act only in a repo set up for the team (one with .claude/bht-profile.json) and do nothing anywhere else: block edits to lint and formatter configuration, run the profile's lint command on each file as it is written, and trim a long test log to its failures and summary. Once per computer, the first session after install opens the welcome walkthrough. They need a POSIX shell and its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. They make no network call.",
   "hooks": {
     "SessionStart": [
       {
@@ -7,12 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh\"",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/update-notice.sh\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/welcome-once.sh\"",
             "timeout": 10
           }
         ]
@@ -24,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/guard-lint-config.sh\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-lint-config.sh\"",
             "timeout": 10,
             "statusMessage": "Checking that this is not a lint config"
           }
@@ -37,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/lint-on-write.sh\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/lint-on-write.sh\"",
             "timeout": 120,
             "statusMessage": "Linting the file just written"
           }
@@ -48,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/filter-test-output.sh\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/filter-test-output.sh\"",
             "timeout": 20,
             "statusMessage": "Trimming test output to failures"
           }

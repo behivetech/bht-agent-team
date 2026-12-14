@@ -4,6 +4,7 @@
 import { AGENTS_DIR, LOG_DIR, NS, PACKAGE_NAME, SKILL_PREFIX, agentNames, hookList, skillNames } from "./team.mjs";
 
 const LOG = `\`${LOG_DIR}/hooks.log\` (one line per run: time, hook, event, tool, file path, exit status; gitignored)`;
+const PROFILE = "`.claude/bht-profile.json`";
 
 /** What each hook script does, reads and writes. A hook in hooks/hooks.json without an entry here fails the tests. */
 export const HOOK_FACTS = {
@@ -13,27 +14,21 @@ export const HOOK_FACTS = {
     writes: `\`bht-team/welcome-shown\` (a timestamp) in \`$CLAUDE_CONFIG_DIR\`, else \`~/.claude\`, outside the repo; ${LOG}`,
     network: "None",
   },
-  "update-notice.sh": {
-    does: "Once a day, one line when a newer release exists; never updates anything",
-    reads: `\`${NS}/manifest.json\` (the copied version), the same environment variables, \`BHT_TEAM_NO_UPDATE_NOTICE\` (turns it off) and \`BHT_TEAM_TAGS_URL\` (replaces the address it checks; for tests)`,
-    writes: `\`bht-team/update-checked\` (today's date) in \`$CLAUDE_CONFIG_DIR\`, else \`~/.claude\`, outside the repo; ${LOG}`,
-    network: "One unauthenticated GET to `api.github.com/repos/behivetech/bht-agent-team/tags` a day (or to `BHT_TEAM_TAGS_URL` when set); skipped offline, in CI and cloud sessions, and with `BHT_TEAM_NO_UPDATE_NOTICE=1`",
-  },
   "guard-lint-config.sh": {
-    does: "Blocks edits to lint and formatter config, so an agent can't loosen a rule to get green",
-    reads: "The path of the file about to be edited (from the hook input), and `BHT_ALLOW_LINT_CONFIG` (set to 1, it lifts the guard on purpose)",
+    does: `Once the repo is set up for the team (${PROFILE} exists), blocks edits to lint and formatter config, so an agent can't loosen a rule to get green. Before that it does nothing`,
+    reads: `The path of the file about to be edited (from the hook input), whether ${PROFILE} exists, and \`BHT_ALLOW_LINT_CONFIG\` (set to 1, it lifts the guard on purpose)`,
     writes: LOG,
     network: "None",
   },
   "lint-on-write.sh": {
-    does: "Lints each JS/TS/CSS file right after it is written and hands problems back to the agent",
-    reads: "The file just written and the nearest ESLint or Stylelint config",
-    writes: `${LOG}. Runs the repo's own installed \`eslint\` or \`stylelint\`; changes no files`,
-    network: "None (the repo's linter runs locally)",
+    does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. With no profile or no such command it does nothing`,
+    reads: `The path of the file just written (from the hook input) and ${PROFILE}`,
+    writes: `${LOG}. Runs the command the profile names, from the repo's root folder, with the file's path as one argument; the hook itself changes no files`,
+    network: "None of its own (the repo's lint command runs locally)",
   },
   "filter-test-output.sh": {
-    does: "Trims long test-run output to the failures and the summary, to save tokens",
-    reads: "The Bash command and its output (from the hook input)",
+    does: `Once the repo is set up for the team, trims the long output of a test run that ended with exit 0 to its failure lines and its summary, to save tokens. Before that it does nothing`,
+    reads: `The Bash command and its output (from the hook input), and whether ${PROFILE} exists`,
     writes: `${LOG}. Replaces what Claude sees of a long test log; the log itself is untouched`,
     network: "None",
   },
@@ -69,7 +64,7 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     `- Coding standards load from \`${NS}/STANDARDS.md\` through \`.claude/CLAUDE.md\`. The root \`CLAUDE.md\` is not changed.`,
     "",
     "### Hooks",
-    "Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run and fails closed: when a hook script is missing, crashes, can't write its log, or python3 isn't installed, the lint-config guard (PreToolUse) blocks the edit instead of letting it through, and the other hooks, which run after the fact, hand the error to Claude. A hook that times out is cut off by Claude Code, which lets the action through. Every hook needs python3 to read its input.",
+    "The hooks are POSIX shell scripts that need a shell with its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. Each runs through `.claude/bht/scripts/run-hook.sh`, which logs each run. Until the repo is set up for the team (`.claude/bht-profile.json` exists, written by the setup step below) the lint-config guard, the lint hook and the test-log hook do nothing. After that the guard fails closed: when its script is missing or breaks, or it cannot read which file an edit is for, it blocks the edit and names the override (`BHT_ALLOW_LINT_CONFIG=1`), because a guard that fails open is no guard. The other hooks fail open: when one breaks it logs one line and lets the action through, because a hook that can only break must not stop the work. A hook that Claude Code cannot start, or cuts off at its time limit, lets the action through.",
     "",
     ...hookTable(),
     "",
@@ -82,7 +77,7 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     `Labels live in GitHub, not in this PR, so reverting it won't remove them. Created by init: ${list(labelsCreated)}. Already there and reused: ${list(labelsReused)}.`,
     "",
     "### Uninstall",
-    `Revert this commit. To also remove the labels init created, delete them under Issues > Labels. The two per-computer markers live in \`~/.claude/bht-team/\` and can be deleted.`,
+    `Revert this commit. To also remove the labels init created, delete them under Issues > Labels. The per-computer marker of the welcome lives in \`~/.claude/bht-team/\` and can be deleted.`,
     "",
     "### After merging",
     `Run \`npx ${PACKAGE_NAME} verify\`, then follow \`${NS}/GETTING-STARTED.md\`.`,

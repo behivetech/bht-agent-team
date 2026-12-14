@@ -1,6 +1,7 @@
 // `npx @behivetech/agent-team verify [--live]`: proves a repo's copy of the team works.
 // - the copied files are all there, as installed;
-// - each hook fires through run-hook.sh, is logged, and a broken hook blocks (fails closed);
+// - each hook does its job through run-hook.sh in a repo set up for the team, and is logged; a broken
+//   guard blocks there (fails closed) and any other broken hook lets the action through (fails open);
 // - every agent and skill has the frontmatter Claude Code loads it by;
 // - a sample issue walks the label state machine end to end: offline against the repo's labels, or with
 //   --live on a real issue in the GitHub repo, which it closes again.
@@ -10,17 +11,57 @@ import { readManifest } from "./plan.mjs";
 import { CONTACT } from "./run.mjs";
 import { AGENTS_DIR, HOOK_RUNNER, IMPORT_LINE, LOG_DIR, NS, PACKAGE_NAME, SKILL_PREFIX, WALKS, frontmatterField, sha256 } from "./team.mjs";
 
-/** A sample hook input per script, and the exit status a working hook gives for it. */
-const SAMPLES = {
-  "guard-lint-config.sh": [
-    { input: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "eslint.config.js" } }, expect: 2, what: "blocks an edit to eslint.config.js" },
-    { input: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "src/index.ts" } }, expect: 0, what: "lets an edit to src/index.ts through" },
-  ],
-  "lint-on-write.sh": [{ input: { hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: "README.md" } }, expect: 0, what: "passes a file no linter covers" }],
-  "filter-test-output.sh": [{ input: { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "echo hi" }, tool_response: { stdout: "hi" } }, expect: 0, what: "leaves short output alone" }],
-  "welcome-once.sh": [{ input: { hook_event_name: "SessionStart", source: "startup" }, expect: 0, what: "runs (quiet under verify)" }],
-  "update-notice.sh": [{ input: { hook_event_name: "SessionStart", source: "startup" }, expect: 0, what: "runs (offline under verify)" }],
+/**
+ * The hooks act only in a repo set up for the team, one with .claude/bht-profile.json, and the repo
+ * being verified may not be set up yet. So verify makes two small stand-ins under the log folder, which
+ * git ignores, runs the hooks on files inside them, and removes them again. `passing` has a lint
+ * command that accepts the file; `failing` has one that refuses it. Both commands are shell built-ins,
+ * so the check needs no linter. `passing` also gets a copy of run-hook.sh with no hook script beside
+ * it, which is what a broken copy looks like.
+ */
+const SAMPLE = `${LOG_DIR}/verify-sample`;
+const profileWith = (lintFile) => `${JSON.stringify({ version: 2, commands: { lintFile } }, null, 2)}\n`;
+
+const makeSample = (system, root) => {
+  const base = join(root, SAMPLE);
+  const passing = join(base, "passing");
+  const failing = join(base, "failing");
+  const brokenScripts = join(passing, NS, "scripts");
+  const files = [
+    [join(passing, ".claude", "bht-profile.json"), profileWith("test -f {file}")],
+    [join(passing, "src", "index.ts"), "export {};\n"],
+    [join(failing, ".claude", "bht-profile.json"), profileWith("test ! -f {file}")],
+    [join(failing, "src", "index.ts"), "export {};\n"],
+    [join(brokenScripts, "run-hook.sh"), system.read(join(root, HOOK_RUNNER))],
+  ];
+  const dirs = [join(passing, "src"), brokenScripts, join(failing, ".claude"), join(failing, "src")];
+  dirs.forEach((dir) => system.makeDir(dir));
+  files.forEach(([path, text]) => system.write(path, text));
+  // Deepest first, so each folder is empty by the time it is removed.
+  const brokenLogs = join(passing, NS, "logs");
+  const emptied = [brokenScripts, brokenLogs, join(passing, NS), join(passing, ".claude"), join(passing, "src"), passing, join(failing, ".claude"), join(failing, "src"), failing, base];
+  const remove = () => {
+    [...files.map(([path]) => path), join(brokenLogs, "hooks.log")].forEach((path) => system.remove(path));
+    emptied.forEach((dir) => system.removeDir(dir));
+  };
+  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(brokenLogs, "hooks.log"), remove };
 };
+
+const toolInput = (event, tool, path) => ({ hook_event_name: event, tool_name: tool, tool_input: { file_path: path } });
+
+/** Sample hook inputs per script: the folder that stands for the project, the exit status a working hook gives, and what it prints. */
+const samples = ({ passing, failing }) => ({
+  "guard-lint-config.sh": [
+    { project: passing, input: toolInput("PreToolUse", "Edit", join(passing, "eslint.config.js")), expect: 2, what: "blocks an edit to eslint.config.js in a repo set up for the team" },
+    { project: passing, input: toolInput("PreToolUse", "Edit", join(passing, "src", "index.ts")), expect: 0, what: "lets an edit to src/index.ts through" },
+  ],
+  "lint-on-write.sh": [
+    { project: passing, input: toolInput("PostToolUse", "Write", join(passing, "src", "index.ts")), expect: 0, prints: /^$/, what: "runs the profile's lint command on the file just written" },
+    { project: failing, input: toolInput("PostToolUse", "Write", join(failing, "src", "index.ts")), expect: 0, prints: /"decision":"block"/, what: "hands a failed lint back to Claude" },
+  ],
+  "filter-test-output.sh": [{ project: passing, input: { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "echo hi" }, tool_response: { stdout: "hi" } }, expect: 0, prints: /^$/, what: "leaves short output alone" }],
+  "welcome-once.sh": [{ project: passing, input: { hook_event_name: "SessionStart", source: "startup" }, expect: 0, what: "runs (quiet under verify)" }],
+});
 
 /** The scripts the repo's settings.json runs through run-hook.sh. */
 const wiredHooks = (system, root) => {
@@ -38,13 +79,25 @@ const wiredHooks = (system, root) => {
     .map((command) => command.split(" ").pop());
 };
 
-const runHook = (system, root, script, input) =>
-  system.capture("bash", [join(root, HOOK_RUNNER), script], {
-    cwd: root,
-    input: JSON.stringify({ cwd: root, ...input }),
-    // Quiet and offline: no welcome marker written, no update check, whatever the computer.
-    env: { ...system.env, CLAUDE_PROJECT_DIR: root, CI: "1", BHT_TEAM_NO_UPDATE_NOTICE: "1" },
+const runHook = (system, runner, script, input, project) =>
+  system.capture("sh", [runner, script], {
+    cwd: project,
+    input: JSON.stringify({ cwd: project, ...input }),
+    // Quiet: no welcome marker written, whatever the computer. The guard's override is switched off, so a
+    // person who has it set still sees the guard checked.
+    env: { ...system.env, CLAUDE_PROJECT_DIR: project, CI: "1", BHT_ALLOW_LINT_CONFIG: "0" },
   });
+
+// After a block, run-hook.sh writes its log line in the background (the block must not wait on it), so
+// a check of the log waits a moment for that line.
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const waitFor = (test, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!test() && Date.now() < end) {
+    pause(25);
+  }
+  return test();
+};
 
 const logLines = (system, root) => {
   const path = join(root, LOG_DIR, "hooks.log");
@@ -64,20 +117,40 @@ const checkFiles = (manifest, system, root) => {
   return results;
 };
 
+const firstLine = (text) => (text || "").trim().split("\n")[0];
+
 const checkHooks = (system, root) => {
   const wired = wiredHooks(system, root);
   const results = [{ ok: wired.length > 0, text: wired.length > 0 ? `${wired.length} hooks wired in .claude/settings.json` : "No team hooks in .claude/settings.json (run init again)" }];
-  for (const script of wired) {
-    for (const sample of SAMPLES[script] ?? [{ input: {}, expect: 0, what: "runs" }]) {
-      const before = logLines(system, root);
-      const result = runHook(system, root, script, sample.input);
-      const logged = logLines(system, root) > before;
-      const ok = result.status === sample.expect && logged;
-      results.push({ ok, text: `${script} ${sample.what}${ok ? "" : ` (exit ${result.status}, expected ${sample.expect}${logged ? "" : ", nothing logged"}): ${(result.stderr || "").trim().split("\n")[0]}`}` });
-    }
+  if (wired.length === 0 || !system.exists(join(root, HOOK_RUNNER))) {
+    return results;
   }
-  const broken = runHook(system, root, "no-such-hook.sh", { hook_event_name: "PreToolUse", tool_name: "Edit" });
-  results.push({ ok: broken.status === 2, text: broken.status === 2 ? "A missing hook script blocks (fails closed)" : `A missing hook script did not block (exit ${broken.status})` });
+  const runner = join(root, HOOK_RUNNER);
+  const sample = makeSample(system, root);
+  try {
+    const known = samples(sample);
+    for (const script of wired) {
+      for (const each of known[script] ?? [{ project: sample.passing, input: {}, expect: 0, what: "runs" }]) {
+        const before = logLines(system, root);
+        const result = runHook(system, runner, script, each.input, each.project);
+        const logged = waitFor(() => logLines(system, root) > before);
+        const printed = !each.prints || each.prints.test(result.stdout.trim());
+        const ok = result.status === each.expect && logged && printed;
+        const why = [result.status === each.expect ? null : `exit ${result.status}, expected ${each.expect}`, logged ? null : "nothing logged", printed ? null : "it did not print what a working hook prints"].filter(Boolean).join(", ");
+        results.push({ ok, text: `${script} ${each.what}${ok ? "" : ` (${why}): ${firstLine(result.stderr)}`}` });
+      }
+    }
+    const edit = toolInput("PreToolUse", "Edit", join(sample.passing, "src", "index.ts"));
+    const guard = runHook(system, sample.brokenRunner, "guard-lint-config.sh", edit, sample.passing);
+    const named = guard.stderr.includes("BHT_ALLOW_LINT_CONFIG=1");
+    // Its log line comes in the background; it is waited for so the sample can be removed whole.
+    waitFor(() => system.exists(sample.brokenLog));
+    results.push({ ok: guard.status === 2 && named, text: guard.status === 2 && named ? "A guard whose script is missing blocks and names the override (fails closed)" : `A guard whose script is missing did not block and name the override (exit ${guard.status}): ${firstLine(guard.stderr)}` });
+    const lint = runHook(system, sample.brokenRunner, "lint-on-write.sh", toolInput("PostToolUse", "Write", join(sample.passing, "src", "index.ts")), sample.passing);
+    results.push({ ok: lint.status === 0, text: lint.status === 0 ? "Any other hook whose script is missing lets the action through (fails open)" : `A lint hook whose script is missing stopped the action (exit ${lint.status}): ${firstLine(lint.stderr)}` });
+  } finally {
+    sample.remove();
+  }
   return results;
 };
 

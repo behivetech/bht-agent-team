@@ -23,8 +23,9 @@ init      Run inside your repo. Shows every file and line it would add, then, on
   --branch    The branch for the pull request (default: bht/agent-team).
   --yes       Confirm without a prompt (for scripts); the changes are still printed first.
 
-verify    Checks a repo's copy of the team: the files, each hook firing (and a broken one blocking),
-          every agent and skill loading, and a sample issue walking the label states.
+verify    Checks a repo's copy of the team: the files, each hook doing its job in a repo set up for
+          the team (a broken guard blocking, any other broken hook letting the action through), every
+          agent and skill loading, and a sample issue walking the label states.
   --live      Walk a real sample issue in GitHub; it opens one and closes it again.
 
 update    For the bht-team plugin installed in Claude Code: shows what's new, then updates the plugin
