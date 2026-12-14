@@ -68,7 +68,7 @@ body:
       label: Gates
       description: Which approvals this needs before build. Add the matching label too.
       options:
-        - label: "needs-design: UI work, ux designs it in Figma first"
+        - label: "needs-design: UI work that needs a design first (only in a repo with a design step)"
         - label: "needs-contract: schema, API or auth change, backend opens a contract PR first"
   - type: textarea
     id: blockers

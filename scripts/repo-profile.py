@@ -273,7 +273,7 @@ def report(root):
         "missing": sorted(k for k in flat_found if k not in flat_stored),
         "drift": drift(flat_stored, flat_found, stored),
         "needsOwner": [k for k in ("branches.base", "compliance.data", "compliance.regimes",
-                                   "compliance.vendors", "compliance.codexAllowed", "compliance.codexApp") if k not in flat_stored],
+                                   "compliance.vendors", "compliance.codexApp") if k not in flat_stored],
         "suggestions": {"vendors": suggest_vendors(root), "personalFields": suggest_personal_fields(root)},
     }
 

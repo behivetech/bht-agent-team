@@ -2,18 +2,18 @@
 
 ## What it is
 
-Figma is a design tool that runs in your browser. You use it to draw an app's screens before anyone builds them. In this team, the design agent draws each feature's screens in your Figma file through the Figma connector, and you approve them before any code is written.
+Figma is a design tool that runs in your browser. You use it to draw an app's screens before anyone builds them. In this team, the design agent draws each feature's screens in your Figma file through the Figma connector, and you approve them before any code is written. This guide is for a repo whose profile says the agent designs (`"design": { "by": "agent" }`). A team with its own designers needs none of it: with `"by": "supplied"` the design team posts each design as a link on the issue and approves it, in Figma or in any tool. With `"design": "none"` there's no design step at all.
 
 ## Why you need it
 
-A design step catches layout, flow and wording problems while they cost minutes to fix, not a build and a review round. You see and approve what will be built before any agent writes code. Screens stay consistent because they're built from shared components and tokens, and the approved frames become the spec that the builder and the reviewer both check. The cost is one design step per feature, plus the time you take to approve it. Without Figma connected, an issue labeled `needs-design` has nowhere to go.
+A design step catches layout, flow and wording problems while they cost minutes to fix, not a build and a review round. You see and approve what will be built before any agent writes code. Screens stay consistent because they're built from shared components and tokens, and the approved frames become the spec that the builder and the reviewer both check. The cost is one design step per feature, plus the time you take to approve it. When the agent designs and Figma isn't connected, an issue labeled `needs-design` has nowhere to go.
 
 ## Steps
 
 **A. A Figma account**
 
 1. Open https://www.figma.com/signup and sign up, or sign in if you have an account (you do any two-factor yourself).
-2. You can start on the free plan. Figma caps how often the connector may read your files on the free plan and on View or Collab seats, so a design step on every feature soon needs a paid plan with a **Full** or **Dev** seat. Figma's page lists the current limits: https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/
+2. You can start on the free plan. Figma caps how often the connector may read your files, by plan and by seat. When this guide was last checked against Figma's page (December 2026), the free Starter plan and a View or Collab seat on any plan allowed 20 tool calls a month, and a **Full** or **Dev** seat allowed 200 a day on the Professional and Organization plans and 600 a day on Enterprise, with a per-minute cap as well. So a design step on every feature soon needs a paid plan with a **Full** or **Dev** seat. Figma may change these at any time; its page has the current limits: https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/
 
 **B. Connect Figma to Claude**
 
@@ -32,13 +32,13 @@ A design step catches layout, flow and wording problems while they cost minutes 
 
 ## Check it worked
 
-In a session where the connector is on, ask: "use Figma's whoami tool and tell me which account and plan you see". You should see your Figma account and its plan. Then ask the agent to open the design file from `CLAUDE.md`; it should name the file's pages.
+In a session where the connector is on, ask: "use Figma's whoami tool and tell me which account and plan you see". You should see your Figma account and its plan. Then ask the agent to open the design file your profile names (`design.file` in `.claude/bht-profile.json`); it should name the file's pages.
 
 ## Common errors
 
 - **The agent says it has no Figma tools:** the connector isn't connected, or it's off for this cloud environment. Do step 3, and step 4 for cloud sessions, then start a new session.
 - **`You don't have access to this file`** or a not-found error on the file link: the file belongs to a different Figma account from the one the connector signed in with. Share the file with that account (**Share** → invite the address), or sign the connector in with the account that owns it.
-- **A message about a tool call limit or a rate limit:** the free plan's or your seat's monthly allowance for reading files is used up. It resets with your plan's monthly cycle; a **Full** or **Dev** seat on a paid plan raises it (step 2).
+- **A message about a tool call limit or a rate limit:** your allowance for reading files is used up: a monthly one on the free plan and on a View or Collab seat, a daily one on a **Full** or **Dev** seat (step 2). It resets with that cycle; a **Full** or **Dev** seat on a paid plan raises it.
 - **`claude: command not found`** in step 5: Claude Code isn't installed on this computer. The local Claude guide has the steps.
 
 *Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

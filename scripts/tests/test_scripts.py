@@ -86,10 +86,17 @@ class TwoPasses(unittest.TestCase):
 class ScanMode(unittest.TestCase):
     """--scan with GitHub stubbed out: the App-path guards, no Codex, no budget."""
     TOKEN = "ghp_" + "b" * 31
+    # The profile every test starts from: version 2, with Codex named as the second opinion.
+    NAMED = {"version": 2, "secondOpinion": {"tool": "codex"}}
+    DOC = ".claude/bht-compliance.md"
 
     def run_scan(self, diff, profile=None, requests=0, risk="normal", search_ok=True, limits=None, scan=True,
-                 wording="@codex review"):
+                 wording="@codex review", whole_profile=None, doc=None, phi=False):
+        """`profile` is laid over NAMED; `whole_profile` replaces it; `doc` is the compliance doc on the base
+        branch (None: the base branch has none)."""
         import io, contextlib
+        profile = whole_profile if whole_profile is not None else {**self.NAMED, **(profile or {})}
+        self.asked = []
         saved = (cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, cr.find_bin, sys.argv)
         now = cr.datetime.now(cr.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.searches = []
@@ -98,6 +105,9 @@ class ScanMode(unittest.TestCase):
             {"body": "@codex review", "created_at": "2000-01-01T00:00:00Z"}]
 
         def fake_get(path, accept=""):
+            self.asked.append(path)
+            if "/contents/" in path:
+                return ("ok", doc) if doc is not None and f"/contents/{self.DOC}?ref=base" in path else ("missing", "")
             if path.startswith("search/"):
                 if not search_ok:
                     return "error", ""
@@ -108,11 +118,11 @@ class ScanMode(unittest.TestCase):
                 return "ok", json.dumps(comments)
             return "ok", diff
         cr.github_get = fake_get
-        cr.base_profile = lambda repo, pr: (profile if profile is not None else {}, "a" * 40)
+        cr.base_profile = lambda repo, pr: (profile, "a" * 40, "base")
         cr.repo_slug = lambda given: "o/r"
         cr.snapshot_from_sessions = lambda: (limits, cr.time.time() if limits else None)
         cr.find_bin = lambda: None  # no CLI anywhere, as in the cloud
-        sys.argv = ["codex-review.py", "1"] + (["--scan"] if scan else []) + ["--risk", risk]
+        sys.argv = ["codex-review.py", "1"] + (["--scan"] if scan else []) + ["--risk", risk] + (["--phi"] if phi else [])
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
@@ -191,14 +201,108 @@ class ScanMode(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("too large", out)
 
-    def test_profile_gates_still_apply(self):
-        diff = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
-        code, out = self.run_scan(diff, {"compliance": {"codexAllowed": False}})
-        self.assertEqual((code, "may not see diffs" in out), (3, True))
-        code, out = self.run_scan(diff, {"compliance": {"data": ["health"]}})
-        self.assertEqual((code, "health data" in out), (3, True))
-
     CLEAN = "diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n"
+    VENDORS = ("## Vendors that receive personal data\n\n"
+               "| Vendor | Fields it receives | Purpose | DPA | BAA (health only) |\n| --- | --- | --- | --- | --- |\n"
+               "| Clerk | email | auth | yes, 2026-01-05 | yes, 2026-01-05 |\n{row}\n\n## Repo-specific rules\n")
+
+    def test_nothing_is_sent_unless_the_base_profile_names_the_tool(self):
+        """Issue #22: `secondOpinion: none` sends no diff anywhere, on either path."""
+        unnamed = [{"version": 2, "secondOpinion": "none"}, {"version": 2}, {},
+                   {"version": 2, "secondOpinion": {"tool": "another"}}, {"version": 2, "secondOpinion": {}},
+                   {"version": 2, "secondOpinion": "codex"}, {"version": True, "secondOpinion": {"tool": "codex"}}]
+        for whole in unnamed:
+            for scan in (True, False):
+                code, out = self.run_scan(self.CLEAN, whole_profile=whole, scan=scan)
+                self.assertEqual(code, 3, whole)
+                self.assertIn("CODEX: skipped: no second opinion is set up", out, whole)
+                self.assertEqual(self.asked, [], "the diff is not even fetched")
+        code, out = self.run_scan(self.CLEAN, whole_profile={"version": 2, "secondOpinion": {"tool": "codex"}})
+        self.assertEqual(code, 0)
+
+    def test_a_profile_in_the_old_format_names_no_tool(self):
+        """The old permission key is not read: an old profile is taken at its defaults, where no diff leaves."""
+        for old in [{"version": 1, "compliance": {"codexAllowed": True}}, {"compliance": {"codexAllowed": True}},
+                    {"version": 1, "secondOpinion": {"tool": "codex"}}]:
+            code, out = self.run_scan(self.CLEAN, whole_profile=old)
+            self.assertEqual(code, 3, old)
+            self.assertIn("names no second-opinion tool", out)
+            self.assertIn("old format, and /bht-team:setup-project upgrades it", out)
+        code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAllowed": False}})
+        self.assertEqual(code, 0, "version 2 has no such key, and nothing reads it")
+        self.assertNotIn("codexAllowed", (SCRIPTS / "codex-review.py").read_text())
+
+    def test_health_data_needs_the_agreement_in_the_compliance_doc(self):
+        """Naming the tool is not enough with health data: its row in the doc on the base branch records the BAA."""
+        health = {"compliance": {"data": ["health"]}}
+        covered = self.VENDORS.format(row="| OpenAI (Codex) | diffs | second opinion | yes, 2026-02-01 | yes, 2026-02-01 |")
+        saved = os.environ.pop("CODEX_PHI_ALLOWED", None)
+        try:
+            code, out = self.run_scan(self.CLEAN, health)
+            self.assertEqual(code, 3)
+            self.assertIn("health data, and the compliance doc on the base branch records no agreement", out)
+            os.environ["CODEX_PHI_ALLOWED"] = "1"
+            rows = ["", "| OpenAI | diffs | second opinion | yes, 2026-02-01 | n/a |",
+                    "| Codex | diffs | second opinion | yes, 2026-02-01 | <yes, date> |",
+                    "| Codex | diffs | second opinion | yes, 2026-02-01 | no |", "| Codex | diffs | second opinion | yes |"]
+            for row in rows:
+                code, out = self.run_scan(self.CLEAN, health, doc=self.VENDORS.format(row=row))
+                self.assertEqual((code, "records no agreement" in out), (3, True), row)
+            code, out = self.run_scan(self.CLEAN, health, doc=None)
+            self.assertEqual((code, "records no agreement" in out), (3, True), "no doc on the base branch")
+            code, out = self.run_scan(self.CLEAN, health, doc=covered)
+            self.assertEqual(code, 0)
+            code, out = self.run_scan(self.CLEAN, doc=covered, phi=True)
+            self.assertEqual(code, 0, "the issue names health data, the profile does not")
+            code, out = self.run_scan(self.CLEAN, phi=True)
+            self.assertEqual((code, "records no agreement" in out), (3, True))
+            del os.environ["CODEX_PHI_ALLOWED"]
+            code, out = self.run_scan(self.CLEAN, health, doc=covered)
+            self.assertEqual((code, "CODEX_PHI_ALLOWED=1 is not set" in out), (3, True))
+        finally:
+            os.environ.pop("CODEX_PHI_ALLOWED", None)
+            if saved is not None:
+                os.environ["CODEX_PHI_ALLOWED"] = saved
+
+    def test_the_profile_is_read_from_the_base_branch_and_must_be_an_object(self):
+        pull = json.dumps({"base": {"ref": "feat/13 x"}, "head": {"sha": "b" * 40}})
+        saved, asked = cr.github_get, []
+
+        def answer(shown):
+            def fake(path, accept=""):
+                asked.append(path)
+                return ("ok", pull) if path == "repos/o/r/pulls/1" else shown
+            return fake
+        try:
+            cr.github_get = answer(("ok", json.dumps(self.NAMED)))
+            self.assertEqual(cr.base_profile("o/r", "1"), (self.NAMED, "b" * 40, "feat/13 x"))
+            self.assertEqual(asked[1], "repos/o/r/contents/.claude/bht-profile.json?ref=feat%2F13%20x")
+            cr.github_get = answer(("missing", ""))
+            self.assertEqual(cr.base_profile("o/r", "1"), ({}, "b" * 40, "feat/13 x"))
+            for unreadable in (("ok", "[]"), ("ok", '"none"'), ("ok", "{ not json"), ("error", "")):
+                cr.github_get = answer(unreadable)
+                self.assertIsNone(cr.base_profile("o/r", "1")[0], unreadable)
+        finally:
+            cr.github_get = saved
+
+    def test_the_agreement_is_read_from_the_doc_the_base_profile_names(self):
+        covered = self.VENDORS.format(row="| Codex | diffs | second opinion | yes | Yes (2026-02-01) |")
+        self.assertTrue(cr.agreement_recorded(covered))
+        self.assertFalse(cr.agreement_recorded("Codex is covered by a BAA: yes"), "a sentence is not the row")
+        self.assertFalse(cr.agreement_recorded(covered.replace("| Codex |", "| Codexx |")))
+        asked = []
+        saved = cr.github_get
+        cr.github_get = lambda path, accept="": (asked.append(path), ("ok", covered))[1]
+        try:
+            self.assertTrue(cr.base_agreement("o/r", "release/1.0", {"doc": "docs/compliance.md"}))
+            self.assertEqual(asked, ["repos/o/r/contents/docs/compliance.md?ref=release%2F1.0"])
+            for bad in ("../other/doc.md", "/etc/passwd", "docs/a.md?ref=head", "", 7):
+                self.assertFalse(cr.base_agreement("o/r", "main", {"doc": bad}), bad)
+            self.assertEqual(len(asked), 1, "a path that is not a plain repo path is never fetched")
+            cr.github_get = lambda path, accept="": ("error", "")
+            self.assertFalse(cr.base_agreement("o/r", "main", {}))
+        finally:
+            cr.github_get = saved
 
     def test_weekly_app_cap_refuses_and_offers_the_fallback(self):
         code, out = self.run_scan(self.CLEAN, {"compliance": {"codexAppWeekly": 2, "copilotFallback": True}},
@@ -629,7 +733,7 @@ class CodexFailure(unittest.TestCase):
         names = ("github_get", "base_profile", "repo_slug", "snapshot_from_sessions", "find_bin", "export_tree", "run_codex")
         saved, argv, asked = [getattr(cr, name) for name in names], sys.argv, []
         cr.github_get = lambda path, accept="": ("ok", diff)
-        cr.base_profile = lambda repo, pr: ({}, "a" * 40)
+        cr.base_profile = lambda repo, pr: ({"version": 2, "secondOpinion": {"tool": "codex"}}, "a" * 40, "main")
         cr.repo_slug = lambda given: "o/r"
         cr.snapshot_from_sessions = lambda: (None, None)
         cr.find_bin = lambda: "/nowhere/codex"
@@ -1023,8 +1127,10 @@ class SetupProjectIssueTemplate(unittest.TestCase):
         r, text = self.run_setup(marked)
         self.assertEqual(text, current)
         self.assertIn("replaced with the team's current copy", r.stdout)
-        # The 1.0.0 copy had no marker line: the current template without it.
-        legacy = "".join(current.splitlines(True)[1:])
+        # The 1.0.0 copy had no marker line, and its design gate still said that ux designs in Figma.
+        now = "needs-design: UI work that needs a design first (only in a repo with a design step)"
+        self.assertIn(now, current)
+        legacy = "".join(current.splitlines(True)[1:]).replace(now, "needs-design: UI work, ux designs it in Figma first")
         self.assertEqual(self.run_setup(legacy)[1], current)
 
 
@@ -1063,8 +1169,8 @@ class PlanningProjects(unittest.TestCase):
 
 
 class QaOptIn(unittest.TestCase):
-    """Issue #39: QA is opt-in and never hardcoded. Setup records it in the profile (`qa`); the qa agent and
-    qa-release still read CLAUDE.md `## Release and QA` until they are moved onto the profile."""
+    """Issue #39: QA is opt-in and never hardcoded. Setup records it in the profile (`qa`), and the qa agent and
+    qa-release read it there (issue #22; scripts/tests/test_optional_steps.py holds what `none` does)."""
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
@@ -1095,8 +1201,9 @@ class QaOptIn(unittest.TestCase):
 
     def test_the_qa_guide_covers_every_part(self):
         g = self.text("skills/setup-guides/guides/qa-agent.md")
-        for phrase in ["branch", "QA_BASE_URL", "dedicated QA account", "docs/qa.md", "qa-review", "Network access", "## Release and QA"]:
+        for phrase in ["branch", "QA_BASE_URL", "dedicated QA account", "docs/qa.md", "qa-review", "Network access", "under `qa`"]:
             self.assertIn(phrase, g, phrase)
+        self.assertNotIn("## Release and QA", g)
 
     def test_local_qa_values_are_exported_and_a_shared_auth_instance_is_handled(self):
         g = self.text("skills/setup-guides/guides/qa-agent.md")
@@ -1109,8 +1216,9 @@ class QaOptIn(unittest.TestCase):
 
     def test_qa_release_explains_and_stops_when_off_or_missing(self):
         t = self.text("skills/qa-release/SKILL.md")
-        step0 = t[t.index("## 0. Is QA on?"):t.index("## 1. Read the state")]
-        for phrase in ["anything but `on`", "QA is off for this repo", "setup-project --refresh", "Then stop", "never merges"]:
+        step0 = t[t.index("## 0. Which release steps run"):t.index("## 1. Read the state")]
+        for phrase in ["When `qa` is `none`", "QA skipped: the profile names no QA step", "run `/bht-team:setup-project` again",
+                       "give the two lines and stop", "never merges"]:
             self.assertIn(phrase.lower(), step0.lower(), phrase)
 
     def test_nothing_repo_specific_is_hardcoded_in_the_qa_flow(self):
@@ -1120,7 +1228,8 @@ class QaOptIn(unittest.TestCase):
                               "`main`", "apps/<app>/docs/qa.md", "apps/<app>/node_modules", "Clerk"]:
                 self.assertNotIn(hardcoded, t, (rel, hardcoded))
         agent = self.text("agents/qa.md")
-        for recorded in ["the head branch", "the target branch", "the path the section names", "anything but `on`"]:
+        for recorded in ["the head branch", "the target branch", "the path `qa.notes` gives", "`branches.staging`",
+                         "`branches.production`"]:
             self.assertIn(recorded, agent, recorded)
 
     def test_the_starter_notes_keep_the_numbered_sections_the_agent_reads(self):
@@ -1131,7 +1240,8 @@ class QaOptIn(unittest.TestCase):
 
 
 class FigmaOptIn(unittest.TestCase):
-    """Issue #40: the Figma design step is opt-in, explained first, and work-issue never sends needs-design to ux when it's off."""
+    """Issue #40: the Figma design step is opt-in, explained first, and work-issue sends needs-design to ux only when
+    the profile says the agent designs (issue #22; scripts/tests/test_optional_steps.py holds the three values)."""
     def text(self, rel):
         return (REPO_ROOT / rel).read_text()
 
@@ -1152,14 +1262,16 @@ class FigmaOptIn(unittest.TestCase):
         self.assertIn("record it as `design.file`", step)
         self.assertIn("figma.md", step)
 
-    def test_work_issue_routes_needs_design_to_ux_only_when_figma_is_on(self):
+    def test_work_issue_routes_needs_design_to_ux_only_when_the_agent_designs(self):
         t = self.text("skills/work-issue/SKILL.md")
         rows = [l for l in t.splitlines() if l.startswith("| `needs-design`")]
         self.assertEqual(len(rows), 2, rows)
-        off = next(r for r in rows if "not on" in r)
-        self.assertNotIn("bht-team:ux", off)
-        self.assertIn("never launch `bht-team:ux`", t)
-        self.assertIn("drop the label or attach a design", t)
+        supplied, agent = rows
+        self.assertIn("`design.by` is `supplied`", supplied)
+        self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
+        self.assertIn("`design.by` is `agent`", agent)
+        self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
+        self.assertEqual(t.count("Never launch `bht-team:ux`"), 2, "once for supplied, once for none")
 
     def test_ux_reports_a_missing_connector_with_the_guide(self):
         t = self.text("agents/ux.md")
@@ -1172,12 +1284,12 @@ class FigmaOptIn(unittest.TestCase):
         for phrase in ["figma.com/signup", "**Connectors**", "https://mcp.figma.com/mcp", "New design file", "UI kit", "under `design`"]:
             self.assertIn(phrase, g, phrase)
 
-    def test_figma_off_still_lets_the_contract_row_run(self):
+    def test_a_supplied_design_still_lets_the_contract_row_run(self):
         t = self.text("skills/work-issue/SKILL.md")
-        off = next(l for l in t.splitlines() if l.startswith("| `needs-design`") and "not on" in l)
-        self.assertNotIn("**gate**", off)
-        self.assertIn("`needs-contract` row below", off)
-        self.assertIn("when the repo has Figma on", self.text("skills/issue-spec/SKILL.md"))
+        supplied = next(l for l in t.splitlines() if l.startswith("| `needs-design`") and "`supplied`" in l)
+        self.assertNotIn("**gate**", supplied)
+        self.assertIn("`needs-contract` row below", supplied)
+        self.assertIn("the contract step still runs this time", t)
 
 
 class ComponentsFirst(unittest.TestCase):

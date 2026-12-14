@@ -1,6 +1,6 @@
 ---
 name: qa-release
-description: QA a release. Runs the qa agent on the release pull request (the head and target branches CLAUDE.md `## Release and QA` names), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. When QA is off or not set up, explains how to turn it on and stops.
+description: Prepare a release for the owner's merge. Runs the qa agent on the release pull request (from `branches.staging` into `branches.production` in the repo's profile), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. QA and the deploy step run only when the profile names them, and with `qa` or `hosting` set to `none` that step is reported as skipped in one line.
 argument-hint: <pr number> [--repo owner/name]
 allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read, Grep, Glob
 ---
@@ -9,16 +9,23 @@ allowed-tools: Bash(gh *), Bash(test *), Bash(*/scripts/issue-labels.sh *), Read
 
 Run QA on pull request $0. You are the orchestrator; the `bht-team:qa` agent does the checking. Load the issue-spec skill if it is not already in context. Everything goes over `gh api` REST; the cloud proxy rejects `gh pr` and `gh issue`. `gh api` has no `--repo` flag: when `--repo owner/name` is given, run every command with `GH_REPO=owner/name` set and pass `--repo` only to `issue-labels.sh`.
 
-## 0. Is QA on?
+## 0. Which release steps run
 
-Read the `## Release and QA` section of the repo's CLAUDE.md before anything else. QA is on when the section says `QA agent: on` (or, in a section written before that line existed, has no `QA agent:` line); any other `QA agent:` value, such as `yes`, counts as off and fills every one of these lines with a real value, no `<placeholder>`: app under test, release head branch, release target branch, QA notes, and the three variable names (staging site URL, QA account email, QA account password).
+Read the repo's profile, `.claude/bht-profile.json`, before anything else, and never `CLAUDE.md` for these settings. A release has two optional steps, and each key is the word `none` or one object (issue-spec, "Optional steps", says how a missing key and a profile in the old format read):
 
-When the section is missing, its `QA agent:` line says anything but `on`, or any of those lines is missing or a placeholder, change nothing (no label, no claim, no comment) and tell the user, starting with `QA is off for this repo` and the reason (no section, off, or which lines are missing), then:
+- **`qa`**, the QA step: the app under test (`qa.app`), the QA notes (`qa.notes`) and the names of three environment variables: the staging site URL (`qa.baseUrlEnv`), the QA account email (`qa.emailEnv`) and the QA account password (`qa.passwordEnv`).
+- **`hosting`**, the deploy step: the host (`hosting.provider`) and, when recorded, the command that deploys production (`hosting.productionCommand`).
 
-- What the QA agent would do: before a release it opens the staging site in a real browser and signs in with a test account, checks each shipped issue's acceptance criteria and a smoke checklist with a screenshot per check, posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`. It never merges.
-- How to turn it on: run `/bht-team:setup-project --refresh` and say yes to the QA agent. It walks through setup-guides `qa-agent.md` (the branches, the staging address, a dedicated QA account, the QA notes, the labels, the cloud variables and allowed hosts) and records the names in `## Release and QA`.
+The release pull request goes from `branches.staging` (the head branch) into `branches.production` (the target branch), each with the default the profile's guide gives when the key is missing.
 
-Then stop. Below, "the head branch", "the target branch" and "the QA variables" mean the values recorded in that section.
+Report both steps on every run, one line each, so nobody has to wonder whether a step ran:
+
+- **QA.** When `qa` is `none`, say `QA skipped: the profile names no QA step`, change nothing (no label, no claim, no comment), and run no agent. That is a normal result, not a failure, and it never blocks the release: the owner merges without a QA report. Then say, once:
+  - What the QA agent would do: before a release it opens the staging site in a real browser and signs in with a test account, checks each shipped issue's acceptance criteria and a smoke checklist with a screenshot per check, posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`. It never merges.
+  - How to turn it on: run `/bht-team:setup-project` again and say yes to QA. It walks through setup-guides `qa-agent.md` (the branches, the staging address, a dedicated QA account, the QA notes, the labels, the cloud variables and allowed hosts) and records the names in the profile under `qa`.
+- **Deploy.** When `hosting` is `none`, say `deploy skipped: the profile names no host`, and look for no preview and no deploy command. Otherwise name the step: the host and, when the profile records it, `hosting.productionCommand`, and say that the owner starts the deploy once the release is merged. This skill never deploys, and an agent runs that command only when a person gives it permission for that one deploy. Reason: a deploy changes what users see, so it is a person's choice each time.
+
+With `qa` set to `none`, give the two lines and stop: steps 1 to 5 are the QA run. Otherwise go on, and give the deploy line with the outcome in step 4. Below, "the head branch", "the target branch" and "the QA variables" mean the values the profile records.
 
 ## 1. Read the state
 
@@ -84,7 +91,7 @@ Then release in one command, removing only what you added:
 "${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh" <target> --remove in-progress
 ```
 
-The verdict label lives on the PR only (issue-spec, Labels and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
+The verdict label lives on the PR only (issue-spec, Labels and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. Then the deploy line from step 0: `deploy skipped: the profile names no host`, or the host and the command the owner starts once the release is merged. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
 
 ## 5. Blocked
 

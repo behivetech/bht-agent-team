@@ -36,16 +36,16 @@ An epic holds what the children share: the brief, the users, every cross-cutting
 
 | Label | Meaning | Who moves it on |
 | --- | --- | --- |
-| `needs-design` | ux must design it first, when the repo has Figma on (CLAUDE.md `## Design`); otherwise work-issue asks the owner to drop the label or attach a design | ux, to `design-review` |
+| `needs-design` | a design is needed before the build. Who makes it is `design` in the profile (Optional steps, below): the ux agent in Figma (`by: agent`), or the repo's design team, as a link on the issue (`by: supplied`). With `design: none` there is no design gate and planning never applies this label | `by: agent`: ux, to `design-review`. `by: supplied`: the design team posts the link, and that team or the owner adds `design-approved` |
 | `needs-contract` | backend must open a contract PR first | backend, to `contract-review` |
 | `ready` | no gates | any builder |
-| `design-review` | frames posted, waiting on the human | human, adds `design-approved` |
+| `design-review` | the ux agent's frames are posted, waiting on the human | human, adds `design-approved` |
 | `contract-review` | contract PR open, waiting on the human | human, adds `contract-approved` |
 | `design-approved` / `contract-approved` | a gate is passed | human only (an agent only when the owner explicitly asks) |
 | `in-progress` | an agent is working on it right now, at any step (design, contract, build, fix), or the build is pushed and is being reviewed and fixed before its PR is opened | ux and backend in contract mode, at their handoff; for a build, `/work-issue`, when it opens the PR |
 | `in-review` | PR open, which happens only once the review of the pushed branch is clean | CI and e2e-runner report, the reviewer posts one updated verdict after a cycle of changes that warrants a second review (a non-trivial fix after red CI, changes the owner asked for, a high-risk PR), otherwise the verdict posted when the PR opened stands; human merges, which closes it |
-| `run-e2e` | start the PR's end-to-end run in CI; the `e2e` check and its comment carry the result | e2e-runner or the builder adds it; CI reads it |
-| `qa-review` | a release PR (head into target, CLAUDE.md `## Release and QA`) is waiting on QA | the repo's release workflow, or the owner, adds it; `qa` agent, to `qa-passed` or `qa-failed` |
+| `run-e2e` | start the PR's end-to-end run in CI, in a repo whose profile names this label as `e2e.label`; the `e2e` check and its comment carry the result | e2e-runner or the builder adds it; CI reads it |
+| `qa-review` | a release PR (`branches.staging` into `branches.production` in the profile) is waiting on QA, in a repo whose profile has a `qa` object | the repo's release workflow, or the owner, adds it; `qa` agent, to `qa-passed` or `qa-failed` |
 | `qa-passed` / `qa-failed` | the QA report on the release PR says pass or fail | `qa` agent only; the owner decides on the report and merges |
 | `blocked` | cannot proceed | whoever hits the block, with a handoff saying why |
 
@@ -54,6 +54,25 @@ A build goes `in-progress` (building, then pushed and under private review, with
 Gates run in parallel. No build starts until every gate the issue has is approved. A builder that finds the contract or frames wrong sends the issue back to the matching review label rather than changing the approved thing.
 
 The QA labels live on the release pull request, not on an issue: `qa-review` is on it while the `qa` agent has not reported, and exactly one of `qa-passed` and `qa-failed` replaces it. The agent never merges; the owner does, after reading the report.
+
+## Optional steps
+
+Five steps run only when the repo's profile, `.claude/bht-profile.json`, names a tool for them. Each key is the word `none` or one object with that step's settings (the guide to every key is `.claude/bht-profile.md`):
+
+| Key | The step | When it is `none` |
+| --- | --- | --- |
+| `design` | A design before the build: `{ "by": "agent" }`, the ux agent designs in Figma (`design.file` is the file); `{ "by": "supplied" }`, the repo's design team supplies it as a link on the issue | No design gate. Planning never applies `needs-design`, and work goes straight to the build |
+| `secondOpinion` | An outside review of a pull request by a second tool (`{ "tool": "codex" }`), asked for by the reviewer | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company |
+| `e2e` | End-to-end tests on a pull request | The pull request opens without waiting for an end-to-end run, and the handoff says the step was skipped |
+| `qa` | The qa agent checks the release pull request on the staging site | Release preparation (`/bht-team:qa-release`) reports QA as skipped |
+| `hosting` | Where the app is hosted, and the commands that deploy | Release preparation reports the deploy step as skipped, and no agent looks for a preview |
+
+Every agent and skill reads these keys the same way, and never from `CLAUDE.md`:
+
+- **`none` skips the step, out loud.** Say it in one line that names the step and the reason, such as `e2e skipped: the profile names no end-to-end tool`, and go on. It is never an error, it never blocks, and it is never silent: a team without a tool is not stopped, and nobody has to wonder whether a step ran.
+- **No key means `none`.** So does a repo with no profile. Reason: no step may wait on a tool the repo has not named.
+- **A profile in the old format** (`"version": 1`, or no `version`) reads as `none` for `design`, `secondOpinion`, `qa` and `hosting`, whatever its other keys or `CLAUDE.md` say. End-to-end tests are the one step it can name: with an `e2e` object they stay on. Say once, in one line, that the profile is in the old format and that `/bht-team:setup-project` upgrades it.
+- **Naming a tool is not permission to act for the person.** Approving a design stays the person's step. With `hosting` set, an agent names the deploy command and runs it only when a person gives it permission for that one deploy. With `secondOpinion` set and health data declared, no diff leaves until the compliance doc records an agreement that covers the tool. Reason: a gate an agent can open for itself is not a gate.
 
 ## Pull request base
 

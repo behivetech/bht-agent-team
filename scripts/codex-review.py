@@ -371,19 +371,89 @@ def github_get(path, accept="application/vnd.github+json"):
 
 def base_profile(repo, pr):
     """The profile on the PR's base branch, read from the same repo as the diff so a PR cannot
-    loosen its own rules. Returns (profile, head sha); profile is None when it could not be read."""
+    loosen its own rules. Returns (profile, head sha, base branch); profile is None when it could not
+    be read or is not a JSON object, and {} when the base branch has none."""
     status, pull = github_get(f"repos/{repo}/pulls/{pr}")
     if status != "ok":
-        return None, None
+        return None, None, None
     pull = json.loads(pull)
-    status, shown = github_get(f"repos/{repo}/contents/.claude/bht-profile.json?ref={pull['base']['ref']}",
+    base = pull["base"]["ref"]
+    status, shown = github_get(f"repos/{repo}/contents/.claude/bht-profile.json?ref={quote(base, safe='')}",
                                "application/vnd.github.raw+json")
     if status == "missing":
-        return {}, pull["head"]["sha"]
+        return {}, pull["head"]["sha"], base
     try:
-        return (json.loads(shown) if status == "ok" else None), pull["head"]["sha"]
+        profile = json.loads(shown) if status == "ok" else None
     except ValueError:
-        return None, None
+        return None, None, None
+    return (profile if isinstance(profile, dict) else None), pull["head"]["sha"], base
+
+
+TOOL = "codex"
+
+
+def second_opinion_tool(profile):
+    """The second-opinion tool the base branch's profile names (`secondOpinion.tool`), else None.
+    Naming the tool is the permission to send it the diff, so everything else reads as "no": the word
+    `none`, no key, no profile, a tool this script is not, and a profile in the old format (no
+    `"version": 2`), which is read at its defaults, where no diff leaves for a second opinion."""
+    version = profile.get("version")
+    if isinstance(version, bool) or version != 2:
+        return None
+    named = profile.get("secondOpinion")
+    tool = named.get("tool") if isinstance(named, dict) else None
+    return tool if tool == TOOL else None
+
+
+def no_tool_reason(profile):
+    """Why nothing is sent when the profile names no tool, in one line."""
+    reason = "skipped: no second opinion is set up: the profile on the base branch names no second-opinion tool (secondOpinion)"
+    if profile and profile.get("version") != 2:
+        reason += "; that profile is in the old format, and /bht-team:setup-project upgrades it"
+    return reason
+
+
+DOC_PATH = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
+# The tool's row in the compliance doc is named after the tool or after its maker.
+TOOL_VENDOR = re.compile(r"\b(codex|openai)\b", re.I)
+
+
+def table_cells(line):
+    """The cells of one Markdown table row, or None when the line is not one."""
+    line = line.strip()
+    if not line.startswith("|"):
+        return None
+    return [cell.strip() for cell in line.strip("|").split("|")]
+
+
+def agreement_recorded(doc):
+    """True when the compliance doc's vendor table has a row for the tool whose BAA cell starts with
+    `yes`. The template's placeholder (`<yes, date>`), `n/a`, an empty cell and a missing row all read
+    as no: with health data, a diff leaves only for a tool an agreement covers."""
+    column = None
+    for line in doc.splitlines():
+        cells = table_cells(line)
+        if cells is None:
+            column = None
+            continue
+        if column is None:
+            column = next((i for i, cell in enumerate(cells) if cell.upper().startswith("BAA")), None)
+            continue
+        if column < len(cells) and TOOL_VENDOR.search(cells[0]) and re.match(r"yes\b", cells[column], re.I):
+            return True
+    return False
+
+
+def base_agreement(repo, base, compliance):
+    """Whether the compliance doc on the PR's base branch records an agreement that covers the tool.
+    The doc is read from the base branch, like the profile, so a PR cannot write its own permission.
+    A doc that is missing, unreadable or at a path that is not a plain repo path reads as no."""
+    path = compliance.get("doc", ".claude/bht-compliance.md")
+    if not isinstance(path, str) or not DOC_PATH.match(path) or ".." in path.split("/"):
+        return False
+    status, doc = github_get(f"repos/{repo}/contents/{quote(path)}?ref={quote(base, safe='')}",
+                             "application/vnd.github.raw+json")
+    return status == "ok" and agreement_recorded(doc)
 
 
 def export_tree(pr, sha, tmp, dropped=()):
@@ -692,15 +762,21 @@ def main():
     repo = repo_slug(a.repo)
     if not repo:
         say("skipped: no GitHub repo (no origin remote and no --repo)", budget)
-    profile, head = base_profile(repo, a.pr)
+    profile, head, base = base_profile(repo, a.pr)
     if profile is None:
         say("skipped: could not read the pull request or the repo profile on its base branch", budget)
+    if not second_opinion_tool(profile):
+        say(no_tool_reason(profile), budget)
     compliance = profile.get("compliance", {})
-    if compliance.get("codexAllowed") is False:
-        say("skipped: the repo profile says Codex may not see diffs", budget)
     phi = a.phi or "health" in compliance.get("data", [])
+    # With health data, naming the tool is not enough: the agreement that covers it is recorded in its
+    # row of the compliance doc on the base branch. CODEX_PHI_ALLOWED=1 stays as well, because the
+    # agreement covers one account and only the person at this computer knows which one Codex uses here.
+    if phi and not base_agreement(repo, base, compliance):
+        say("skipped: the repo or issue declares health data, and the compliance doc on the base branch "
+            "records no agreement (BAA) that covers Codex", budget)
     if phi and os.environ.get("CODEX_PHI_ALLOWED") != "1":
-        say("skipped: the repo or issue declares health data, and OpenAI is not covered by a BAA", budget)
+        say("skipped: the repo or issue declares health data, and CODEX_PHI_ALLOWED=1 is not set on this computer", budget)
     deferred, note = budget_reason(a, tier, compliance, repo)
     budget += note
     # A budget skip with copilotFallback goes on to the guards: Copilot reads the whole PR, so the

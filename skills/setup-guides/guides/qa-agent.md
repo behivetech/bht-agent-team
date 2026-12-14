@@ -6,13 +6,13 @@ The QA agent checks a release before it reaches your real users. When a release 
 
 ## Why you need it
 
-Automated tests check what someone thought to write a test for. The QA agent uses the site the way a person would, so it catches a broken page, a missing button or a sign-in loop before your users do. It needs four things from you, once: which branches a release goes between, the staging address, a test account it may use, and a short notes file that describes your app. Without them `/qa-release` stops and explains what's missing.
+Automated tests check what someone thought to write a test for. The QA agent uses the site the way a person would, so it catches a broken page, a missing button or a sign-in loop before your users do. It needs four things from you, once: which branches a release goes between, the staging address, a test account it may use, and a short notes file that describes your app. Without them your profile's `qa` stays `none`, and `/qa-release` says in one line that QA is skipped.
 
 ## Steps
 
 **A. The branches**
 
-1. On the release train (the release-train guide), this is already done: a release is the pull request from `staging` into `main`, and the agent has recorded both. Otherwise, tell the agent which branch holds the changes that are about to ship and which branch is production. A release is a pull request from the first into the second. If you have no staging site and release straight to production, the QA agent can't help yet; tell the agent to record `QA agent: off`.
+1. On the release train (the release-train guide), this is already done: a release is the pull request from `staging` into `main`, and the agent has recorded both. Otherwise, tell the agent which branch holds the changes that are about to ship and which branch is production. A release is a pull request from the first into the second. If you have no staging site and release straight to production, the QA agent can't help yet; your profile keeps `qa` as `none`, and a release reports QA as skipped.
 
 **B. The staging address and its variable**
 
@@ -50,8 +50,8 @@ In a cloud session with that environment, run `/qa-release <number>` on an open 
 
 ## Common errors
 
-- **`QA is off for this repo`:** `CLAUDE.md` has no `## Release and QA` section, it says `QA agent: off`, or a line still holds a `<placeholder>`. Run `/bht-team:setup-project --refresh` (`/bht-setup-project --refresh` in a repo with its own copy from `init`) and say yes to the QA agent.
-- **`QA stopped: <NAME> is not set in this environment`:** that variable isn't in the cloud environment, or its name differs from the one in `CLAUDE.md`. Add it (step 12) or fix the spelling, then start a new session.
+- **`QA skipped: the profile names no QA step`:** your repo's profile, `.claude/bht-profile.json`, says `"qa": "none"` or has no `qa` key (a profile written before version 2 counts as `none` too). That's a choice, not a fault: the release goes on without a QA report. To turn QA on, run `/bht-team:setup-project` again (`/bht-setup-project` in a repo with its own copy from `init`) and say yes to QA.
+- **`QA stopped: <NAME> is not set in this environment`:** that variable isn't in the cloud environment, or its name differs from the one in your profile (`qa.baseUrlEnv`, `qa.emailEnv` or `qa.passwordEnv` in `.claude/bht-profile.json`). Add it (step 12) or fix the spelling, then start a new session.
 - **`QA stopped: the staging site URL variable does not match the staging site in the QA notes`:** the address in the variable and the one in section 2 of your QA notes differ. Make them the same; the agent never tests a site the notes don't name.
 - **Every row fails at sign-in, and the screenshot shows a code prompt:** the QA account has two-factor or email verification on. Turn it off for that account (step 6).
 - **`no screenshot published` in every Evidence cell:** the session couldn't publish the screenshot page, and the line under the table says why. The pull request keeps `qa-review`; run `/qa-release` again once that's fixed.

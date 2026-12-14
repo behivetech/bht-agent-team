@@ -15,6 +15,10 @@ For a single feature, `/bht-team:plan-feature` is enough. This skill is for one 
 
 - The plan: the file, issue or description given. Note what it calls decided, open, phased and out of scope.
 - The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it is missing, or still holds the template's placeholder, stop and ask the owner which Project the work goes in; offer to draft the section. Never guess a Project.
+- The design step: read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
+  - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
+  - `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
+  - `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <link>` line on the issue, and that team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
 - Who owns the repo: `gh api repos/{owner}/{repo} --jq .owner.type`. An organization gets issue types; a personal account gets title prefixes (planning-breakdown, Org or personal repo).
 - What already exists: `gh api 'repos/{owner}/{repo}/issues?state=all&per_page=100'` filtered on the plan's keywords, open Epics (`labels=epic`), and the milestones. Reuse an existing Epic or Feature rather than duplicating it.
 - The repo, only as deep as the breakdown needs: which packages or apps the work touches and what already exists. Delegate a broad sweep to an Explore agent and keep only its conclusions.
@@ -52,7 +56,7 @@ Cross-project blockers: Orders "Selling styles" is blocked by Platform "Shared c
 Not planned here: <what the plan tables or defers, such as phase 2 work it says not to file>
 ```
 
-For each PR unit (Story, or small Feature) give a one-line What, the gate labels, the milestone and `Blocked by` lines; Tasks need only a title. For each Feature with Stories, propose whether it gets a feature branch (planning-breakdown, Feature branches) and whether Story PRs may be merged into it. Mark any Story that looks bigger than one PR, and any container with a single child, and say what to do about it. Then ask for a yes, edits, or a no. A partial yes ("just the Pilot milestone", "only the shared project") is normal; create only what was approved.
+For each PR unit (Story, or small Feature) give a one-line What, the gate labels, the milestone and `Blocked by` lines; Tasks need only a title. The outline above is from a repo whose profile has a design step; with `design: none` no line of the outline says `needs-design`. For each Feature with Stories, propose whether it gets a feature branch (planning-breakdown, Feature branches) and whether Story PRs may be merged into it. Mark any Story that looks bigger than one PR, and any container with a single child, and say what to do about it. Then ask for a yes, edits, or a no. A partial yes ("just the Pilot milestone", "only the shared project") is normal; create only what was approved.
 
 ## 4. Create, top down
 
