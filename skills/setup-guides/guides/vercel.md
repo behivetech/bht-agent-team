@@ -71,7 +71,7 @@ Your app needs somewhere to run, and Vercel is the host this team recommends and
 
 **G. Record it**
 
-13. Tell the agent the project name and your production address. It records Vercel and the deploy commands in your repo's profile, `.claude/bht-profile.json`, under `hosting`, and the project, the production address and automatic deploys off under `## Deploy` in your repo's `CLAUDE.md`.
+13. Tell the agent the project name and your production address. It records Vercel and the deploy commands in your repo's profile, `.claude/bht-profile.json`, under `hosting`, and the project, the production address and automatic deploys off (on, when you asked for it) under `## Deploy` in your repo's `CLAUDE.md`.
 
 ## Check it worked
 

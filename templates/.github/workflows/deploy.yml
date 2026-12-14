@@ -14,8 +14,10 @@
 #      other manager, delete the line.
 #   3. `pnpm install --frozen-lockfile` installs exactly what the lockfile records, and fails when the lockfile
 #      would change. npm: `npm ci`. Another manager: its own command that does the same.
-#   4. `pnpm exec vercel`, three times, runs the `vercel` tool the repo installed. npm: `npm exec -- vercel`.
-#      Another manager: its own way to run an installed tool.
+#   4. `pnpm exec vercel`, three times, runs the `vercel` tool the repo installed, and fails when it is not
+#      installed. npm: `npm exec --no -- vercel`. Keep the `--no`: without it npm, in CI, downloads and runs a
+#      package that is missing, from outside the lockfile, in the step that holds the deploy token. Another
+#      manager: its own way to run an installed tool, in the form that never downloads one.
 # `node-version-file: package.json` reads the repo's Node pin (`devEngines.runtime`). A repo that keeps its Node
 # version in another file names that file there.
 name: Deploy

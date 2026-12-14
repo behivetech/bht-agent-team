@@ -19,6 +19,21 @@ OWNED = ("ciBudget", "manualDeploys", "toolchainPins")
 # The sections of the skill that hold no rule of their own: the reading rule, and the checklist that repeats it.
 NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change")
 PERMISSION = "an agent deploys only when the owner's own message to the main session gives permission for that one deploy"
+MARK = "**In every repo:**"
+# The rules that are not about cost, by the name the skill's list gives each, with words of the line that states it.
+# Each sits in a section whose group can be turned off, and belongs to no group itself.
+KEPT = {
+    "A gate fails closed": "- The gate fails closed:",
+    "Selection reaches every dependent": "- With `futureFlags.affectedUsingTaskInputs`",
+    "A task lists every file it reads": "- A task that reads a file outside its package",
+    "A required check is skipped, never deleted": "- A required check the flow does not need on that PR",
+    "The release pull request runs the full e2e suite": "  - It is never skipped or narrowed because the PRs ran e2e.",
+    "A release pull request that carries commits not on the base branch runs CI": "- A release PR (into `staging`, or `staging` into `main`)",
+    "A change to the e2e harness counts as affecting every app": "- The e2e harness itself",
+    "Vendored code comes from the default branch, after it merges": "- Prefer one PR per piece of work.",
+    "Two builds never write the same output folder at once": "- Never run two turbo builds that write the same `dist/` at once",
+    "A release or publish job is never cancelled halfway": "- **Every workflow has a cancelling `concurrency` group**",
+}
 
 
 def text(rel):
@@ -50,6 +65,39 @@ def sections(rel=SKILL):
 def opening(body):
     """The first paragraph under a heading, where a section says what its rules belong to."""
     return body.strip().split("\n\n", 1)[0]
+
+
+def named(lines, indent):
+    """The bold names that open the list items at one indent, without the mark that ends each."""
+    found = [re.match(r"- \*\*(.+?)\*\*", each.strip()) for each in lines if len(each) - len(each.lstrip()) == indent and each.strip().startswith("- **")]
+    return [name.group(1).rstrip(".,:") for name in found]
+
+
+def kept_in_the_skill():
+    """The names of the skill's one list of rules that are not about cost."""
+    how = sections()["Defaults a repo can change"]
+    return named(how[how.index("- **The rules that are not about cost.**"):].splitlines(), 2)
+
+
+def kept_in_the_reviewer():
+    """The names of the same list as the reviewer repeats it (section 5, item 2)."""
+    lines = text(REVIEWER).splitlines()
+    start = next(i for i, each in enumerate(lines) if each.startswith("   - Any change to workflows, git hooks"))
+    end = next(i for i, each in enumerate(lines) if each.startswith("   - Any change under `.github/workflows` is read line by line"))
+    return named(lines[start + 1:end], 5)
+
+
+def skill_group(start):
+    """The group of the skill's one rule that starts with `start`: none when the line is marked as holding in every
+    repo, else the group its own line names, else the group of its section."""
+    for body in sections().values():
+        found = [each for each in body.splitlines() if each.startswith(start)]
+        if found:
+            assert len(found) == 1, start
+            own = re.search(r"\*\*Group:\*\* `([A-Za-z]+)`", found[0])
+            section = re.match(r"\*\*Group:\*\* `([A-Za-z]+)`", opening(body))
+            return None if MARK in found[0] else own.group(1) if own else section.group(1) if section else "flow"
+    raise AssertionError(start)
 
 
 def reviewer_checks():
@@ -129,8 +177,9 @@ class CiOnPushAllowed(unittest.TestCase):
         self.assertIn("so a pull request cannot turn a group off for itself", sections()["Defaults a repo can change"])
 
     def test_the_contract_already_says_what_off_does(self):
-        self.assertIn("Off: the reviewer accepts a workflow that runs on push.", choices("defaultGroup")["ciBudget"])
-        self.assertIn("With `ciBudget` off the reviewer accepts a workflow that runs on push.", text("templates/bht-profile.md.template"))
+        self.assertIn("Off: the reviewer accepts a workflow that runs on push, and raises none of these rules.", choices("defaultGroup")["ciBudget"])
+        self.assertIn("With `ciBudget` off the reviewer accepts a workflow that runs on push, and raises none of the group's other rules.",
+                      text("templates/bht-profile.md.template"))
 
     def test_the_builders_do_not_bring_a_declined_rule_back(self):
         rules = {rel: line(rel, "- **Rule groups.**") for rel in BUILDERS}
@@ -186,7 +235,7 @@ class DefaultProfile(unittest.TestCase):
             self.assertIn(f"       - `{group}` ({cost}):", text(REVIEWER), group)
             self.assertIn("Reason: cost.", choices("defaultGroup")[group], group)
 
-    def test_every_rule_of_the_skill_names_its_group_and_gives_cost_as_its_reason(self):
+    def test_every_section_of_the_skill_says_what_its_rules_belong_to_and_gives_a_reason(self):
         belongs = {}
         for heading, body in sections().items():
             if heading in NO_RULES:
@@ -194,7 +243,7 @@ class DefaultProfile(unittest.TestCase):
             first = opening(body)
             named = re.match(r"\*\*Group:\*\* `([A-Za-z]+)`", first) or re.match(r"\*\*Belongs to:\*\* the (flow), which is `branches\.flow` in the profile", first)
             self.assertIsNotNone(named, f"`## {heading}` does not say what its rules belong to")
-            self.assertRegex(first, r"\*\*Reason:\*\* cost[.,]", heading)
+            self.assertRegex(first, r"\*\*Reason:\*\* \S", heading)
             belongs[heading] = named.group(1)
         self.assertEqual(belongs, {"Usage budget": "ciBudget", "The release train": "flow", "Each check runs once, at one point in the flow": "ciBudget",
                                    "Labels never start work they are not for": "ciBudget", "Scope every check to what changed (Turborepo)": "ciBudget",
@@ -241,8 +290,8 @@ class UnpinnedAction(unittest.TestCase):
         self.assertLess(next(i for i, each in enumerate(lines) if self.PINNED in each), lines.index(firm))
         groups = line(REVIEWER, "- **Rule groups**:")
         self.assertIn("A rule belongs to a group only where the rule says so", groups)
-        self.assertIn("  - A defect is never a group's rule: a wrong result, a check that guards nothing and a security finding are raised whatever the list says.",
-                      text(REVIEWER))
+        self.assertIn("A wrong result (item 1) and a security finding (item 2) are no group's rule either, and are raised whatever the list says.",
+                      line(REVIEWER, "  - What no group turns off is one list:"))
 
     def test_the_toolchain_pins_are_not_the_action_pins(self):
         pins = [check for check, group in reviewer_checks() if group == "toolchainPins"]
@@ -265,8 +314,8 @@ class UnpinnedAction(unittest.TestCase):
         self.assertIn("- Third-party actions pinned to a full commit sha.", security)
         self.assertNotIn("standards.off", security)
         for rel in BUILDERS:
-            self.assertIn("No group turns off the workflow security checks (every action pinned to a commit sha, least `permissions`)",
-                          line(rel, "- **Rule groups.**"), rel)
+            self.assertIn('No group turns off what that section lists under "What no group turns off": the workflow security checks '
+                          "(every action pinned to a commit sha, least `permissions`)", line(rel, "- **Rule groups.**"), rel)
 
 
 class NoLongerOnlyTighter(unittest.TestCase):
@@ -288,6 +337,11 @@ class NoLongerOnlyTighter(unittest.TestCase):
         deploy = line("templates/CLAUDE.md.template", "The host and the deploy commands are in the profile (`hosting`)")
         self.assertIn("By default nothing deploys on a push or a merge, because every automatic build spends the host's build minutes", deploy)
         self.assertIn("lists `manualDeploys` under `standards.off` in the profile", deploy)
+        # "Whatever the profile says" is said of the deploy alone: the owner's yes follows its group.
+        self.assertIn("Whatever the profile says, an agent deploys only when a person gives it permission for that one deploy. By default no agent adds", deploy)
+        self.assertIn("with that rule's group under `standards.off` the yes is not asked for, and the issue still has to ask for the thing", deploy)
+        self.assertIn("automatic deploys off (on, when you asked for it) under `## Deploy`", text("skills/setup-guides/guides/vercel.md"))
+        self.assertIn("record automatic deploys as on under `## Deploy`", text("skills/setup-project/repo-setup.md"))
         self.assertIn("`ci-cd-standards` (defaults a repo can turn off in its profile, each with cost as its reason:", text("README.md"))
 
 
@@ -341,8 +395,13 @@ class HandedOver(unittest.TestCase):
         self.assertIn("To change them by hand:", header)
         steps = re.findall(r"^#   (\d)\. ", header, flags=re.M)
         self.assertEqual(steps, ["1", "2", "3", "4"])
-        for told in ["`pnpm/action-setup`", "`cache: pnpm`", "`pnpm install --frozen-lockfile`", "`pnpm exec vercel`", "`npm ci`", "`npm exec -- vercel`"]:
+        for told in ["`pnpm/action-setup`", "`cache: pnpm`", "`pnpm install --frozen-lockfile`", "`pnpm exec vercel`", "`npm ci`", "`npm exec --no -- vercel`"]:
             self.assertIn(told, header, told)
+        # `npm exec` without `--no` downloads a missing package in CI, in the step that holds the deploy token.
+        self.assertNotIn("npm exec -- vercel", header)
+        self.assertIn("Keep the `--no`: without it npm, in CI, downloads and runs a", header)
+        self.assertIn("from outside the lockfile, in the step that holds the deploy token", " ".join(header.replace("#", " ").split()))
+        self.assertIn("in the form that never downloads one", " ".join(header.replace("#", " ").split()))
         # Every line of the workflow that names pnpm is under one of the four marks, so none is missed by hand.
         body = template[len(header):].splitlines()
         marks = [i for i, each in enumerate(body) if each.strip().startswith("# pnpm (")]
@@ -357,6 +416,7 @@ class HandedOver(unittest.TestCase):
         self.assertIn("The template is the pnpm version, and its header marks the four places that name pnpm", setup)
         self.assertIn("with `packageManager: pnpm` in the profile copy it as it is", setup)
         self.assertIn("With `packageManager: none` do not copy it", setup)
+        self.assertIn("The `vercel` tool is run in the form that fails when it is not installed and never downloads it, because that step holds the deploy token.", setup)
         for manager in SCHEMA["properties"]["packageManager"]["enum"]:
             self.assertRegex(setup, rf"\b{manager}\b", manager)
         self.assertIn("fitted to the package manager your repo uses", text("skills/setup-guides/guides/vercel.md"))
@@ -376,20 +436,39 @@ class Decisions(unittest.TestCase):
 
     def test_manual_deploys_off_lets_the_host_deploy_and_no_agent(self):
         check = " ".join(check for check, group in reviewer_checks() if group == "manualDeploys")
-        self.assertIn("With `manualDeploys` off, the host's own automatic deploys are not raised, and that is all the group changes.", check)
+        self.assertIn("With `manualDeploys` off, the host's own automatic deploys are not raised, and that is all the group changes: the host's Git deployments, "
+                      "and a deploy job started by a merge into the base branch or by a merge or a push to the staging or production branch, "
+                      "which are branches no agent writes to.", check)
+        # A deploy job that an agent's push would start is under no group: no profile lets it through.
+        agent = "A deploy job that a push to a branch agents push to starts"
+        self.assertIsNone(group_of(agent))
+        for off in every_profile():
+            self.assertTrue(raised(group_of(agent), off), off)
+        self.assertIn("that is an agent deploying, a human gate and a security check at once, and no setting grants it. `manualDeploys` off does not cover it.",
+                      next(each for each, _ in reviewer_checks() if agent in each))
         self.assertIn(f"It gives no agent permission to deploy: {PERMISSION}, so a change that has an agent deploy on its own stays must-fix in every repo.", check)
         self.assertIn("Off: the reviewer stops flagging the host's own automatic deploys, and that is all it does.", choices("defaultGroup")["manualDeploys"])
         skill = sections()["Defaults a repo can change"]
         self.assertIn(f"- **A person's permission for every deploy an agent runs.** An agent deploys only when the owner's own message to the main session "
                       "gives permission for that one deploy, and no setting grants it.", skill)
         self.assertIn("`manualDeploys` in `standards.off` only stops the reviewer flagging the host's own automatic deploys.", skill)
-        self.assertIn("That is all it changes: an agent still deploys only on the owner's permission for that one deploy.", line(SKILL, "- **No automatic deploys.**"))
+        deploys = line(SKILL, "- **No automatic deploys.**")
+        self.assertIn("the host's Git deployments (`git.deploymentEnabled` set to true or left out), and a deploy job started by a merge into the base branch "
+                      "or by a merge or a push to the staging or production branch. Those are branches no agent writes to.", deploys)
+        self.assertIn("That is all it changes: an agent still deploys only on the owner's permission for that one deploy, and a deploy job that a push to "
+                      "a branch agents push to starts stays raised in every repo", deploys)
+        self.assertNotIn("a deploy job that a push or a merge starts", text(SKILL))
+        self.assertIn("A deploy job that a push to a branch agents push to starts is not one of those. Agents push to working branches and feature branches, "
+                      "which is any branch but the base, staging, production and release branches, so the job would deploy code an agent wrote, "
+                      "with the deploy token, and that is an agent deploying.", skill)
+        self.assertIn("which is any branch but the base, staging, production and release branches. The job deploys code an agent wrote, with the deploy token",
+                      next(each for each, _ in reviewer_checks() if agent in each))
         steps = line(REVIEWER, "- **Optional steps**:")
         self.assertIn("an agent deploys only when a person gives it permission for that one deploy, and no key grants it", steps)
         self.assertNotIn("still read against the usage budget", steps)
         for rel in BUILDERS:
             self.assertIn("automatic deploys stay off unless `manualDeploys` is in `standards.off`, and whatever the profile says, you never deploy.", text(rel), rel)
-            self.assertIn("or the rule that you never deploy", line(rel, "- **Rule groups.**"), rel)
+            self.assertIn("the rule that you never deploy, and the rules marked as holding in every repo", line(rel, "- **Rule groups.**"), rel)
             self.assertIn("and no setting grants it", line(rel, "- Never deploy."), rel)
         setup = text("skills/setup-project/repo-setup.md")
         self.assertIn("`manualDeploys` in `standards.off`, written only when they ask for it", setup)
@@ -422,11 +501,97 @@ class Decisions(unittest.TestCase):
     def test_what_no_group_turns_off_is_said_with_its_reason(self):
         how = sections()["Defaults a repo can change"]
         kept = how[how.index("**What no group turns off.**"):]
-        self.assertEqual(len([each for each in kept.splitlines() if each.startswith("- **")]), 3)
-        self.assertEqual(kept.count("Reason:"), 3)
-        self.assertIn("A gate that fails open, a selection that no longer reaches a dependent, a required check that was deleted and a cached result that hides "
-                      "a regression are defects, and each is raised as one in every repo.", kept)
-        self.assertIn("In every repo, because these are defects and not defaults: selection that stops reaching dependents", text(REVIEWER))
+        heads = [each for each in kept.splitlines() if each.startswith("- **")]
+        self.assertEqual([each.split("**")[1] for each in heads],
+                         ["The workflow security checks", "A person's permission for every deploy an agent runs.", "The rules that are not about cost."])
+        # Each of the three, and each rule under the third, gives its reason.
+        self.assertEqual(kept.count("Reason:"), 2 + len(KEPT))
+        for each in kept.splitlines():
+            if each.startswith("  - **"):
+                self.assertIn("Reason:", each, each)
+
+
+class NotAboutCost(unittest.TestCase):
+    """Turning `ciBudget` off turns off the rules whose reason is cost, and no other. The rules that sit in one of its
+    sections for another reason fall under no group: one list in the skill, repeated in full by the reviewer."""
+    REVIEW_NAMED = ("The release pull request runs the full e2e suite", "A release pull request that carries commits not on the base branch runs CI",
+                    "A change to the e2e harness counts as affecting every app", "Vendored code comes from the default branch, after it merges",
+                    "Two builds never write the same output folder at once", "A release or publish job is never cancelled halfway")
+
+    def test_the_skill_keeps_one_list_and_the_reviewer_repeats_it_in_full(self):
+        self.assertEqual(kept_in_the_skill(), list(KEPT))
+        self.assertEqual(kept_in_the_reviewer(), list(KEPT))
+        self.assertLessEqual(set(self.REVIEW_NAMED), set(KEPT))
+        how = sections()["Defaults a repo can change"]
+        self.assertIn("This is the one list of them: the reviewer repeats it in full (its section 5, item 2), and every other place points here.", how)
+        self.assertIn("Ten rules of this skill sit in a section whose group can be turned off, and belong to no group themselves.", how)
+        self.assertEqual(len(KEPT), 10)
+        lead = line(REVIEWER, "   - Any change to workflows, git hooks")
+        self.assertIn('Whatever `standards.off` lists, the rules that skill gives under "What no group turns off" as not about cost. This is that list in full; '
+                      "a breach of any of them is must-fix in every repo, and the finding gives the rule's own reason:", lead)
+
+    def test_every_other_place_points_at_the_list(self):
+        self.assertIn('What no group turns off is one list: ci-cd-standards, "What no group turns off", repeated in full in section 5, item 2.', text(REVIEWER))
+        check = line(SKILL, "- In every repo: walk")
+        self.assertIn('walk "What no group turns off", above, item by item', check)
+        for rel in BUILDERS:
+            self.assertIn("and the rules marked as holding in every repo", line(rel, "- **Rule groups.**"), rel)
+        # No second list: the old short ones are gone.
+        self.assertNotIn("are defects, and each is raised as one in every repo", text(SKILL))
+        self.assertNotIn("because these are defects and not defaults", text(REVIEWER))
+        self.assertNotIn("A defect is never a group's rule", text(REVIEWER))
+
+    def test_each_rule_is_marked_on_its_own_line_with_its_own_reason(self):
+        self.assertIn("A rule marked `**In every repo:**` belongs to no group, whatever section it sits in, and gives its own reason.",
+                      sections()["Defaults a repo can change"])
+        marked = [each for heading, body in sections().items() if heading not in NO_RULES for each in body.splitlines() if MARK in each]
+        self.assertEqual(len(marked), len(KEPT))
+        for name, start in KEPT.items():
+            found = [each for each in marked if each.startswith(start)]
+            self.assertEqual(len(found), 1, name)
+            reason = found[0].split(MARK, 1)[1]
+            self.assertIn(", because ", reason, name)
+            self.assertNotIn("cost", reason, name)
+            self.assertNotIn("**Group:**", found[0], name)
+
+    def test_no_profile_turns_one_of_them_off(self):
+        for name, start in KEPT.items():
+            self.assertIsNone(skill_group(start), name)
+            for off in every_profile():
+                self.assertTrue(raised(skill_group(start), off), (name, off))
+        # The rules beside them are still the group's, and go when the group is off.
+        for start, group in {"- **One CI run per PR.**": "ciBudget", "- **Every job has `timeout-minutes`,**": "ciBudget",
+                             "- Write all the fixes for a round": "ciBudget", "- **No automatic deploys.**": "manualDeploys",
+                             "- Node is pinned once": "toolchainPins"}.items():
+            self.assertEqual(skill_group(start), group, start)
+            self.assertFalse(raised(skill_group(start), {group}), start)
+            self.assertTrue(raised(skill_group(start), set(OWNED) - {group}), start)
+
+    def test_the_release_pull_request_s_full_suite_is_in_the_reviewer_s_flow_list(self):
+        self.assertEqual(group_of("the release pull request's full suite skipped or narrowed"), "flow")
+        self.assertTrue(raised("flow", {"ciBudget"}, "release-train"))
+        self.assertEqual(group_of("with `cancel-in-progress: true`"), "flow")
+
+    def test_the_sections_say_their_marked_rules_are_not_the_group_s(self):
+        note = 'The rules marked as holding in every repo are not about cost and belong to no group ("What no group turns off").'
+        for heading, body in sections().items():
+            if any(MARK in each for each in body.splitlines()) and heading not in NO_RULES:
+                self.assertIn(note, opening(body), heading)
+
+    def test_the_contract_says_what_the_group_covers_and_what_it_never_covers(self):
+        described = choices("defaultGroup")["ciBudget"]
+        covers = ("With it go the rules that keep runs few: each check runs once and only on what changed, a label starts only the work it is for, "
+                  "expensive setup runs only for a job that needs it, and a round of fixes is pushed once.")
+        never = "It never covers a rule that is not about cost."
+        row = line("templates/bht-profile.md.template", "| `ciBudget` | default |")
+        for where in (described, row):
+            self.assertIn("The CI usage budget: nothing runs on every push", where)
+            self.assertIn(covers, where)
+        self.assertIn("| Cost: CI minutes are paid for, and a run nobody reads spends them. |", row)
+        for where in (described, text("templates/bht-profile.md.template")):
+            self.assertIn(never, where)
+            self.assertIn("the other breaches the ci-cd-standards skill lists are raised in every repo, and so are the workflow security checks", where)
+        self.assertTrue(described.endswith("."))
 
 
 if __name__ == "__main__":
