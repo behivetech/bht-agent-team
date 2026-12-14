@@ -1,12 +1,33 @@
 {
   "name": "bht-team",
-  "version": "2.1.0",
-  "description": "An agent team for Claude Code: pm, ux, frontend, backend, reviewer, security-reviewer, re-reviewer, test-runner, e2e-runner and qa subagents, the issue workflow skills that drive them from a planned feature to a reviewed pull request with a person approving each gate, the personal-data and HIPAA compliance skills, and hooks that guard the lint config, lint each written file and trim long test output in a repo set up for the team. It works through the GitHub access you already have; the optional bht-team-extras plugin adds tools that need programs on your computer.",
-  "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
+  "displayName": "BEhive Agent Team",
+  "version": "3.0.0",
+  "description": "A team of ten agents that takes a feature from a GitHub issue to a reviewed pull request. Built for teams shipping React apps on GitHub: it plans the work into issues, designs or follows your design, builds, tests and reviews it with a security pass. A person approves the design, the data contract and every merge into your base branch, and no agent deploys without a person's yes. An opinionated house style is on by default, each rule with its reason, and a repo can turn a rule group off. It needs only Claude Code or Cowork and a GitHub sign-in; the optional bht-team-extras plugin adds tools that need programs on your computer.",
+  "author": {
+    "name": "BEhive Tech",
+    "url": "https://github.com/behivetech"
+  },
+  "homepage": "https://github.com/behivetech/bht-agent-team",
   "repository": "https://github.com/behivetech/bht-agent-team",
   "license": "MIT",
-  "homepage": "https://github.com/behivetech/bht-agent-team#readme",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/behivetech/bht-agent-team#readme",
   "supportUrl": "https://www.behivetech.com/contact",
-  "network": { "hosts": ["api.github.com", "registry.npmjs.org"] },
-  "keywords": ["agents", "workflow", "github-issues", "standards"]
+  "privacyPolicyUrl": "https://github.com/behivetech/bht-agent-team/blob/main/PRIVACY.md",
+  "network": {
+    "hosts": [
+      "api.github.com",
+      "registry.npmjs.org"
+    ]
+  },
+  "keywords": [
+    "agents",
+    "workflow",
+    "github",
+    "github-issues",
+    "code-review",
+    "pull-requests",
+    "react",
+    "standards"
+  ]
 }
