@@ -82,7 +82,7 @@ QA checks the release pull request from `branches.staging` into `branches.produc
 
 | Key | Values | Read by | Default, and why |
 | --- | --- | --- | --- |
-| `components` | `behivetech` (the published `@behivetech` packages), a package scope or name (`@acme`, `@acme/ui`), a path with a slash (`packages/ui`) or `none` | ux, frontend, `plan-feature`, reviewer, `figma-design-system` | `none`: no agent may install a package the repo did not choose |
+| `components` | `behivetech` (the published `@behivetech` packages), a package scope or name (`@acme`, `@acme/ui`), a path with a slash (`packages/ui`) or `none` | ux, frontend, `plan-feature`, reviewer, `figma-design-system`, pm, `coding-standards` | `none`: no agent may install a package the repo did not choose |
 | `standards.off` | a list of rule groups (the table under "The house style") | reviewer, frontend, backend, ux | `[]`: the house style is on, because the style is the point of the team |
 | `standards.a11y` | `WCAG`, a version from 2.0 to 2.2 and a level `A`, `AA` or `AAA` (`WCAG 2.1 AA`). Never `none` | frontend, reviewer, ux | `WCAG 2.2 AA`: the current version at the level most accessibility rules ask for |
 | `standards.i18n` | `lingui`, another library by its package name (`react-intl`, `i18next`) or `none` | frontend, reviewer | `lingui`, the house default. When the key is absent, the library the app already depends on is used, and `lingui` only when it depends on none, so an app is never moved to a second library by default |

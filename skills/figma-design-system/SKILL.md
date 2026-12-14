@@ -33,6 +33,7 @@ The only paints that stay raw are inside locked brand artwork (a logo's vectors,
 ## Components
 
 - Every main component lives on the kit pages, named `<Category>/<PascalName>` after the code component, with property names in camelCase exactly as the code props. Brand artwork mains may stay on their brand page.
+- **The kit mirrors the repo's component source.** `components` in the repo's profile says where the code components come from, and the kit's mains are named after the components of that one source. `behivetech`, the house default: the published `@behivetech` components, and the repo's own registry. A package scope or name, or a path with a slash: that library's components, by its own names. `none`, or no `components` key: the repo names no source, so the kit holds what the screens need, named after the app's own components where it has them, and no catalog is mirrored. Reason: frontend builds from the same source, and a main named after a component of another library maps to nothing in the code.
 - One icon family (`Icon/<name>`) used through instance swap.
 - A component gets a variant or property only when the code component has it or a screen needs it. Do not build components no screen uses.
 - Documentation pieces are components too (`Docs/Note`, `Docs/Label`).
