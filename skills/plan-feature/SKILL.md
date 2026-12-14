@@ -15,7 +15,7 @@ Before asking the user anything the code can answer, look: the stack and layout 
 
 Then two planning facts (planning-breakdown):
 
-- **The Project.** Read CLAUDE.md `## Projects`. If it is missing, or still holds the template's placeholder, stop here and ask the user which GitHub Project this repo plans in; offer to draft the section. Do not guess, and do not go on to the interview without one.
+- **The board.** Read CLAUDE.md `## Projects`. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on to the interview. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Do not guess one.
 - **The types.** Every issue is created with its `type` (`Feature`, `Story`, `Task`). How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
 
 Delegate a broad sweep to an Explore agent when the area is large; keep the conclusions, not the file dumps.
@@ -28,7 +28,7 @@ Ask only what the code cannot answer, in one AskUserQuestion call when possible 
 
 Show the plan in chat before creating anything:
 
-- The Feature: title, the Epic it belongs to (if any), the Project it goes in (from `## Projects`), brief (Why, Users, definition of done), the cross-cutting decisions with reasons.
+- The Feature: title, the Epic it belongs to (if any), the board it goes on (from `## Projects`, when the repo names one), brief (Why, Users, definition of done), the cross-cutting decisions with reasons.
 - The child issues in build order, each with: title, one line of What, gates (`needs-design`, `needs-contract`, or `ready`), `Blocked by` dependencies, and a size check (one PR).
 - Slice as thin working features (a user can do one thing end to end), not by layer. Flag any issue that would exceed one PR and split it.
 - For UI work, the published `@behivetech` components each issue will reuse (frontend-standards, "Published components first"). When no published component fits and composing them isn't enough, draft a component proposal with every field frontend-standards lists ("When no published component fits"), show it with the plan, and ask separately whether to file it. File it only on their yes. Either way the issue that needs the component says so: the proposal's number when there is one, and that a temporary version is built meanwhile, in their registry or app-local as CLAUDE.md `## Component registry` says.
@@ -42,8 +42,8 @@ On yes:
 1. Create the parent with `create-issue`: the title, the type `Feature`, and its Epic as `parent` when it has one. Body: brief, users, decisions, the child list (titles for now), definition of done. A feature branch the user agreed to is recorded there as the lines `Feature branch:` and `Merge Story PRs into it:`, with `byOwnerRequest`, because the user's yes to the outline showed them; they are never added on your own (seams, rule 5).
 2. Create each child with `create-issue`: the title `feat: <title>`, the type `Story`, the parent, the gate status, and the phase when the repo uses phases; the body in the full issue-spec format, Part of `#<parent>`, Blocked by lines pointing at the earlier children's numbers. Where the tracker could not set the parent at creation, link it with `link-child` (planning-breakdown, Mechanics).
 3. Edit the parent body with `update-issue` to replace the child titles with `#n` links in build order.
-4. Put the parent and every child in the Project with one bht-cli `project_add_item` call (`project` from `## Projects`, `issues` the new numbers). In a cloud session it dispatches the repo's sync workflow and waits for the run.
-5. Print the list: `#n title [labels] blocked by #m`, then the Project placement: added, or what failed or is not yet confirmed, with the run link.
+4. When the repo names a board, put the parent and every child on it with one `place-on-board` call (the board from `## Projects`, the new issues). It is optional: where this session cannot place them, skip it.
+5. Print the list: `#n title [labels] blocked by #m`, then the board placement: placed; or skipped, with the issues, the board and how to place them later; or what failed or is not yet confirmed, with the run link. With no board named, the one line saying so.
 
 Write issue bodies to a file in the scratchpad directory and pass the file; never inline a multi-line body in the shell.
 

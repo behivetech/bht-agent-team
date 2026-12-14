@@ -1029,8 +1029,8 @@ class SetupProjectIssueTemplate(unittest.TestCase):
 
 
 class PlanningProjects(unittest.TestCase):
-    """Issue #37: every planning flow needs ## Projects, places issues through the bht-cli tools,
-    and handles personal repos with title prefixes."""
+    """Issue #37, as changed by #21: a board is optional. Every planning flow reads ## Projects, places issues with
+    the optional `place-on-board` when the repo names a board, and plans anyway when it names none."""
     SKILLS = REPO_ROOT / "skills"
 
     def text(self, rel):
@@ -1042,11 +1042,13 @@ class PlanningProjects(unittest.TestCase):
             self.assertNotIn("gh project item-add", t, rel)
             self.assertNotIn("gh issue list", t, rel)
 
-    def test_planning_flows_place_issues_with_the_bht_cli_tool_and_stop_without_projects(self):
+    def test_planning_flows_place_issues_with_place_on_board_and_go_on_without_a_board(self):
         for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
             t = self.text(rel)
-            self.assertIn("project_add_item", t, rel)
-            self.assertRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)  # the stop is tied to a missing ## Projects
+            self.assertIn("`place-on-board`", t, rel)
+            self.assertNotIn("project_add_item", t, rel)
+            self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
+            self.assertNotRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)
 
     def test_owner_type_and_prefixes_are_covered(self):
         rules = self.text("skills/planning-breakdown/SKILL.md")

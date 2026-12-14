@@ -1,6 +1,6 @@
 ---
 name: planning-breakdown
-description: How work is broken down and organised in the tracker - the four issue types (Epic, Feature, Story, Task) with SAFe-derived sizing, how a tracker shows them (on GitHub, an org or a personal repo), parent and child links, the GitHub Projects the repo's CLAUDE.md `## Projects` section maps work into (required), and phases as milestones. Load when planning, creating, re-parenting or auditing issues.
+description: How work is broken down and organised in the tracker - the four issue types (Epic, Feature, Story, Task) with SAFe-derived sizing, how a tracker shows them (on GitHub, an org or a personal repo), parent and child links, the board (on GitHub, a Project) the repo's CLAUDE.md `## Projects` section maps work onto when it names one, and phases as milestones. Load when planning, creating, re-parenting or auditing issues.
 user-invocable: false
 ---
 
@@ -76,18 +76,16 @@ Skip it when neither applies: for one or two contained Stories, an extra branch 
 
 ## Projects
 
-A GitHub Project is a board over issues and can draw on any repo, so a monorepo's issues can be spread across several projects.
-
-Every issue planning creates goes in a GitHub Project, whether the repo belongs to an organization or a person.
+A board is a view over issues, for people. On GitHub it is a Project, which can draw on any repo, so a monorepo's issues can be spread across several. A board is optional: no agent reads one, so planning never waits on one.
 
 The repo's CLAUDE.md holds the map under `## Projects`: each project's name, its `owner/number` (from its address), which modules or paths it covers, and the milestone names in use. Read it first and place work only where it says.
 
-- **No Project listed, no planning.** If the section is missing, or still holds the template's placeholder, stop before creating anything and ask the owner which Project to use. Never guess one from the owner's list of Projects. You may offer to draft the section (setup-project writes it).
-- **Placement goes only through the bht-cli tools** `project_add_item` (add issues, optionally setting fields) and `project_set_field`, never `gh project`, so the same step works locally and in cloud sessions. One call per Project per batch.
+- **No board named, plan anyway.** When the section is missing, or still holds the template's placeholder, the repo names no board. Say so once, in one line ("This repo names no board, so nothing is placed on one"), and go on: do not stop and do not ask. Never guess a board from the owner's list of Projects. The owner names one in `## Projects` whenever they want one (setup-project writes it), and planning places new issues from then on.
+- **Placement is `place-on-board`**, an optional operation of the seams skill: one call per board per batch, at most 100 issues, with the board fields to set on every issue (such as `Status: Todo`). With the extras server it works in every session; without it, it runs through `gh` on a computer. Anywhere else it cannot be done, so it is skipped, and your report lists the issues, the board they belong on and how to place them later: from a session on a computer where `gh` is signed in with the `project` scope, with the extras plugin, or by hand on the board. It is never skipped silently, and a skipped placement never stops planning.
 
 - A common shape is one project per module, a shared project for the platform work no single module owns (auth, roles and permissions, the app shell, shared data several modules use), and a repo project for the rest (tooling, docs, CI). If two modules need something, it is shared work and the modules depend on it. Follow the shape the section describes, not this one.
 - Every issue in the tree goes in the same project as its Epic. A shared issue that a module waits on is linked from the module's issue with a `Blocked by` line; it is not moved.
-- When work fits no listed project (a new module, for instance), say so and ask the owner; a new project is created by the owner.
+- When the repo names boards and the work fits none of them (a new module, for instance), say so and ask the owner; a new project is created by the owner.
 
 ## Phases
 
@@ -110,11 +108,10 @@ Every step below is a tracker operation of the `bht-team:seams` skill, named and
 | Make N a child of P | `link-child` |
 | List children, find the parent | `read-issue`: its `children` and its `parent` |
 | Phases | `list-phases`; `set-phase` puts an issue in a phase and creates the phase when it is new |
-| Add to a Project | bht-cli `project_add_item` with `project` set to the `owner/number` from `## Projects` and `issues` set to the batch's numbers; add `fields` (such as `{"Status": "Todo"}`) to set them on every issue |
-| Set a Project field | bht-cli `project_set_field` with `project`, `issues`, `field` and `value` (adds any issue not in the Project yet) |
+| Put issues on a board and set its fields | `place-on-board` (optional; only when `## Projects` names a board) |
 
 - Link children one at a time. When a link is refused for rate, wait, read the child's parent back, and retry once only if the link is not there (seams, rule 3). A parent with dozens of children is too big anyway: split it.
 - `link-child` with `move` moves an issue that already has a parent. Use it only when re-parenting an issue the owner named.
 - A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (Feature branches, above, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
-- Projects (v2) work only over GraphQL, which the cloud proxy rejects. The bht-cli tools handle that: locally they use the owner's `gh` sign-in (it needs the `project` scope), and in a cloud session they dispatch the repo's `bht-project-sync.yml` workflow and wait for it. When a tool reports a failure or a run that is not yet confirmed, put that in the report with the run link and the issues it covered; never skip placement quietly or fall back to `gh project`. A Project's built-in auto-add workflow (`is:issue label:epic`) is a free extra, not a replacement.
+- `place-on-board` reports, for each issue, whether it is on the board. A failure, or a placement that runs elsewhere and is not yet confirmed, goes in your report with the run link and the issues it covered. A board's own auto-add workflow (on GitHub, `is:issue label:epic`) is a free extra, not a replacement.
 - When `create-issue` fails with "unknown type", the tracker has no Epic, Feature or Story type yet: stop and tell the owner. On GitHub, creating issue types is an organization setting; do not fall back to labels or title prefixes without asking. Prefixes are for personal repos.

@@ -1,6 +1,6 @@
 ---
 name: plan-epic
-description: Plan an Epic - or every Epic in a plan document - as a typed GitHub tree of Features, Stories and Tasks linked as sub-issues, placed in the project the repo's CLAUDE.md `## Projects` section assigns (a module's or the shared project), with phases as milestones. Use when the user says "plan an epic", hands over a plan doc ("break this plan into issues", "plan the orders module"), or the work is bigger than one feature. Proposes the whole tree as an outline and creates nothing until the user says yes.
+description: Plan an Epic - or every Epic in a plan document - as a typed GitHub tree of Features, Stories and Tasks linked as sub-issues, placed on the board the repo's CLAUDE.md `## Projects` section assigns (a module's or the shared project) when the repo names one, with phases as milestones. Use when the user says "plan an epic", hands over a plan doc ("break this plan into issues", "plan the orders module"), or the work is bigger than one feature. Proposes the whole tree as an outline and creates nothing until the user says yes.
 argument-hint: <plan file, issue, or a sentence describing the work>
 allowed-tools: Bash(gh *), Read, Grep, Glob, mcp__plugin_bht-team_bht-cli__*
 ---
@@ -14,7 +14,7 @@ For a single feature, `/bht-team:plan-feature` is enough. This skill is for one 
 ## 1. Read
 
 - The plan: the file, issue or description given. Note what it calls decided, open, phased and out of scope.
-- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it is missing, or still holds the template's placeholder, stop and ask the owner which Project the work goes in; offer to draft the section. Never guess a Project.
+- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Never guess a Project.
 - The types: every issue is created with its `type`. How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
 - What already exists: `list-issues` with the plan's keywords as `text` and `state` `all`, the open Epics (`type` `Epic`), and the phases (`list-phases`). Reuse an existing Epic or Feature rather than duplicating it.
 - The repo, only as deep as the breakdown needs: which packages or apps the work touches and what already exists. Delegate a broad sweep to an Explore agent and keep only its conclusions.
@@ -62,12 +62,12 @@ On yes, check before the first write that the tracker can do what the tree needs
 2. Where the tracker could not set the parent at creation, link the child with `link-child`. Put each PR unit in its phase with `set-phase`, which creates a phase the outline named.
 3. Write `Blocked by #n` lines once the numbers they point at exist, rewriting a body with `update-issue` where needed.
 4. Edit each parent's body to replace the child titles with `#n` links in build order.
-5. Add the issues to their Project with the bht-cli `project_add_item` tool, one call per Project with all of that Project's new issues, split into calls of at most 100 issues (the tool's limit). In a cloud session the tool dispatches the repo's sync workflow and waits for the run.
+5. When the repo names a board, place the issues with `place-on-board`: one call per board with all of that board's new issues, at most 100 per call. It is optional: where this session cannot place them, skip it, and put in the report which issues belong on which board and how to place them later (planning-breakdown, Projects).
 6. If you drafted the `## Projects` section, show it in the report. The owner, or the main session on their yes, adds it to CLAUDE.md; the `pm` agent edits no repo files.
 
 ## 5. Report
 
-Print the created tree in the outline's shape with `#n` numbers, then the cross-project blockers, then anything that failed or was left for the owner (a Project placement that failed or is not yet confirmed, with the run link; a missing issue type). Do not start building. The owner runs `/bht-team:work-issue <n>` on a Story or small Feature.
+Print the created tree in the outline's shape with `#n` numbers, then the cross-project blockers, then anything that failed or was left for the owner (a board placement that failed, was skipped or is not yet confirmed, with the run link or the way to place the issues later; a missing issue type). Do not start building. The owner runs `/bht-team:work-issue <n>` on a Story or small Feature.
 
 ## Rules
 
