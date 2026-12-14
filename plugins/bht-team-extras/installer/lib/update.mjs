@@ -6,7 +6,7 @@ import { addMissingSections } from "./claude-md.mjs";
 import { CHECKS, describeFailure, findRepo, runChecks } from "./preflight.mjs";
 import { readManifest } from "./plan.mjs";
 import { currentMarketplace, pinPlugin, releaseRef } from "./plugin.mjs";
-import { CONTACT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
+import { CONTACT, CORE_ROOT, EXTRAS_ROOT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
 
 const NEEDED = ["Node", "Claude Code"];
 
@@ -76,7 +76,7 @@ const updateRepo = (system, { root, repo }) => {
   let code = 0;
   if (isVendored) {
     log("\nThis repo carries its own copy of the team. Refreshing it...");
-    const vendored = system.passthrough("bash", [join(PACKAGE_ROOT, "scripts", "vendor-into-repo.sh"), root]).status === 0;
+    const vendored = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "vendor-into-repo.sh"), root]).status === 0;
     const staged = vendored && system.capture("git", ["-C", root, "add", "--", ".claude", ".mcp.json"]).status === 0;
     log(vendored ? (staged ? "The refreshed copy is staged. Review it with `git status`, then commit it." : "The copy is refreshed, but `git add` failed: add .claude and .mcp.json yourself, then commit.") : "");
     code = vendored ? 0 : 1;
@@ -84,11 +84,11 @@ const updateRepo = (system, { root, repo }) => {
   if (code === 0) {
     log("\nRefreshing the repo's setup (labels, templates, workflows and the profile's missing keys; nothing you set is overwritten)...");
     // setup-project.sh prints what went wrong, its guide and the contact line itself.
-    code = system.passthrough("bash", [join(PACKAGE_ROOT, "scripts", "setup-project.sh"), repo, root, "--refresh"]).status === 0 ? 0 : 1;
+    code = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "setup-project.sh"), repo, root, "--refresh"]).status === 0 ? 0 : 1;
   }
   const path = join(root, "CLAUDE.md");
   if (code === 0 && system.exists(path)) {
-    const { text, added } = addMissingSections(system.read(path), system.read(join(PACKAGE_ROOT, "templates", "CLAUDE.md.template")));
+    const { text, added } = addMissingSections(system.read(path), system.read(join(CORE_ROOT, "templates", "CLAUDE.md.template")));
     if (added.length > 0) {
       system.write(path, text);
       log(`Added to CLAUDE.md, with placeholders for your next session to fill in: ${added.map((name) => `"${name}"`).join(", ")}. Your existing sections are unchanged.`);

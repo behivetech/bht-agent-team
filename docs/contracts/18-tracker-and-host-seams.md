@@ -15,7 +15,7 @@ Contract for issue #18. It was written and reviewed as this document. Once the b
 | The GitHub table of each seam | `skills/seams/github-tracker.md`, `skills/seams/github-code-host.md` |
 | Adapters, and the firm rules they cannot weaken | `skills/seams/adapters.md` |
 
-The tests that held this document hold those files now: `scripts/tests/test_seams_contract.py`.
+The tests that held this document hold those files now: `tests/test_seams_contract.py`.
 
 ## Decisions the owner may overrule
 

@@ -4,11 +4,18 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The folder this package is installed in: the plugin's own files sit beside the installer. */
-export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/**
+ * The folder this package is installed in (the repo's root in a checkout): plugins/bht-team-extras/installer/lib
+ * is four folders below it. The two plugins sit side by side under plugins/: the core one holds the agents,
+ * skills, hooks and templates, the extras one this installer and the scripts only it and the server need.
+ */
+export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+export const CORE_ROOT = join(PACKAGE_ROOT, "plugins", "bht-team");
+export const EXTRAS_ROOT = join(PACKAGE_ROOT, "plugins", "bht-team-extras");
 export const CONTACT = "Stuck? BEhive Tech can help: https://www.behivetech.com/contact";
 export const MARKETPLACE = "behivetech/bht-agent-team";
 export const PLUGIN = "bht-team@bht-agent-team";
+export const EXTRAS_PLUGIN = "bht-team-extras@bht-agent-team";
 
 /** Run a command and capture its output. A missing program is `{ status: null, missing: true }`, never a throw. */
 export const capture = (command, args = [], options = {}) => {

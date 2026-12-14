@@ -7,7 +7,7 @@ Claude Code cloud sessions (`claude --cloud`, the web app, and routines) run on 
 Cloud sessions load a repo's own `.claude/agents/`, `.claude/skills/` and `.claude/settings.json` hooks from the clone, and nothing from your machine. So each repo that runs in the cloud carries a generated copy of the team:
 
 ```
-scripts/vendor-into-repo.sh /path/to/the-repo
+plugins/bht-team-extras/scripts/vendor-into-repo.sh /path/to/the-repo
 ```
 
 That writes `.claude/agents/*.md`, `.claude/skills/*/SKILL.md`, `.claude/bht-team/scripts/` and merges the hooks into `.claude/settings.json`, and disables the plugin for that repo so nothing loads twice. Commit the result. In a vendored repo the names are bare: agents `ux`, `frontend`, `backend`, `reviewer`, `security-reviewer`, `test-runner`, `e2e-runner`, `qa`; skills `/work-issue`, `/plan-epic`, `/audit-planning`, `/plan-feature`, `/refine-issue`, `/status`, `/qa-release`, `/welcome`. Re-run the script after every change here; the `.claude/bht-team/VENDORED` file records which commit a repo carries.

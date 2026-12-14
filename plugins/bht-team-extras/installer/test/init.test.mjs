@@ -273,8 +273,11 @@ test("setup-project is copied as /bht-setup-project, a conversation that reads t
   // The installer's update command still runs the script, so it is still copied (the extras plugin takes it over).
   const script = files.find((file) => file.path === `${NS}/scripts/setup-project.sh`);
   assert.equal(script.executable, true);
-  // The script finds its own files under "$HERE" (the folder above scripts/, here .claude/bht).
-  const reads = [...script.content.matchAll(/"\$HERE\/([^"]+)"/g)].map((match) => `${NS}/${match[1]}`);
+  // The script finds its own files under "$HERE" (the folder above scripts/, here .claude/bht), and the templates under
+  // "$TEAM", which is that same folder in a copy (the core plugin's folder beside the extras one in a checkout).
+  assert.match(script.content, /TEAM="\$HERE"\n\[ -d "\$TEAM\/templates" \] \|\|/);
+  // Files only: the folder test and the fallback to the core plugin's folder are not reads.
+  const reads = [...script.content.matchAll(/"\$(?:HERE|TEAM)\/((?:scripts|templates)\/[^"]+)"/g)].map((match) => `${NS}/${match[1]}`);
   assert.ok(reads.length > 3);
   assert.deepEqual(reads.filter((path) => !files.some((file) => file.path === path)), []);
   assert.match(gettingStarted(), /\/bht-setup-project <owner>\/<repo>/);

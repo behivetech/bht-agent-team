@@ -1,7 +1,7 @@
 // The checks `init` runs before it asks or changes anything. Each failure names what is missing,
 // prints the setup guide that fixes it when there is one, and ends with the contact line.
 import { join } from "node:path";
-import { CONTACT, PACKAGE_ROOT } from "./run.mjs";
+import { CONTACT, CORE_ROOT } from "./run.mjs";
 
 const MIN_NODE = [18, 0];
 // Behind a proxy, the plugin's MCP server needs NODE_USE_ENV_PROXY, which exists from Node 22.21.
@@ -172,7 +172,7 @@ export const describeFailure = (system, failure) => {
     lines.push(failure.fix);
   }
   if (failure.guide) {
-    const path = join(PACKAGE_ROOT, "skills", "setup-guides", "guides", failure.guide);
+    const path = join(CORE_ROOT, "skills", "setup-guides", "guides", failure.guide);
     lines.push("", `Here is the guide that fixes it (${failure.guide}):`, "");
     // The guide ends with the contact line itself.
     lines.push(system.exists(path) ? system.read(path).trimEnd() : `https://github.com/behivetech/bht-agent-team/blob/main/skills/setup-guides/guides/${failure.guide}\n\n${CONTACT}`);

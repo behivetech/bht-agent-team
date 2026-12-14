@@ -1,6 +1,6 @@
 // A fake `system` for the installer: scripted programs, an in-memory file system, captured output.
 import { readFileSync, existsSync } from "node:fs";
-import { PACKAGE_ROOT } from "../lib/run.mjs";
+import { CORE_ROOT, PACKAGE_ROOT } from "../lib/run.mjs";
 
 const key = (command, args) => [command, ...args].join(" ");
 
@@ -60,7 +60,7 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
   };
 };
 
-export const TEMPLATE = readFileSync(`${PACKAGE_ROOT}/templates/CLAUDE.md.template`, "utf8");
+export const TEMPLATE = readFileSync(`${CORE_ROOT}/templates/CLAUDE.md.template`, "utf8");
 
 /** Every program a ready computer has, with a repo on GitHub. setup-project.sh "creates" CLAUDE.md from the template. */
 export const READY = {

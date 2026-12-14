@@ -2,9 +2,9 @@
 // package, renamed into the plugin's own namespace, plus the generated docs and the hook entries.
 // Everything here is pure: it reads only this package's own files, never the user's repo.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { PACKAGE_ROOT } from "./run.mjs";
+import { CORE_ROOT, EXTRAS_ROOT } from "./run.mjs";
 
 export const PACKAGE_NAME = "@behivetech/agent-team";
 /** Everything the plugin owns sits under these, so it can't collide with the user's own files. */
@@ -41,12 +41,15 @@ const walk = (dir, prefix = "", { hidden = false } = {}) =>
       return statSync(join(dir, rel)).isDirectory() ? walk(dir, rel, { hidden }) : [rel];
     });
 
-const own = (path) => readFileSync(join(PACKAGE_ROOT, path), "utf8");
+const own = (path) => readFileSync(join(CORE_ROOT, path), "utf8");
+/** A file of the extras plugin: its scripts and its skill. */
+const extra = (path) => readFileSync(join(EXTRAS_ROOT, path), "utf8");
 
 /** Plugin-only names and paths, rewritten for a repo's own copy. */
 export const rewrite = (text) =>
   text
-    .replaceAll("mcp__plugin_bht-team_bht-cli__", "mcp__bht-cli__")
+    .replaceAll("mcp__plugin_bht-team-extras_bht-cli__", "mcp__bht-cli__")
+    .replaceAll("bht-team-extras:", SKILL_PREFIX)
     .replaceAll("bht-team:", SKILL_PREFIX)
     .replaceAll("${CLAUDE_PLUGIN_ROOT}", `\${CLAUDE_PROJECT_DIR}/${NS}`);
 
@@ -63,12 +66,13 @@ export const frontmatterField = (text, field) => {
   return match ? match[1].replace(/^["']|["']$/g, "") : null;
 };
 
-export const agentNames = () => walk(join(PACKAGE_ROOT, "agents")).filter((file) => file.endsWith(".md")).map((file) => `${SKILL_PREFIX}${file.replace(/\.md$/, "")}`);
-export const skillNames = () =>
-  readdirSync(join(PACKAGE_ROOT, "skills"))
-    .filter((name) => !LEFT_OUT_SKILLS.has(name) && statSync(join(PACKAGE_ROOT, "skills", name)).isDirectory())
-    .sort()
-    .map((name) => `${SKILL_PREFIX}${name}`);
+export const agentNames = () => walk(join(CORE_ROOT, "agents")).filter((file) => file.endsWith(".md")).map((file) => `${SKILL_PREFIX}${file.replace(/\.md$/, "")}`);
+const skillsIn = (root) =>
+  readdirSync(join(root, "skills"))
+    .filter((name) => !LEFT_OUT_SKILLS.has(name) && statSync(join(root, "skills", name)).isDirectory())
+    .sort();
+/** The core plugin's skills, then the extras plugin's (its `scripts` skill names the scripts this copy carries). */
+export const skillNames = () => [...skillsIn(CORE_ROOT), ...skillsIn(EXTRAS_ROOT)].map((name) => `${SKILL_PREFIX}${name}`);
 
 /** The hook script a plugin hook command runs, e.g. "guard-lint-config.sh". */
 const scriptOf = (command) => (/scripts\/([\w.-]+)"?\s*$/.exec(command) ?? [])[1] ?? null;
@@ -239,26 +243,30 @@ Stuck? BEhive Tech can help: https://www.behivetech.com/contact
  * repo root. The manifest (written last, by the plan) is not in this list.
  */
 export const teamFiles = () => {
-  const agents = walk(join(PACKAGE_ROOT, "agents"))
+  const agents = walk(join(CORE_ROOT, "agents"))
     .filter((file) => file.endsWith(".md"))
     .map((file) => ({ path: `${AGENTS_DIR}/${SKILL_PREFIX}${file}`, content: renamed(rewrite(own(`agents/${file}`))) }));
   const skills = skillNames().flatMap((name) => {
     const source = name.slice(SKILL_PREFIX.length);
-    return walk(join(PACKAGE_ROOT, "skills", source)).map((rel) => {
-      const text = own(`skills/${source}/${rel}`);
+    const root = existsSync(join(CORE_ROOT, "skills", source)) ? CORE_ROOT : EXTRAS_ROOT;
+    return walk(join(root, "skills", source)).map((rel) => {
+      const text = readFileSync(join(root, "skills", source, rel), "utf8");
       // SKILL.md and the files it sends the agent to are rewritten for the new names and paths; the setup
       // guides are written for people, name both commands, and are copied as they are.
       const forPeople = rel.startsWith("guides/");
       return { path: `.claude/skills/${name}/${rel}`, content: rel === "SKILL.md" ? renamed(rewrite(text)) : forPeople ? text : rewrite(text) };
     });
   });
-  const scripts = walk(join(PACKAGE_ROOT, "scripts"))
-    .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
-    .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(own(`scripts/${file}`)), executable: true }));
+  // The hook scripts of the core plugin and the scripts of the extras plugin land in one folder, as before the split.
+  const scriptsOf = (root, read) =>
+    walk(join(root, "scripts"))
+      .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
+      .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(read(`scripts/${file}`)), executable: true }));
+  const scripts = [...scriptsOf(CORE_ROOT, own), ...scriptsOf(EXTRAS_ROOT, extra)].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
   // /bht-setup-project copies these into the repo itself (CLAUDE.md, the profile guide, the issue form), so
   // they get the same new names as the skills that will read them.
-  const templates = walk(join(PACKAGE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: rewrite(own(`templates/${rel}`)) }));
+  const templates = walk(join(CORE_ROOT, "templates"), "", { hidden: true }).map((rel) => ({ path: `${NS}/templates/${rel}`, content: rewrite(own(`templates/${rel}`)) }));
   const docs = [
     { path: `${NS}/STANDARDS.md`, content: standards() },
     { path: `${NS}/ISSUE-WORKFLOW.md`, content: issueWorkflow() },

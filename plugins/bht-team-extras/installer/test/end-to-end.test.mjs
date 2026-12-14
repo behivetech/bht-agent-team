@@ -6,9 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { PACKAGE_ROOT } from "../lib/run.mjs";
+import { EXTRAS_ROOT } from "../lib/run.mjs";
 
-const BIN = join(PACKAGE_ROOT, "installer", "bin", "agent-team.mjs");
+const BIN = join(EXTRAS_ROOT, "installer", "bin", "agent-team.mjs");
 const REMOTE = "https://github.com/acme/app.git";
 
 const standIn = (dir, name, body) => {

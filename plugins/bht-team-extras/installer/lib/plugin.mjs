@@ -1,6 +1,6 @@
 // Installing the plugin pinned to this release: the bht-agent-team marketplace is added from the tag
 // v<version>, so the plugin Claude Code loads always matches the copy this package vendors and sets up.
-import { MARKETPLACE, PLUGIN } from "./run.mjs";
+import { EXTRAS_PLUGIN, MARKETPLACE, PLUGIN } from "./run.mjs";
 
 export const MARKETPLACE_NAME = "bht-agent-team";
 
@@ -22,7 +22,9 @@ export const currentMarketplace = (system) => {
 /** Added from GitHub (and so pinnable), as opposed to a local checkout someone develops in. */
 const fromGitHub = (marketplace) => ["github", "git"].includes(marketplace?.source);
 
-const installed = (system) => system.passthrough("claude", ["plugin", "install", PLUGIN]).status === 0 || system.capture("claude", ["plugin", "list"]).stdout.includes(PLUGIN);
+/** Both plugins: the core one, and the extras one that carries the bht-cli server and the Codex second opinion, as the one plugin did before the split. */
+const installedOne = (system, plugin) => system.passthrough("claude", ["plugin", "install", plugin]).status === 0 || system.capture("claude", ["plugin", "list"]).stdout.includes(plugin);
+const installed = (system) => [PLUGIN, EXTRAS_PLUGIN].every((plugin) => installedOne(system, plugin));
 
 /**
  * Point Claude Code at this release: the marketplace pinned to v<version>, and the plugin installed from it.
