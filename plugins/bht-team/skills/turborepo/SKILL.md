@@ -1,6 +1,6 @@
 ---
 name: turborepo
-description: How to work in a Turborepo monorepo correctly, written with pnpm - workspace layout and internal packages, turbo.json tasks (dependsOn, persistent, package configurations, env and strict mode), inputs and outputs, --affected and --filter, local and remote caching, transit nodes, prune, generators and watch. Complements ci-cd-standards, which says when and where checks run. Applies only to a repo that uses Turborepo (a turbo.json at its root): frontend, backend and reviewer load it there, for any change to turbo.json, a package's package.json or the workspace layout.
+description: 'How to work in a Turborepo monorepo correctly, written with pnpm - workspace layout and internal packages, turbo.json tasks (dependsOn, persistent, package configurations, env and strict mode), inputs and outputs, --affected and --filter, local and remote caching, transit nodes, prune, generators and watch. Complements ci-cd-standards, which says when and where checks run. Applies only to a repo that uses Turborepo (a turbo.json at its root): frontend, backend and reviewer load it there, for any change to turbo.json, a package''s package.json or the workspace layout.'
 user-invocable: false
 ---
 

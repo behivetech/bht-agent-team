@@ -1,6 +1,6 @@
 ---
 name: nextjs
-description: How to build a Next.js 16 app with the App Router correctly - file conventions, async params, server and client components and the "use client" boundary, Server Functions, data fetching and caching (Cache Components, "use cache", cacheLife, cacheTag, revalidateTag, updateTag), route handlers and proxy.ts, metadata, next/font and next/image, environment variables, and building and deploying on Vercel, including the v16 breaking changes. Applies only to a Next.js app: frontend loads it when the app it works in depends on next.
+description: 'How to build a Next.js 16 app with the App Router correctly - file conventions, async params, server and client components and the "use client" boundary, Server Functions, data fetching and caching (Cache Components, "use cache", cacheLife, cacheTag, revalidateTag, updateTag), route handlers and proxy.ts, metadata, next/font and next/image, environment variables, and building and deploying on Vercel, including the v16 breaking changes. Applies only to a Next.js app: frontend loads it when the app it works in depends on next.'
 user-invocable: false
 ---
 

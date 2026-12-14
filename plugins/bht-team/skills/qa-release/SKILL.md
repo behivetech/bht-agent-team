@@ -2,7 +2,7 @@
 name: qa-release
 description: Prepare a release for the owner's merge. Runs the qa agent on the release pull request (from `branches.staging` into `branches.production` in the repo's profile), which checks the shipped issues' acceptance criteria and the smoke steps the release needs on the staging site (every step when the app's QA notes do not say which), posts a QA report on the PR and sets qa-passed or qa-failed. Use when the user says "qa the release", "/qa-release 123", or when the "staging ready" comment appears on the PR. Skips a PR head that already has a complete report. QA and the deploy step run only when the profile names them, and with `qa` or `hosting` set to `none` that step is reported as skipped in one line.
 argument-hint: <pr number> [--repo owner/name]
-allowed-tools: Bash(gh *), Bash(test *), Read, Grep, Glob
+allowed-tools: Bash(gh *), Bash(test *), Read, Grep, Glob, Skill(bht-team:seams)
 ---
 
 # QA release $ARGUMENTS

@@ -8,7 +8,7 @@ skills:
   - bht-team:review-lessons
   - bht-team:security-standards
   - bht-team:pii-compliance
-tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team_bht-cli__pr_context, mcp__plugin_bht-team_bht-cli__pr_diff, mcp__plugin_bht-team_bht-cli__issue_read, mcp__plugin_bht-team_bht-cli__github_get
+tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team-extras_bht-cli__pr_context, mcp__plugin_bht-team-extras_bht-cli__pr_diff, mcp__plugin_bht-team-extras_bht-cli__issue_read, mcp__plugin_bht-team-extras_bht-cli__github_get
 color: orange
 ---
 

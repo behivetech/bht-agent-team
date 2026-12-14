@@ -37,7 +37,6 @@ Skip steps 8 to 10 in a repo that carries its own copy of the team (it has a `.c
    ```
    /plugin install bht-team@bht-agent-team
    ```
-   Or let the installer do steps 8 to 10: in a terminal, in your project's folder, run `npx @behivetech/agent-team init`. It checks your computer first, explains each setup question before asking it, installs the team and sets up the repo.
 9. Run `/reload-plugins`, or close and reopen the session.
 10. If this repo hasn't been set up for the team yet, run `/bht-team:setup-project <owner>/<repo>` (`/bht-setup-project` in a repo with its own copy from `init`).
 

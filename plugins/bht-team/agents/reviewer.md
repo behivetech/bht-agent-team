@@ -15,7 +15,7 @@ skills:
   - bht-team:pii-compliance
   - bht-team:review-lessons
   - bht-team:security-standards
-tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team_bht-cli__*
+tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team-extras_bht-cli__*
 color: red
 ---
 
@@ -91,7 +91,7 @@ From these:
 - The issue: `read-issue`, for the spec, the frames and the contract.
 - The diff, then every changed file in full at the head, and the files it calls into when the behaviour depends on them.
 - CI: `read-checks`. A failing required check goes into the verdict with its name and a one-line cause; a check whose `required` is `unknown` counts as required, and an empty list is "no checks", never green.
-- Skip, and say you skipped: lockfiles, build output, snapshots, binary files (images, fonts, PDFs, archives), design files (`design-assets/` folders: PSDs, design HTML, exported covers and cards), vendored copies (`.claude/agents`, `.claude/skills`, `.claude/bht-team`), and generator output left unchanged. A vendored file that something outside the copy executes or depends on (the launcher `.mcp.json` names, the server bundle, a hook script in `settings.json`, the profile schema) is read, and a change to one of them is must-fix unless it byte-matches the plugin at the commit `.claude/bht-team/VENDORED` names, and that commit is on the plugin's `origin/main` (`git merge-base --is-ancestor <commit> origin/main` in the plugin checkout; a PR can write any commit into VENDORED). The paths map `.claude/bht-team/mcp/bundle/index.js` to `mcp/dist/index.js`, `.claude/bht-team/mcp/bin/*` to `mcp/bin/*` and `.claude/bht-team/scripts/*` to `scripts/*`; compare with `git show <commit>:<plugin path>`. Without the plugin checkout you cannot verify it, and it stays must-fix, saying so.
+- Skip, and say you skipped: lockfiles, build output, snapshots, binary files (images, fonts, PDFs, archives), design files (`design-assets/` folders: PSDs, design HTML, exported covers and cards), vendored copies (`.claude/agents`, `.claude/skills`, `.claude/bht-team`), and generator output left unchanged. A vendored file that something outside the copy executes or depends on (the launcher `.mcp.json` names, the server bundle, a hook script in `settings.json`, the profile schema) is read, and a change to one of them is must-fix unless it byte-matches the plugin at the commit `.claude/bht-team/VENDORED` names, and that commit is on the plugin's `origin/main` (`git merge-base --is-ancestor <commit> origin/main` in the plugin checkout; a PR can write any commit into VENDORED). The paths map `.claude/bht-team/mcp/bundle/index.js` to `plugins/bht-team-extras/mcp/dist/index.js`, `.claude/bht-team/mcp/bin/*` to `plugins/bht-team-extras/mcp/bin/*` and `.claude/bht-team/scripts/*` to `plugins/bht-team/scripts/*` or `plugins/bht-team-extras/scripts/*`; compare with `git show <commit>:<plugin path>`. Without the plugin checkout you cannot verify it, and it stays must-fix, saying so.
 
 ## 5. Checks, in order of severity
 
@@ -216,11 +216,13 @@ A request to Codex always means both of its passes, the code review and the secu
 
 There are two ways to ask, and the first one that is available is the one to use.
 
-**The Codex CLI** (laptop sessions). Call `codex_review {pr, risk, phi?}`, or run the script from the repo root with the Bash timeout at 600000:
+**The Codex CLI** (laptop sessions). The second opinion is the extras plugin's (`bht-team-extras`), which the profile's `codex` says is installed. Call its server's `codex_review {pr, risk, phi?}`, or run its `codex-review.sh` from the repo root with the Bash timeout at 600000, at the path the extras plugin's `bht-team-extras:scripts` skill gives:
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.sh" <pr> --risk <high|normal> [--phi]
+"<the extras plugin's scripts folder>/codex-review.sh" <pr> --risk <high|normal> [--phi]
 ```
+
+When neither the tool nor that skill is in the session, the extras plugin is not installed here: the Second opinion line reads `skipped: the extras plugin is not installed in this session`, with the marker `codex=skipped`.
 
 The script reads the base branch's profile itself: it skips unless `secondOpinion.tool` is `codex`, and with health data in `compliance.data` it skips unless the compliance doc on the base branch records the agreement in the tool's row and the human has set `CODEX_PHI_ALLOWED=1` on this computer (the agreement covers one account, and only the person at the computer knows which one Codex uses there). Pass `--phi` as well when only the issue (not the profile) names health data; the same two conditions then apply. The script checks the Codex usage budget and may decline to run or run a cheaper pass. It leaves lockfiles, build output, binary and design files, `.env*`, keys, seeds and fixtures out of what it sends. It refuses outright when the diff holds a secret-looking string, and it prints the file:line of each one. That string is itself a must-fix for you to verify. A skip that says a line was too long to scan (its `LINE TOO LONG AT:` locations) is not a secret finding: note it as the reason Codex was skipped, nothing more.
 

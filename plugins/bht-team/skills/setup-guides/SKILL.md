@@ -56,4 +56,4 @@ The file's last line is this, verbatim, on a line of its own:
 
 *Stuck? BEhive Tech can help: https://www.behivetech.com/contact*
 
-Keep each guide to what one sitting needs. A guide that runs past about 120 lines is two guides. `scripts/tests/test_scripts.py` checks the headings, their order and the closing line.
+Keep each guide to what one sitting needs. A guide that runs past about 120 lines is two guides. The repo's `tests/test_scripts.py` checks the headings, their order and the closing line.

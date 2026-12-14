@@ -59,7 +59,7 @@ Offer to walk them through any one guide now (the setup-guides skill does that),
 ## Screen 5: What to try first, and staying current
 
 - **Try first:** `/bht-team:plan-feature <your idea in a sentence>` turns an idea into issues the team can build. Then `/bht-team:status` shows what is waiting on you and what can run.
-- **Staying current:** releases are numbered, and nothing updates on its own. Once a day a session says in one line when a newer release exists. To update, run `npx @behivetech/agent-team@latest update` in the repo's folder: it shows what's new first, then moves the plugin to the new release, the repo's own copy of the team if it carries one, and the repo's setup, without overwriting anything they chose (setup-guides: updating.md). The plugin is pinned to its release, so auto-update in `/plugin` doesn't move it; the update command is the way, then `/reload-plugins`.
+- **Staying current:** releases are numbered, and nothing updates on its own. To update, update the plugin in `/plugin` (or `claude plugin update bht-team@bht-agent-team` in a terminal), then `/reload-plugins` (setup-guides: updating.md).
 - **See this again:** `/bht-team:welcome`.
 
 End the walkthrough with this line, verbatim, on a line of its own:

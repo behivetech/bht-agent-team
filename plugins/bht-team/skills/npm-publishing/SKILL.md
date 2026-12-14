@@ -34,9 +34,9 @@ Every step that touches the owner's npm account (signing in, two-factor, the acc
 **C. Trusted publishing on every package**
 
 5. A trusted publisher tells npm "this package may be published by this GitHub repo's release workflow", so no token is stored anywhere. Offer both ways, and let the owner choose:
-   - **The command line** (npm 11.15.0 or newer, the owner's computer, signed in): run the plugin's script from the repo root. It lists the workspace's packages through one package manager, which the comment at its top names; in a repo on another one, use the website instead. It sets the same publisher on every public package that already exists on npm, pausing 2 seconds between calls as npm asks, and lists the ones that need a first publish. npm asks for two-factor on the first package and opens npmjs.com to approve it. **Tell the owner to tick the box on that page that allows more than this one call (it skips two-factor for the next 5 minutes) before approving;** that covers about 80 packages. Without it, every package asks again.
+   - **The command line** (npm 11.15.0 or newer, the owner's computer, signed in, and the optional `bht-team-extras` plugin installed: its `bht-team-extras:scripts` skill is listed in the session and gives the script's path; without it, use the website): run that plugin's script from the repo root. It lists the workspace's packages through one package manager, which the comment at its top names; in a repo on another one, use the website instead. It sets the same publisher on every public package that already exists on npm, pausing 2 seconds between calls as npm asks, and lists the ones that need a first publish. npm asks for two-factor on the first package and opens npmjs.com to approve it. **Tell the owner to tick the box on that page that allows more than this one call (it skips two-factor for the next 5 minutes) before approving;** that covers about 80 packages. Without it, every package asks again.
      ```
-     "${CLAUDE_PLUGIN_ROOT}/scripts/npm-trust-all.sh" <owner>/<repo> <release workflow file, e.g. release.yml>
+     "<the extras plugin's scripts folder>/npm-trust-all.sh" <owner>/<repo> <release workflow file, e.g. release.yml>
      ```
      Add `--dry-run` first to see what it would do, and `--env <name>` when the workflow publishes from a GitHub environment.
    - **The npmjs website, with Claude in Chrome** (setup-guides `claude-in-chrome.md`): in the owner's signed-in Chrome, open each package's settings (`https://www.npmjs.com/package/<name>/access`), and in **Trusted Publisher** choose **GitHub Actions** and fill in the organization or user, the repository and the workflow filename (and the environment, if any). Ask before saving each one. The owner does the sign-in and any two-factor prompt; never type a password or a code.
@@ -45,10 +45,10 @@ Every step that touches the owner's npm account (signing in, two-factor, the acc
 **D. Releases with changesets**
 
 7. A changeset is a short note in `.changeset/` that says which packages change and whether it's a patch, minor or major change: release notes that also bump the version. Every PR that changes a published package adds one (`changeset`, run through the repo's package manager). On the release, the version workflow turns the changesets into new versions and changelog entries.
-8. Publish only when the release reaches production (ci-cd-standards, "The release train"), and in batches. The plugin's script publishes every public package whose new version isn't on npm yet, at most 9 per batch with 10m20s between batches, and says up front how long that will take. It lists and publishes through one package manager, which `--help` names; in a repo on another one, publish the same way by hand, with that repo's manager: 9 packages, a 620-second wait, the next 9.
+8. Publish only when the release reaches production (ci-cd-standards, "The release train"), and in batches. With the optional `bht-team-extras` plugin installed, its script (the path is in its `bht-team-extras:scripts` skill) publishes every public package whose new version isn't on npm yet, at most 9 per batch with 10m20s between batches, and says up front how long that will take. It lists and publishes through one package manager, which `--help` names; without that plugin, or in a repo on another manager, publish the same way by hand, with that repo's manager: 9 packages, a 620-second wait, the next 9.
    ```
-   "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh" --dry-run
-   "${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh"
+   "<the extras plugin's scripts folder>/npm-publish-batches.sh" --dry-run
+   "<the extras plugin's scripts folder>/npm-publish-batches.sh"
    ```
    A release workflow that publishes does the same: split the packages into batches of 9, sleep 620 seconds between them, and give the job a `timeout-minutes` that covers every wait (11 minutes per extra batch, plus the publishing). Then create the release's git tags (`changeset tag`) as the release flow does. Publishing is a release step: run it only on the owner's yes for that release, never as a test.
 
