@@ -1,6 +1,6 @@
 {
   "name": "@behivetech/agent-team",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Installer for the BEhive Tech agent team for Claude Code: copies the team into your repo's .claude/ folder through one pull request that carries its own security review.",
   "license": "MIT",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
@@ -9,26 +9,30 @@
   "bugs": { "url": "https://www.behivetech.com/contact" },
   "keywords": ["claude-code", "agents", "plugin", "github-issues", "installer"],
   "type": "module",
-  "bin": { "agent-team": "installer/bin/agent-team.mjs" },
+  "bin": { "agent-team": "plugins/bht-team-extras/installer/bin/agent-team.mjs" },
   "engines": { "node": ">=18" },
   "files": [
     ".claude-plugin",
-    ".mcp.json",
     "CHANGELOG.md",
-    "agents",
-    "hooks",
-    "installer/bin",
-    "installer/lib",
-    "mcp/bin",
-    "mcp/dist",
-    "scripts/*.sh",
-    "scripts/*.py",
-    "skills",
-    "templates"
+    "plugins/bht-team/.claude-plugin",
+    "plugins/bht-team/agents",
+    "plugins/bht-team/hooks",
+    "plugins/bht-team/scripts/*.sh",
+    "plugins/bht-team/skills",
+    "plugins/bht-team/templates",
+    "plugins/bht-team-extras/.claude-plugin",
+    "plugins/bht-team-extras/.mcp.json",
+    "plugins/bht-team-extras/installer/bin",
+    "plugins/bht-team-extras/installer/lib",
+    "plugins/bht-team-extras/mcp/bin",
+    "plugins/bht-team-extras/mcp/dist",
+    "plugins/bht-team-extras/scripts/*.sh",
+    "plugins/bht-team-extras/scripts/*.py",
+    "plugins/bht-team-extras/skills"
   ],
   "scripts": {
-    "test": "node --test installer/test/*.test.mjs",
-    "test:all": "node --test installer/test/*.test.mjs && python3 -I -m unittest discover -s scripts/tests"
+    "test": "node --test plugins/bht-team-extras/installer/test/*.test.mjs",
+    "test:all": "node --test plugins/bht-team-extras/installer/test/*.test.mjs && python3 -I -m unittest discover -s tests"
   },
   "publishConfig": { "access": "public" }
 }

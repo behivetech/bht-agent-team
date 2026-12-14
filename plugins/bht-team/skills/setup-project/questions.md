@@ -1,0 +1,114 @@
+# What to say before each question
+
+The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Each is one message: explain the choice first, in plain words for someone who may not be technical, then end with the question and its default. This file has the explanation for each question and what each answer records in the profile. Nothing is written until the person has seen the whole profile and said yes; what an answer sets in motion afterwards is in `repo-setup.md`.
+
+## A new repo's stack
+
+Not one of the eight: a suggestion, made only when the repo has no app yet (no `package.json`, or one with no dependencies). A repo that already has an app keeps its stack: say nothing about switching.
+
+Suggest a stack, in plain words: Next.js for the app and Turborepo for the monorepo, with pnpm, because the agents already carry skills for both (`nextjs` and `turborepo`) and build, review and scope CI with them from the first issue, and the `turborepo` skill is written with pnpm. pnpm is a suggestion, never a requirement, because the agents run the commands the profile names, whatever the package manager. Say that Astro or another React framework still works, and that the agents then lean on the official docs instead. Ask which they want.
+
+On a yes to Next.js and Turborepo, the repo starts from a starter, never by hand and never from a copy of another repo. Setup installs nothing, so give them the command and let them run it:
+
+- The public app starter, explained in plain words: `npx create-bht-app <folder>` builds a Next.js and Turborepo repo set up for this team, with a generator for app components, so the agents' first issue starts from the skeleton they review against. It runs with `npx` because `npx` comes with Node, and a repo that does not exist yet has no package manager of its own. Have them check it is published first (`npm view create-bht-app version` prints a version). While it is not, say so and give the official Turborepo starter instead, `pnpm dlx create-turbo@latest` (pick pnpm when it asks, because the `turborepo` skill is written with it; its default template has Next.js apps).
+- For a repo that is going to be a component registry, not an app: `npx create-bht-component-registry <folder>`, with `npx` again because no repo exists yet ("Components", below, says what a registry is).
+
+Both starters go with the BEhive registry: each builds a repo on its conventions. So before you give one, ask the Components question ("Components", below) now instead of later, and give the BEhive starter only on a yes to `behivetech`. With any other answer give the official Turborepo starter, `pnpm dlx create-turbo@latest`, and record the answer they gave. Reason: a team that chose another component source would start by taking the registry's conventions out of a new repo.
+
+When the starter has run, read the repo again from section 1 of `SKILL.md`. Record the stack in `CLAUDE.md` under Stack either way.
+
+## Branch flow
+
+Records `branches.flow`, and with it `branches.base`, `branches.production` and `branches.staging`.
+
+- **How the release train works:** everyday work goes into `dev`, one squashed commit per pull request. To ship, a release branch `release/<version>` is cut from `dev` and opened as a pull request into `staging`; the full end-to-end suite runs there once, and staging deploys. Then `staging` is merged into `main`, the live site, after the QA check when QA is on. Versions are bumped on the release branch and packages publish when the release reaches `main`.
+- **Why it's the default for a new repo:** heavy checks and deploys run a few times per release instead of on every merge, so build minutes and GitHub Actions credits last, and the live site changes only when the owner merges a release.
+- **The simpler choice:** for a small repo, everything can go straight into `main`. There is no staging step, no full end-to-end run and no QA step, and production deploys when the owner starts a deploy.
+
+Then ask: the release train, or main only?
+
+- **Release train:** `branches.flow` is `release-train`, `branches.base` is `dev`, `branches.staging` is `staging` and `branches.production` is `main`, or the names they use.
+- **Main only:** `branches.flow` is `main-only`, and `branches.base` and `branches.production` are both `main`.
+
+Agents open every pull request against `branches.base`, so on the train feature work targets `dev`. Only the release flow opens a pull request into the staging or production branch.
+
+## Data
+
+Records `compliance.data`, `compliance.regimes` and `compliance.vendors`.
+
+Say why it is asked: the reviewer checks every change against the personal-data rules, and what the repo holds decides which rules apply. Then ask, in one message:
+
+- Data handled: personal, health, payment, children, or none? `none` means the repo holds no personal data at all, and it stands alone.
+- Regimes: GDPR, CCPA, HIPAA, PCI, COPPA, or none? Who the users are and where.
+- Vendors that receive personal data. Offer the ones you found in the dependencies as a starting list; the person confirms each.
+
+Write what was said: "no regime" is `compliance.regimes: ["none"]`, and with no vendors the `compliance.vendors` key is left out.
+
+Never assume health data is absent: when the person is unsure, ask again instead of taking the default. `health` turns the HIPAA rules on, and no setting turns them off.
+
+## Design
+
+Records `design`: `none`, `{ "by": "agent", "file": "<link>" }` or `{ "by": "supplied" }`.
+
+The step is optional, and the question is about the future: who designs a feature before it is built?
+
+- **What Figma is:** a design tool in the browser for drawing an app's screens before they are built. With `agent`, the `ux` agent draws each feature's screens there through the Figma connector, and the owner approves them before any code is written. They can start with a free account; Figma limits how often the connector may read files on some plans (setup-guides `figma.md`, step 2).
+- **Why it pays off:** layout, flow and wording problems are caught while they cost minutes, not a build and a review round; the owner sees and approves what will be built before any agent writes code; screens stay consistent because they are built from shared components and tokens; the approved frames become the spec the builder and the reviewer both check.
+- **The trade-off:** one design step per feature, plus the owner's time to approve it.
+- **A team with its own designers:** with `supplied`, the design team supplies each design as a link on the issue and that team or the owner approves it. The `ux` agent does not run.
+
+Then ask: `agent`, `supplied` or `none`?
+
+- **`none`:** there is no design gate. Planning never marks an issue as needing design.
+- **`agent`:** ask for the Figma file's link and record it as `design.file`. Without a link yet, record `by: agent` alone: the `ux` agent asks for the file before it designs. The account, the connector and the file are in setup-guides `figma.md`; offer to walk them through it once the profile is written.
+- **`supplied`:** nothing more to ask.
+
+## Second opinion
+
+Records `secondOpinion`: `none` or `{ "tool": "codex" }`. Asked only when the extras plugin is installed.
+
+Say what it is: on the changes that warrant it, the reviewer asks a second tool for an outside review, which means the diff is sent to another company. Naming the tool is the permission to send it; `none` means no diff leaves. When the repo declares health data, say that a diff can hold it, that naming the tool is then not enough, and that the HIPAA rules still require an agreement covering the tool, recorded in its row of the compliance doc, before any diff leaves. Propose `none`.
+
+The Codex budget settings (how many requests a week, a pause date) are the extras plugin's own and live under `extras.codex`. Setup does not ask for them.
+
+## QA
+
+Records `qa`: `none`, or an object with `app`, `notes`, `baseUrlEnv`, `emailEnv` and `passwordEnv`. Asked only on the release train: with main only there is no release pull request for QA to check.
+
+- Before a release, the QA agent opens the staging site in a real browser and signs in with a test account.
+- It checks each shipped issue's acceptance criteria and a short smoke checklist, with a screenshot for each check.
+- It posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`.
+- It never merges: the owner reads the report and decides.
+- It needs a staging site, a test account just for QA, and a short notes file about the app, set up once.
+
+Then ask yes or no. On main only, where the question is not asked, `qa` is `none` and the proposal says why.
+
+- **No:** `qa` is `none`. Release preparation reports QA as skipped.
+- **Yes:** ask for the app under test, the path of the notes file (default `apps/<app>/docs/qa.md`, or `docs/qa.md` in a single-app repo) and the names of three environment variables: the staging site's address, the QA account's email and its password. Names only: never ask for a value, and never write one anywhere. When one of the five is not known yet, record `none` and say that setup-guides `qa-agent.md` walks through the staging site, the account and the variables, and that running setup again then turns QA on.
+
+## Hosting
+
+Records `hosting`: `none`, or an object with `provider` and, when given, `previewCommand` and `productionCommand`.
+
+Say what the setting does: release preparation names the deploy step for this provider, and an end-to-end run can use a preview there. Then ask where the app is hosted. When they have no host and ask for a suggestion, Vercel is the one to give, with the reason:
+
+- **What Vercel is:** a hosting service that builds the app and puts it on the web, made by the team behind Next.js. It runs Next.js and Astro with no server to manage, and every deploy gets its own preview address.
+- **Why it's the suggestion:** the agents know it best, and its Hobby plan covers personal, non-commercial projects (a business app needs the Pro plan).
+- **How it would be set up, and why:** no automatic builds and no checks or comments on pull requests. Deploys happen only when the owner starts one. Otherwise every push builds every branch and spends build minutes, and the CI it starts spends GitHub Actions credits.
+
+Then record the answer:
+
+- **A provider:** `hosting.provider` is its name in lower case (`vercel`, `netlify`). Ask for the command that deploys a preview and the one that deploys production; either may be left out. Say that an agent names these commands, and that an agent deploys only when a person gives it permission for that one deploy: no setting grants it.
+- **None, or not yet:** `hosting` is `none`. Release preparation reports the deploy step as skipped.
+
+## Components
+
+Records `components`: `behivetech`, a package scope or name, a path with a slash, or `none`. Asked when the repo has a UI and no component source was found.
+
+Say what the setting does: design, build and review reuse from this one source before anything new is built, because a rebuilt component is a second copy to keep in step.
+
+- **`behivetech`:** the published `@behivetech` packages. Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. It is a recommendation; never write it without a yes.
+- **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`). Never record the scope `@behivetech` or a package under it: that source is written `behivetech`, so there is one way to say it. The agents reuse from that library and the reviewer raises a component rebuilt beside it. Nothing of the BEhive registry is searched, installed or asked for.
+- **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component package or base package.
+
+Record the answer they give, whichever it is, and say that it can change later by running setup again. A no to `behivetech` is a full answer: no agent installs one of its components afterwards. The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of the house style, not components, so this answer does not decide them; the house style question does.

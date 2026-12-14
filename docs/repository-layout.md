@@ -1,0 +1,29 @@
+# Repository layout
+
+Where each part of the repository lives.
+
+```
+.claude-plugin/marketplace.json     this repo as a marketplace of the two plugins below
+plugins/bht-team/                   the core plugin
+  .claude-plugin/plugin.json        its manifest and the directory listing's fields; its version is the release, the same as package.json and the top of CHANGELOG.md
+  .claude-plugin/icon.png           the listing's icon
+  README.md                         what the directory shows as the listing's description
+  agents/                           one file per agent
+  skills/                           orchestrator skills + standards skills; setup-guides/guides/ holds one owner guide per topic
+  hooks/hooks.json, scripts/        the hooks and the POSIX shell scripts they run
+  templates/                        labels, feature issue template, CLAUDE.md template, repo profile schema and guide, compliance doc template
+plugins/bht-team-extras/            the optional extras plugin (it depends on bht-team)
+  .claude-plugin/plugin.json        its manifest, at the same version
+  mcp/, .mcp.json                   the bht-cli MCP server and its registration
+  scripts/                          codex-review, repo-profile, project-sync, vendoring, setup-project, the npm publishing helpers, issue-labels, the update notice
+  skills/extras-scripts/            where those scripts are, for the core plugin's agents and skills
+  installer/                        the `npx @behivetech/agent-team` installer and its tests
+  cloud/                            the cloud environment's setup script and notes
+package.json                        the installer's npm package; it ships both plugins' files
+tests/                              the Python tests of both plugins and of this layout (`npm run test:all`)
+.github/workflows/                  release-installer.yml publishes the installer to npmjs with trusted publishing
+LICENSE, CHANGELOG.md               MIT; what changed in each release
+SECURITY.md                         how to report a vulnerability in the plugin privately
+PRIVACY.md                          what the plugins read, where they send it, and every network call they make
+docs/                               the long guides the README links to, the directory submission answers, and contract records
+```

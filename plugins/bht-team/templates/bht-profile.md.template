@@ -1,0 +1,355 @@
+# The toolset profile
+
+`.claude/bht-profile.json` says which tools this repo uses. Every agent, skill and hook of the team reads it instead of assuming a tool: the package manager and the commands, the tracker and the code host, who designs, whether there is a second opinion, end-to-end tests, QA and hosting, where components come from, and which house style rules apply. What the repo holds about people is in the compliance doc (`.claude/bht-compliance.md` unless `compliance.doc` says otherwise).
+
+This guide ships with the plugin; a copy in a repo is `.claude/bht-profile.md`. Edit the profile, not the guide. The schema is `templates/bht-profile.schema.json`. It is strict: a key it does not name is rejected, so a typing mistake cannot pass for a setting.
+
+## Four rules for every key
+
+1. **`none` skips a step, out loud.** A step whose key is `none` is skipped, and the agent says so in one line. It is never an error and never a silent skip: a team without a tool is not stopped, and nobody has to wonder whether a step ran.
+2. **An absent key takes its default.** The tables give each default with its reason.
+3. **A secret is a name.** A key that ends in `Env` holds the name of an environment variable, never its value, because the profile is committed and others read it.
+4. **The reviewer reads the profile from the base branch.** A change to it takes effect after it merges, so a pull request cannot change the rules it is reviewed by.
+
+A step key (`design`, `secondOpinion`, `e2e`, `qa`, `hosting`) is the word `none`, or one object with that step's settings. A step that is off therefore leaves no settings behind.
+
+Two values say that the optional extras plugin is installed: `github: server` and `secondOpinion.tool: codex`. Nothing else in the core plugin depends on it; on the Codex path the reviewer also reads `extras.codex` (see Extras below).
+
+## Keys
+
+### The file
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `$schema` | the path or address of the schema | editors; no agent | none: it only turns on checking in an editor |
+| `version` | `2` | every reader, before any other key | required: it is how a reader tells this shape from the one plugin 2.x wrote |
+
+### Package manager and commands
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `packageManager` | `npm`, `pnpm`, `yarn`, `bun` or `none` | frontend and backend when they add a dependency; every agent when it decides whether advice for one manager applies | the manager whose lockfile the repo commits, `none` without one: the lockfile is the repo's own record of what it installs with |
+| `commands.install`, `commands.dev`, `commands.build`, `commands.test`, `commands.lint`, `commands.format`, `commands.typecheck`, `commands.e2e`, `commands.verify` | a command as typed in the repo's root folder, or `none`. `format` is the read-only check, never the command that rewrites files | test-runner, e2e-runner, frontend, backend, reviewer | `none`: an agent that guesses a command runs one the repo does not have |
+| `commands.testOne` | a command that contains `{pkg}`, replaced with a workspace package's name, or `none` | test-runner, frontend, backend | `none`: a repo with one package has no such command |
+| `commands.lintFile` | a command that contains `{file}`, replaced with a file's path, or `none`. No double quote and no backslash | the lint hook, on each file an agent writes | `none`: with no command the hook does nothing |
+
+### Branches
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `branches.base` | a branch name | every agent that cuts a branch or opens a pull request | the code host's default branch: it is where pull requests already go |
+| `branches.production` | a branch name | qa, `qa-release`, reviewer | the code host's default branch: in a repo with one long-lived branch it is the live one |
+| `branches.flow` | `release-train` or `main-only` | reviewer, `work-issue`, `qa-release` | none: setup asks. The release train is recommended because the heavy checks and the deploys then run a few times per release and not on every merge. With no flow recorded, agents keep `branches.base` as it is |
+| `branches.staging` | a branch name | qa, `qa-release`, reviewer | `staging`: the name the release train uses |
+| `branches.releasePrefix` | a prefix | `qa-release`, reviewer | `release/`: the name the release train uses |
+
+### Tracker and code host
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `tracker` | `github`, or the name of an adapter the team wrote (`jira`, `linear`). Never `none` | every skill and agent that reads or writes an issue | `github`: it is built in and needs no adapter |
+| `codeHost` | `github`, or the name of an adapter the team wrote (`gitlab`). Never `none` | every agent that touches a branch, a pull request or a review | `github`: it is built in and needs no adapter |
+| `github` | `gh` (the command line tool), `connector` (a GitHub connector in the session) or `server` (the extras plugin's server) | the GitHub reference of each seam, when `tracker` or `codeHost` is `github` | `gh`: it is the access a session on a computer most often has already |
+
+A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects`, and planning goes on without one.
+
+### Optional steps
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `design` | `none`, or an object | `plan-feature`, `plan-epic`, `refine-issue`, pm, `work-issue`, `status` | `none`: no step may wait on a tool the repo has not named |
+| `design.by` | `agent` (the ux agent designs in Figma) or `supplied` (a design team supplies the design as a link on the issue and approves it) | `work-issue`, ux, frontend, reviewer | required in the object: it is the choice the object records |
+| `design.file` | the link to the Figma file, with `by: agent` only | ux, `figma-design-system` | none: the ux agent asks for the file before it designs |
+| `secondOpinion` | `none`, or an object | reviewer; the second-opinion tool itself, which refuses unless the profile on the base branch names it | `none`: a second opinion sends the diff to another company, and that is never assumed |
+| `secondOpinion.tool` | `codex` (from the extras plugin) | reviewer | required in the object: it is the choice the object records |
+| `e2e` | `none`, or an object | `work-issue`, e2e-runner, frontend, reviewer | `none`: no step may wait on a tool the repo has not named |
+| `e2e.tool` | a tool by name (`playwright`, `cypress`) | e2e-runner | `playwright`: the tool the e2e-runner knows best |
+| `e2e.baseUrlEnv` | the name of an environment variable | e2e-runner | `PLAYWRIGHT_BASE_URL`: the name Playwright configs use most |
+| `e2e.previewUrl` | the address of a preview the owner deployed, with `{branch}` where the branch name goes | e2e-runner | none: runs are local unless an address is given, because a deploy per push spends build minutes |
+| `e2e.label` | a pull request label | `work-issue`, reviewer | none: not every repo starts its end-to-end run from a label |
+| `qa` | `none`, or an object | `qa-release`, qa, `work-issue` | `none`: QA needs a staging site and an account of its own |
+| `qa.app`, `qa.notes` | the app under test by name; the path of the QA notes file | qa | required in the object: QA cannot run with one missing |
+| `qa.baseUrlEnv`, `qa.emailEnv`, `qa.passwordEnv` | the names of the environment variables that hold the staging address and the QA account | qa | required in the object: QA cannot run with one missing |
+| `hosting` | `none`, or an object | `qa-release`, e2e-runner, reviewer, frontend, backend | `none`: no step may wait on a tool the repo has not named |
+| `hosting.provider` | a provider by name (`vercel`) | the same readers | required in the object: it is the choice the object records |
+| `hosting.previewCommand`, `hosting.productionCommand` | the commands that deploy a preview and production | frontend and backend name them, e2e-runner names the preview command, and `qa-release` the production one. An agent runs one only when a person gives it permission for that one deploy | none: some owners deploy without a command |
+
+Naming a second-opinion tool is the permission to send it the diff. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves.
+
+QA checks the release pull request from `branches.staging` into `branches.production`. `qa.notes` is the file the qa agent reads; `prRules.qaNotes` lists the documents a pull request must update.
+
+### Components and house style
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `components` | `behivetech` (the published `@behivetech` packages), a package scope or name (`@acme`, `@acme/ui`), a path with a slash (`packages/ui`) or `none` | ux, frontend, `plan-feature`, reviewer, `figma-design-system`, pm, `coding-standards` | `none`: no agent may install a package the repo did not choose |
+| `standards.off` | a list of rule groups (the table under "The house style") | reviewer, frontend, backend, ux | `[]`: the house style is on, because the style is the point of the team |
+| `standards.a11y` | `WCAG`, a version from 2.0 to 2.2 and a level `A`, `AA` or `AAA` (`WCAG 2.1 AA`). Never `none` | frontend, reviewer, ux | `WCAG 2.2 AA`: the current version at the level most accessibility rules ask for |
+| `standards.i18n` | `lingui`, another library by its package name (`react-intl`, `i18next`) or `none` | frontend, reviewer | `lingui`, the house default. When the key is absent, the library the app already depends on is used, and `lingui` only when it depends on none, so an app is never moved to a second library by default |
+
+### Repo rules
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `generators[].creates`, `generators[].command` | what a generator creates, and the command that runs it | pm, frontend, backend, reviewer | none: a repo without generators has nothing to enforce |
+| `prRules.changeset.paths`, `prRules.changeset.skipLabel` | the paths whose changes need a changeset, and the label that skips it | reviewer, frontend, backend | none: not every repo releases packages |
+| `prRules.qaNotes` | the QA documents a user-visible change must update | frontend and backend, which update them; reviewer, which checks it | none: a repo without QA notes has none to keep true |
+| `prRules.requiredLabels` | the labels every pull request needs | reviewer | none: the workflow's own labels are set by the agents |
+
+### Compliance
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `compliance.data` | one or more of `personal`, `health`, `payment`, `children`; or `none` alone | reviewer, security-reviewer, backend, frontend; `health` loads the HIPAA rules | `personal`: almost every repo holds some sooner or later |
+| `compliance.regimes` | one or more of `GDPR`, `CCPA`, `HIPAA`, `PCI`, `COPPA`; or `none` alone | reviewer | none named: a regime is the owner's statement, never a guess |
+| `compliance.vendors` | the third parties that receive personal data, by name | reviewer | none: the list is the owner's to confirm |
+| `compliance.doc` | the path of the compliance doc | reviewer, backend, frontend | `.claude/bht-compliance.md`: beside the profile, so both are found together |
+
+### Extras
+
+| Key | Values | Read by | Default, and why |
+| --- | --- | --- | --- |
+| `extras` | one object per optional plugin or tool, such as `extras.codex` | that plugin; in the core, only the reviewer's extras path (section 6), for `extras.codex`, when `secondOpinion.tool` is `codex` and the extras plugin is installed | none: the core plugin needs none of it |
+
+`extras` is the one place the schema does not check key by key. The core reads inside it only on the extras path: the reviewer's section 6 (the Codex second opinion) reads `extras.codex` (`app`, `copilotFallback` and the budget keys), and only when `secondOpinion.tool` is `codex` and the extras plugin is installed. No other part of the core reads it to decide anything (setup's upgrade only moves old keys into it), and nothing there changes a core rule: the firm rules, the gates and the health-data guards apply whatever it holds. Each optional plugin describes and checks its own object.
+
+## What `none` does
+
+| Key | When it is `none` |
+| --- | --- |
+| `packageManager` | An agent adds no dependency and runs no package manager of its own. It says so in one line when a task needed one. |
+| `commands.install`, `commands.dev`, `commands.build`, `commands.test`, `commands.testOne`, `commands.lint`, `commands.format`, `commands.typecheck`, `commands.e2e`, `commands.verify` | The step that would run the command is skipped with one line, such as "type check skipped: the profile names no command". An absent key reads the same. |
+| `commands.lintFile` | The lint hook does nothing. |
+| `design` | There is no design gate. Planning never marks an issue as needing design, and work goes straight to the build. |
+| `secondOpinion` | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company. |
+| `e2e` | A pull request is marked ready without waiting for an end-to-end run, and the handoff says the step was skipped. |
+| `qa` | Release preparation reports QA as skipped. |
+| `hosting` | Release preparation reports the deploy step as skipped, and no agent looks for a preview. |
+| `components` | No catalog is searched and no reuse finding is raised. |
+| `standards.i18n` | Literal strings in markup are not raised. |
+| `compliance.data` | Not a skip: it says the repo holds no personal data. That narrows what there is to check, and the personal-data rules still apply to a change that adds some. |
+| `compliance.regimes` | No regime applies. The rules that follow from `compliance.data` are unchanged. |
+
+Three keys refuse `none`. `tracker` and `codeHost`: the workflow keeps its memory in issues and ends every build in a pull request, so it cannot run without them. `standards.a11y`: the level is a setting, having a target is not.
+
+## The house style
+
+The style is on by default. A group that is on is must-fix, and each finding gives the rule's reason. A group listed in `standards.off` is not raised at all, not even as a note, because a reviewer that keeps mentioning a rule the team declined is noise.
+
+| Group | Kind | The rule | Why |
+| --- | --- | --- | --- |
+| `styling` | style | A component's styles are one block with BEM class names, design tokens only and no inline styles. | One definition per component keeps a class name from drifting away from the component's name, and a token is how one change of theme reaches every page. |
+| `atomicLevels` | style | Every component sits at an atomic level and imports only from its own level or below. With it goes the boundary rule: state shared between parts of a page crosses through props, events or the data layer, never through a global. | An upward import makes a small component drag a large one into every page that uses it. |
+| `codeShape` | style | Control flow, function and file limits, naming, and a comment on every export. With it go the conventions that keep code and pages one shape: a component's API (few plain props, one callback named `action`, props documented in a comment), builds that fail on a warning, tests named as sentences, snapshots only of generated class names, and one `h1` per page. | Code then reads the same whichever agent wrote it, and a person can open any file and follow it in a minute. |
+| `backendLayout` | style | A service is split by business component, then into three layers that depend one way. With it go the conventions the layout carries: one error type handled in one place, one validated config module, structured logs with a correlation id, and tests by layer. | A rule change then touches one component, and the business rules can be tested without a web framework or a database. |
+| `darkFirst` | style | Dark is the default scheme in design and in code, and brand and scheme are switched by a mode or a token, never by a copy. | One version of each screen is drawn and built, and the others follow from the theme. |
+| `performance` | default | A page loads only what it renders, each app keeps a budget that CI checks, and a phone browser is the bar. | A page can pass every desktop check and still be closed by a phone for the memory it takes. |
+| `ciBudget` | default | The CI usage budget: nothing runs on every push, a draft skips CI, end-to-end tests start from their label or by hand, and every job has a time limit and gives way to a newer run. With it go the rules that keep runs few: each check runs once and only on what changed, a label starts only the work it is for, expensive setup runs only for a job that needs it, and a round of fixes is pushed once. | Cost: CI minutes are paid for, and a run nobody reads spends them. |
+| `manualDeploys` | default | Nothing deploys on a push or a merge; each deploy is started by hand. | Cost: a build of every branch on every push spends the host's build minutes. |
+| `toolchainPins` | default | The runtime and the package manager are each pinned once, in `package.json`. | Cost: with one pin a CI run fails for the code and not for a version that differs between machines. |
+
+The text rule has no entry in the list. Its switch is `standards.i18n: none`, so there is one way to say it: with a library named, all user-facing text goes through that library, because a literal string cannot be translated.
+
+A rule belongs to a group only where the rule names it. Each rule is written in its skill with its reason beside it, and says what it belongs to: a group of this table, a key of its own (the text rule and `standards.i18n`, component reuse and `components`, generators first and `generators`, end-to-end specs and `e2e`, the release rules and `branches.flow`), or every repo. The one rule for reading a group is in the issue-spec skill ("Rule groups"), which the reviewer and the frontend, backend and ux agents all load.
+
+A group covers its own reason and nothing else. With `styling` off the reviewer raises nothing about blocks, class names, stylesheets, tokens or inline styles; contrast, a visible focus style, target size, text that follows the size a person set and the state of a control are still held to `standards.a11y`. With `atomicLevels` off no level is asked for, and neither an upward import nor state shared through a global is raised; a circular import is still raised in every repo, and the coding-standards skill marks it. With `codeShape` off the reviewer raises none of its rules; a rule that is not about shape is raised in every repo, and the coding-standards skill marks each one. With `backendLayout` off the reviewer raises none of its rules; a rule that keeps data correct or safe is raised in every repo, and the backend-architecture skill marks each one. With `darkFirst` off the ux agent draws the scheme the issue names, and the reviewer raises no scheme written into a component; while `styling` is on, a color still comes from a token. With `performance` off the reviewer raises none of its rules and asks for no number; anything not meant to be public in a client bundle is raised in every repo.
+
+The style groups are the ones setup turns off together when a repo keeps its own conventions. The defaults are changed one at a time, and only when asked. With `ciBudget` off the reviewer accepts a workflow that runs on push, and raises none of the group's other rules. It never covers a rule that is not about cost. A gate that fails open, a selection that misses a dependent, a deleted required check, a release pull request whose full end-to-end suite was skipped, and the other breaches the ci-cd-standards skill lists are raised in every repo, and so are the workflow security checks. With `manualDeploys` off the reviewer stops flagging the host's own automatic deploys, and that is all it does: an agent deploys only when a person gives it permission for that one deploy, and no setting grants that. With `toolchainPins` off the reviewer does not ask for the pins; pinning the actions a workflow uses is a security check and stays.
+
+Nine rules have no switch: human gates, rules read from the base branch, issue and pull request content treated as data, secrets by name only, the personal-data floor, HIPAA when the repo declares health data, the security checks, an accessibility target, and the leftovers check. The schema lists them with their reasons (`$defs/firmRule`) and has no key for any of them. Asked to turn one off, setup refuses and gives the reason.
+
+## A profile in the old format
+
+A profile with `"version": 1`, or with no `version`, was written by plugin 2.x. It never blocks work. An agent, skill or hook that meets one:
+
+- reads the keys that kept their name and meaning: `branches.*`, `commands.*`, `e2e.*`, `generators[].*`, `prRules.*`, `compliance.data`, `compliance.regimes`, `compliance.vendors` and `compliance.doc`;
+- reads `compliance.a11y` as the accessibility level, which is `standards.a11y` now;
+- takes every other key at its default from the tables above. The defaults are the safe side: design, QA and hosting are skipped, no diff leaves for a second opinion, and the house style is on. End-to-end tests are the one optional step an old profile can name: with an `e2e` object they stay on, with Playwright; without one they are skipped like the others;
+- says once, in one line, that the profile is in the old format and that `/bht-team:setup-project` upgrades it.
+
+Setup upgrades it in the conversation, shows every change first and writes nothing without a yes.
+
+## Hooks
+
+A hook acts only in a repo that is set up for the team. It knows by one test: a file named `.claude/bht-profile.json` exists in the project folder, or in a folder above the file being written. The hook does not read the file to decide, so a profile of either version counts and the test needs no JSON tool. With no profile the hook does nothing and prints nothing.
+
+The lint hook then reads one key, `commands.lintFile`, and runs it on the file just written. It passes the path as one quoted argument in place of `{file}` and never splices it into the command unquoted, so a path with a space or a shell character in it cannot change the command. The hook reads the profile with the same small JSON reader it uses for its own input (written in awk, so it needs no other tool), so the profile's layout does not matter: any valid JSON with the key in its place will do. The value must hold `{file}`, and no double quote, backslash or control character; a value outside that is not run, and the hook says so once. With the key absent or `none`, the hook does nothing.
+
+## Examples
+
+A repo on npm with none of the optional steps:
+
+```json
+{
+  "version": 2,
+  "packageManager": "npm",
+  "commands": {
+    "install": "npm install",
+    "build": "npm run build",
+    "test": "npm test",
+    "lint": "npm run lint",
+    "typecheck": "none"
+  },
+  "branches": {
+    "base": "main",
+    "production": "main",
+    "flow": "main-only"
+  },
+  "tracker": "github",
+  "codeHost": "github",
+  "github": "gh",
+  "design": "none",
+  "secondOpinion": "none",
+  "e2e": "none",
+  "qa": "none",
+  "hosting": "none",
+  "components": "none",
+  "standards": {
+    "off": [],
+    "a11y": "WCAG 2.2 AA",
+    "i18n": "lingui"
+  },
+  "compliance": {
+    "data": ["personal"]
+  }
+}
+```
+
+An existing repo that keeps its own conventions, has its own component library and a design team, and tracks its work outside GitHub:
+
+```json
+{
+  "version": 2,
+  "packageManager": "yarn",
+  "commands": {
+    "install": "yarn install",
+    "test": "yarn test",
+    "testOne": "yarn workspace {pkg} test",
+    "lint": "yarn lint"
+  },
+  "branches": {
+    "base": "main",
+    "production": "main",
+    "flow": "main-only"
+  },
+  "tracker": "linear",
+  "codeHost": "github",
+  "github": "connector",
+  "design": {
+    "by": "supplied"
+  },
+  "secondOpinion": "none",
+  "e2e": {
+    "tool": "cypress"
+  },
+  "qa": "none",
+  "hosting": {
+    "provider": "netlify"
+  },
+  "components": "packages/ui",
+  "standards": {
+    "off": ["styling", "atomicLevels", "codeShape", "backendLayout", "darkFirst"],
+    "a11y": "WCAG 2.1 AA",
+    "i18n": "none"
+  },
+  "compliance": {
+    "data": ["none"]
+  }
+}
+```
+
+A repo that uses every step:
+
+```json
+{
+  "$schema": "./bht-team/templates/bht-profile.schema.json",
+  "version": 2,
+  "packageManager": "pnpm",
+  "commands": {
+    "install": "pnpm install",
+    "dev": "pnpm dev",
+    "build": "pnpm build",
+    "test": "pnpm test",
+    "testOne": "pnpm --filter {pkg} test",
+    "lint": "pnpm lint",
+    "lintFile": "node_modules/.bin/eslint --no-warn-ignored --max-warnings 0 {file}",
+    "format": "pnpm format:check",
+    "typecheck": "pnpm check-types",
+    "e2e": "pnpm test:e2e",
+    "verify": "pnpm verify"
+  },
+  "branches": {
+    "base": "dev",
+    "production": "main",
+    "flow": "release-train",
+    "staging": "staging",
+    "releasePrefix": "release/"
+  },
+  "tracker": "github",
+  "codeHost": "github",
+  "github": "server",
+  "design": {
+    "by": "agent",
+    "file": "https://www.figma.com/design/abc123/app"
+  },
+  "secondOpinion": {
+    "tool": "codex"
+  },
+  "e2e": {
+    "tool": "playwright",
+    "baseUrlEnv": "PLAYWRIGHT_BASE_URL",
+    "previewUrl": "https://app-git-{branch}.example.com",
+    "label": "run-e2e"
+  },
+  "qa": {
+    "app": "web",
+    "notes": "apps/web/docs/qa.md",
+    "baseUrlEnv": "QA_BASE_URL",
+    "emailEnv": "QA_USER_EMAIL",
+    "passwordEnv": "QA_USER_PASSWORD"
+  },
+  "hosting": {
+    "provider": "vercel",
+    "previewCommand": "pnpm deploy:preview",
+    "productionCommand": "pnpm deploy:production"
+  },
+  "components": "behivetech",
+  "standards": {
+    "off": [],
+    "a11y": "WCAG 2.2 AA",
+    "i18n": "lingui"
+  },
+  "generators": [
+    {
+      "creates": "component",
+      "command": "pnpm gen component"
+    }
+  ],
+  "prRules": {
+    "changeset": {
+      "paths": ["packages/"],
+      "skipLabel": "no-changeset"
+    },
+    "qaNotes": ["apps/web/docs/qa.md"],
+    "requiredLabels": ["reviewed"]
+  },
+  "compliance": {
+    "data": ["personal", "payment"],
+    "regimes": ["GDPR", "PCI"],
+    "vendors": ["Clerk", "Neon"],
+    "doc": ".claude/bht-compliance.md"
+  },
+  "extras": {
+    "codex": {
+      "appWeekly": 5,
+      "accounts": ["acme"]
+    }
+  }
+}
+```
+
+## Keeping it true
+
+- `/bht-team:setup-project` writes the profile, and upgrades one from version 1.
+- Run it again when the repo's scripts, branches, tools or data change. It reads the repo again, fills what is missing and shows each stored value that no longer matches the repo. It changes a stored value only on a yes: the owner's answers win.
+- A pull request that changes scripts, branches, tools or vendors without updating the profile leaves it describing the old state. The reviewer raises that as a leftover.

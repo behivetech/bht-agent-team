@@ -1,0 +1,973 @@
+"""The plugin's hooks, each run for real the way Claude Code runs it: `sh <script>` with the hook input as
+JSON on stdin. Run: python3 -I -m unittest discover -s tests
+
+Every run here has a PATH that holds a shell, awk and a few POSIX tools and nothing else, so python3, node,
+jq and the package managers are hidden from the hook: a hook that needed one would fail these tests. The
+inputs are hostile on purpose. A file path or a command in a hook's input came from a model, which may have
+taken it from an issue, so a name with a space, a quote, a newline, $( ), a backtick or a leading dash has
+to stay a name. Where the computer has more than one shell or awk (dash, bash, ksh, busybox; gawk, mawk),
+the main cases run under each pair."""
+import json, os, pathlib, random, re, shutil, subprocess, tempfile, time, unittest
+
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+
+TESTS = pathlib.Path(__file__).resolve().parent
+# The core plugin's hook scripts; `find_script(name)` finds any script in either plugin.
+SCRIPTS = CORE / "scripts"
+REPO_ROOT = REPO
+HOOKS_JSON = CORE / "hooks" / "hooks.json"
+
+FORBIDDEN = ("python3", "python", "node", "jq", "npm", "npx", "pnpm", "yarn", "bun")
+TOOLS = ("cat", "tr", "cut", "date", "mkdir", "ls", "sort", "tail")
+OVERRIDE = "BHT_ALLOW_LINT_CONFIG=1"
+WHY = "gent fixes the code, not the rule"
+LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", ".eslintrc", ".eslintrc.json", ".eslintignore", "stylelint.config.cjs",
+                ".stylelintrc", ".stylelintrc.yml", ".stylelintignore", "prettier.config.js", ".prettierrc", ".prettierrc.toml",
+                ".prettierignore", "biome.json", "biome.jsonc", ".editorconfig", "lint-staged.config.mjs", ".lintstagedrc",
+                ".lintstagedrc.json"]
+# Names a file can really have. Each must reach the lint command as one argument and start nothing.
+HOSTILE_NAMES = ["a b.js", "it's.js", 'say "hi".js', "new\nline.js", "tab\there.js", "$(touch pwned).js", "`touch pwned`.js",
+                 "-rf.js", "--config=evil.js", "semi;touch pwned;.js", "pipe|touch pwned.js", "amp&touch pwned&.js", "star*.js",
+                 "q?.js", "[a].js", "{file}.js", "%s%n.js", "back\\slash.js", "dollar$HOME.js", "$1.js", "uni-\u00e9-\U0001f600.js",
+                 "trailing space .js", " lead.js", "ends-with-newline\n", "#hash.js", "~tilde.js", "!bang.js", "'", '"',
+                 "a'b\"c$(touch pwned)`touch pwned`\n;x.js"]
+
+WORK = None
+WORLDS = []
+# The first PATH folder of each awk: what reads the input is awk, whichever shell started it.
+AWKS = []
+
+
+def setUpModule():
+    """One PATH folder per shell and awk pair on this computer. Each holds links named sh and awk and the
+    few POSIX tools the hooks use, so that is all a hook can find."""
+    global WORK
+    WORK = tempfile.mkdtemp(prefix="bht-hooks-")
+    shells = {name: shutil.which(name) for name in ("sh", "dash", "bash", "ksh", "busybox") if shutil.which(name)}
+    awks = {name: shutil.which(name) for name in ("awk", "gawk", "mawk", "original-awk", "busybox") if shutil.which(name)}
+    seen = set()
+    for shell_name, shell in shells.items():
+        for awk_name, awk in awks.items():
+            key = (os.path.realpath(shell), os.path.realpath(awk))
+            # The default pair (sh, awk) always comes first; another name for the same pair adds nothing.
+            if key in seen:
+                continue
+            seen.add(key)
+            WORLDS.append((f"{shell_name}+{awk_name}", make_bin(f"{shell_name}-{awk_name}", shell, awk)))
+            if key[1] not in {os.path.realpath(os.path.join(folder, "awk")) for _name, folder in AWKS}:
+                AWKS.append(WORLDS[-1])
+
+
+def tearDownModule():
+    shutil.rmtree(WORK, ignore_errors=True)
+
+
+def make_bin(name, shell, awk, drop=(), extra=None):
+    folder = os.path.join(WORK, "bin-" + name)
+    os.makedirs(folder)
+    links = {"sh": shell, "awk": awk, **{tool: shutil.which(tool) for tool in TOOLS}}
+    for link, target in links.items():
+        if link not in drop and target:
+            os.symlink(target, os.path.join(folder, link))
+    for link, body in (extra or {}).items():
+        path = os.path.join(folder, link)
+        pathlib.Path(path).write_text(body)
+        os.chmod(path, 0o755)
+    return folder
+
+
+def default_bin():
+    return WORLDS[0][1]
+
+
+def run(script, payload=None, *, raw=None, project=None, env=None, bin_dir=None, cwd=None, scripts=SCRIPTS, args=()):
+    """Run one hook script as Claude Code does. `payload` is the hook input; `raw` sends bytes as they are."""
+    bin_dir = bin_dir or default_bin()
+    data = raw if raw is not None else json.dumps(payload)
+    if isinstance(data, str):
+        data = data.encode()
+    home = os.path.join(WORK, "home")
+    os.makedirs(home, exist_ok=True)
+    full_env = {"PATH": bin_dir, "HOME": home, "CI": "1"}
+    if project is not None:
+        full_env["CLAUDE_PROJECT_DIR"] = str(project)
+    full_env.update(env or {})
+    started = time.monotonic()
+    result = subprocess.run([os.path.join(bin_dir, "sh"), str(pathlib.Path(scripts) / script), *args], input=data, capture_output=True,
+                            env=full_env, cwd=cwd or WORK, timeout=120)
+    result.seconds = time.monotonic() - started
+    result.out = result.stdout.decode("utf-8", "replace")
+    result.err = result.stderr.decode("utf-8", "replace")
+    return result
+
+
+def event(tool, tool_input, name="PreToolUse", cwd="/somewhere/else", **more):
+    return {"session_id": "s1", "transcript_path": "/t/s1.jsonl", "cwd": cwd, "permission_mode": "default", "hook_event_name": name,
+            "tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_01", **more}
+
+
+def edit(path, **more):
+    return event("Edit", {"file_path": str(path), "old_string": "a", "new_string": "b"}, **more)
+
+
+class Repo:
+    """A folder that is a repo set up for the team (it has .claude/bht-profile.json), or one that is not."""
+
+    def __init__(self, test, profile=None, name="repo"):
+        self.base = tempfile.mkdtemp(prefix="bht-", dir=WORK)
+        test.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.root = pathlib.Path(self.base, name)
+        (self.root / "src").mkdir(parents=True)
+        if profile is not None:
+            self.write_profile(profile)
+
+    def write_profile(self, profile):
+        (self.root / ".claude").mkdir(exist_ok=True)
+        text = profile if isinstance(profile, str) else json.dumps(profile, indent=2)
+        (self.root / ".claude" / "bht-profile.json").write_text(text)
+
+    def file(self, rel, text="x\n"):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def pwned(self):
+        """Every file named pwned under the repo's folder, or in the folder the hooks run in."""
+        found = [os.path.join(at, name) for at, _dirs, names in os.walk(self.base) for name in names if name == "pwned"]
+        return found + [p for p in [os.path.join(WORK, "pwned")] if os.path.exists(p)]
+
+
+class HookCase(unittest.TestCase):
+    def assertSilent(self, result, msg=None):
+        self.assertEqual((result.returncode, result.out, result.err), (0, "", ""), msg)
+
+    def assertBlocked(self, result, msg=None):
+        self.assertEqual(result.returncode, 2, msg or result.err)
+        self.assertEqual(result.out, "", msg)
+        self.assertIn(WHY, result.err, msg)
+        self.assertIn(OVERRIDE, result.err, msg)
+
+    def assertOneLine(self, result, hook, msg=None):
+        """The hook broke, logged one line and let the action through."""
+        self.assertEqual((result.returncode, result.out), (0, ""), msg or result.err)
+        self.assertEqual(len(result.err.splitlines()), 1, result.err)
+        self.assertTrue(result.err.startswith(f"bht-team hook {hook}: "), result.err)
+
+
+class Wiring(HookCase):
+    """hooks/hooks.json: a valid file in the shape Claude Code reads, each hook a script that needs no local tool."""
+
+    def setUp(self):
+        self.config = json.loads(HOOKS_JSON.read_text())
+        self.entries = [(name, group, hook) for name, groups in self.config["hooks"].items() for group in groups for hook in group["hooks"]]
+
+    def scripts(self):
+        return [re.fullmatch(r'sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([\w.-]+\.sh)"', hook["command"]).group(1) for _e, _g, hook in self.entries]
+
+    def test_the_file_has_the_shape_claude_code_reads(self):
+        self.assertEqual(sorted(self.config), ["description", "hooks"])
+        self.assertIsInstance(self.config["description"], str)
+        self.assertEqual(sorted(self.config["hooks"]), ["PostToolUse", "PreToolUse", "SessionStart"])
+        for name, group, hook in self.entries:
+            self.assertEqual(sorted(group), ["hooks", "matcher"], name)
+            # Only letters and "|": Claude Code then compares each name exactly, with no pattern.
+            self.assertRegex(group["matcher"], r"^[A-Za-z]+(\|[A-Za-z]+)*$", name)
+            self.assertLessEqual(set(hook), {"type", "command", "timeout", "statusMessage"}, name)
+            self.assertEqual(hook["type"], "command")
+            self.assertIsInstance(hook["timeout"], int)
+            # The shell form, with the placeholder inside double quotes so a folder with a space stays one word.
+            self.assertRegex(hook["command"], r'^sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[\w.-]+\.sh"$')
+        self.assertEqual([g["matcher"] for g in self.config["hooks"]["SessionStart"]], ["startup"])
+        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PreToolUse"]], ["Edit|Write|MultiEdit"])
+        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PostToolUse"]], ["Edit|Write|MultiEdit", "Bash"])
+
+    def test_each_hook_is_a_posix_script_that_is_there_and_has_a_test(self):
+        tested = {"welcome-once.sh": Welcome, "guard-lint-config.sh": Guard, "lint-on-write.sh": Lint, "filter-test-output.sh": TrimTestOutput}
+        self.assertEqual(sorted(self.scripts()), sorted(tested))
+        for script, case in tested.items():
+            self.assertTrue(any(name.startswith("test_") for name in dir(case)), script)
+            path = find_script(script)
+            self.assertTrue(path.is_file(), script)
+            self.assertTrue(os.access(path, os.X_OK), script)
+            self.assertEqual(path.read_text().splitlines()[0], "#!/bin/sh", script)
+
+    def test_no_shipped_hook_calls_a_tool_the_session_may_not_have(self):
+        for script in self.scripts() + ["_hook-lib.sh", "run-hook.sh"]:
+            code = "\n".join(line for line in (find_script(script)).read_text().splitlines() if not line.lstrip().startswith("#"))
+            # The two lists of command names the test-log hook matches against are text, not calls.
+            code = code.replace("(grep|rg|tail|head|sed|awk|python)", "").replace("(pnpm|npm|yarn|npx|bun|turbo)", "")
+            for word in ("python", "jq", "npx", "npm", "pnpm", "node", "eval", "bash", "curl"):
+                self.assertNotRegex(code, rf"(^|[^\w.-]){word}($|[^\w.-])", f"{script} uses {word}")
+        # The one place that looks for node only widens PATH for the repo's own lint command.
+        self.assertIn("command -v node", (find_script("_node-path.sh")).read_text())
+
+    def test_the_update_notice_is_not_a_core_hook(self):
+        # It needs python3 and the network, so it is unhooked here; its files wait for the extras plugin.
+        self.assertNotIn("update-notice", HOOKS_JSON.read_text())
+        self.assertIn("make no network call", self.config["description"])
+        for name in ("update-notice.sh", "update-notice.py"):
+            self.assertTrue((find_script(name)).is_file(), name)
+
+    def test_the_path_folder_of_these_tests_hides_the_forbidden_tools(self):
+        for name, folder in WORLDS:
+            for tool in FORBIDDEN:
+                self.assertIsNone(shutil.which(tool, path=folder), f"{name}: {tool}")
+
+
+class Reader(HookCase):
+    """_hook-lib.sh: the JSON reader and the path helper every hook stands on, held against Python's own."""
+    GET = '. "$1"; BHT_INPUT=$(cat); bht_json_get "$2"; status=$?; printf "%s" "$BHT_VALUE"; exit "$status"'
+    NORMALIZE = '. "$1"; bht_normalize "$2"; status=$?; printf "%s" "$BHT_PATH"; exit "$status"'
+    WORDS = ["file_path", "tool_input", "cwd", "a.b", "tool_input.file_path", "", "k", "\u00e9", 'q"', "b\\", "new\nline", "x y"]
+    PIECES = ["a", "/", ".", "..", " ", "\n", "\t", "\r", '"', "\\", "'", "$(x)", "`x`", "{", "}", "[", "]", ":", ",", "\u00e9", "\U0001f600", "\x1b", "\x7f", "\\n", '\\"',
+              "file_path", "\\u0041", "%s", "*", "-", "\x08", "\x0c", "\x01", "\x02", "\x1d"]
+
+    def shell(self, script, *args, raw=b"", bin_dir=None):
+        bin_dir = bin_dir or default_bin()
+        return subprocess.run([os.path.join(bin_dir, "sh"), "-c", script, "sh", str(find_script("_hook-lib.sh")), *args], input=raw, capture_output=True, env={"PATH": bin_dir}, timeout=60)
+
+    def text(self, rng):
+        return "".join(rng.choice(self.PIECES) for _ in range(rng.randint(0, 12)))
+
+    def value(self, rng, depth=0):
+        kind = rng.randint(0, 9 if depth < 4 else 5)
+        if kind <= 2:
+            return self.text(rng)
+        if kind == 3:
+            return rng.choice([True, False, None])
+        if kind == 4:
+            return rng.choice([0, -1, 3.5, 1e21, -2.5e-7, 12345678901234567890])
+        if kind == 5:
+            return rng.choice([{}, [], "", "/"])
+        if kind <= 7:
+            return [self.value(rng, depth + 1) for _ in range(rng.randint(0, 4))]
+        return {rng.choice(self.WORDS + [self.text(rng)]): self.value(rng, depth + 1) for _ in range(rng.randint(0, 5))}
+
+    def test_it_reads_the_string_a_json_parser_reads(self):
+        rng = random.Random(28)
+        seen = {0: 0, 3: 0, 5: 0}
+        for round_ in range(260):
+            doc = self.value(rng, 3) if round_ % 9 == 0 else {rng.choice(self.WORDS): self.value(rng, 1) for _ in range(rng.randint(0, 4))}
+            if round_ % 3 and isinstance(doc, dict):
+                doc["tool_input"] = self.value(rng, 2) if round_ % 5 == 0 else {**{w: self.value(rng, 2) for w in rng.sample(self.WORDS, 3)}, "file_path": self.value(rng, 3 if round_ % 4 else 0)}
+            text = json.dumps(doc, ensure_ascii=bool(round_ % 2), indent=rng.choice([None, None, 1, "\t"]), separators=rng.choice([None, (",", ":"), (" , ", " : ")]))
+            inner = doc.get("tool_input") if isinstance(doc, dict) else None
+            found = inner.get("file_path", self) if isinstance(inner, dict) else self
+            want = (3, b"") if found is self else (5, b"") if not isinstance(found, str) or "\0" in found else (0, found.encode())
+            for name, folder in AWKS:
+                got = self.shell(self.GET, "tool_input.file_path", raw=text.encode(), bin_dir=folder)
+                self.assertEqual((got.returncode, got.stdout), want, f"{name}: {text}")
+            seen[want[0]] += 1
+        self.assertTrue(all(count > 20 for count in seen.values()), seen)
+
+    def test_a_path_is_normalized_the_way_a_path_library_does_it(self):
+        rng = random.Random(29)
+        parts = ["a", "b c", ".", "..", "", "..", ".", "x\ny", "...", ".hidden", "-dash", "$(x)", "é", " "]
+        for _ in range(150):
+            path = "/" + "/".join(rng.choice(parts) for _ in range(rng.randint(0, 9))) + rng.choice(["", "/", "\n", "/."])
+            want = "/" + os.path.normpath("/" + path).lstrip("/")
+            for name, folder in AWKS:
+                got = self.shell(self.NORMALIZE, path, bin_dir=folder)
+                self.assertEqual((got.returncode, got.stdout.decode()), (0, want), f"{name}: {path!r}")
+        for relative in ["", "a/b", "./a", "~/a", "C:\\a"]:
+            self.assertEqual(self.shell(self.NORMALIZE, relative).returncode, 3, relative)
+
+
+class Guard(HookCase):
+    """guard-lint-config.sh: in a set-up repo an edit to lint or formatter configuration is blocked."""
+
+    def test_every_lint_and_formatter_config_is_blocked_with_the_reason_and_the_override(self):
+        repo = Repo(self, {"version": 2})
+        for name in LINT_CONFIGS:
+            for tool in ("Edit", "Write", "MultiEdit"):
+                r = run("guard-lint-config.sh", event(tool, {"file_path": str(repo.root / "packages" / "ui" / name), "content": "x"}), project=repo.root)
+                self.assertBlocked(r, f"{tool} {name}")
+                self.assertIn("lint or formatter configuration", r.err)
+                self.assertEqual(len(r.err.splitlines()), 1)
+
+    def test_other_files_pass_without_a_word(self):
+        repo = Repo(self, {"version": 2})
+        for name in ["src/index.ts", "eslint.config", "my.eslintrc", "myeslint.config.js", "docs/prettierrc.md", ".claude/bht-profile.json",
+                     "package.json", "src/", "biome.json.d/", "src/biome.json/.."]:
+            self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
+
+    def test_a_repo_with_no_profile_is_left_alone(self):
+        plain = Repo(self)
+        for name in LINT_CONFIGS:
+            self.assertSilent(run("guard-lint-config.sh", edit(plain.root / name), project=plain.root), name)
+        for raw in ["", "not json", '{"tool_input":', '{"tool_input":{"file_path":7}}']:
+            self.assertSilent(run("guard-lint-config.sh", raw=raw, project=plain.root), raw)
+        # With no project folder named, the hook's own folder stands in for it.
+        self.assertSilent(run("guard-lint-config.sh", edit(plain.root / "eslint.config.js"), cwd=plain.root))
+
+    def test_a_profile_above_the_file_counts_when_the_project_folder_has_none(self):
+        repo, elsewhere = Repo(self, {"version": 1}), Repo(self)
+        deep = repo.root / "apps" / "web" / "src" / "eslint.config.mjs"
+        self.assertBlocked(run("guard-lint-config.sh", edit(deep), project=elsewhere.root))
+        self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / ".prettierrc"), project=elsewhere.root))
+        # The other way round: the project folder is set up, the file is somewhere else. Still the person's.
+        self.assertBlocked(run("guard-lint-config.sh", edit(elsewhere.root / ".eslintrc"), project=repo.root))
+        self.assertSilent(run("guard-lint-config.sh", edit(elsewhere.root / ".eslintrc"), project=elsewhere.root))
+
+    def test_a_profile_of_either_version_counts_and_is_not_read(self):
+        for profile in [{"version": 1}, {"version": 2}, "", "{ not json at all"]:
+            repo = Repo(self, profile)
+            self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root), repr(profile))
+
+    def test_the_override_lifts_the_guard(self):
+        repo = Repo(self, {"version": 2})
+        payload = edit(repo.root / "eslint.config.js")
+        self.assertSilent(run("guard-lint-config.sh", payload, project=repo.root, env={"BHT_ALLOW_LINT_CONFIG": "1"}))
+        self.assertSilent(run("guard-lint-config.sh", raw="not json", project=repo.root, env={"BHT_ALLOW_LINT_CONFIG": "1"}))
+        for other in ("0", "true", "yes", ""):
+            self.assertBlocked(run("guard-lint-config.sh", payload, project=repo.root, env={"BHT_ALLOW_LINT_CONFIG": other}), other)
+
+    def test_the_name_is_compared_whatever_its_case_or_the_way_the_path_is_written(self):
+        repo, elsewhere = Repo(self, {"version": 2}), Repo(self)
+        root = str(repo.root)
+        for path in [f"{root}/ESLint.Config.JS", f"{root}/.PRETTIERRC", f"{root}/src/../eslint.config.js", f"{root}//src/./../.eslintrc.json",
+                     f"{root}/src/../../{repo.root.name}/biome.json", "C:\\work\\app\\eslint.config.js", f"{root}/sub\\.editorconfig",
+                     f"{root}/" + "./" * 3000 + "eslint.config.js", f"{root}/" + "x/../" * 3000 + ".stylelintrc",
+                     # The edit tools resolve these to the config file itself, so the guard must too.
+                     f"{root}/eslint.config.js/.", f"{root}/eslint.config.js/", f"{root}/eslint.config.js/x/..", f"{root}/.prettierrc//"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(path), project=repo.root), path[:120])
+            if path.startswith(root):
+                self.assertBlocked(run("guard-lint-config.sh", edit(path), project=elsewhere.root), path[:120])
+        # A relative path is read from the working directory the input names.
+        self.assertBlocked(run("guard-lint-config.sh", edit("apps/web/.eslintrc", cwd=root), project=elsewhere.root))
+        self.assertSilent(run("guard-lint-config.sh", edit("apps/web/.eslintrc", cwd=str(elsewhere.root)), project=elsewhere.root))
+        for rel in ["eslint.config.js/.", "eslint.config.js/", "eslint.config.js/x/..", ".prettierrc//", "./src/../.prettierrc/."]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(rel, cwd=root), project=repo.root), rel)
+            self.assertBlocked(run("guard-lint-config.sh", edit(rel, cwd=root), project=elsewhere.root), rel)
+        # A path that names no file at all cannot be cleared, so a set-up repo blocks it.
+        for odd in ["/", f"{root}/..\\", ""]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(odd), project=repo.root), odd)
+        # ".." that leaves the set-up repo leaves the guard's ground too.
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{root}/../{elsewhere.root.name}-x/eslint.config.js"), project=elsewhere.root))
+
+    def test_only_the_file_path_of_the_tool_input_decides(self):
+        repo = Repo(self, {"version": 2})
+        safe, config = str(repo.root / "src" / "a.ts"), str(repo.root / "eslint.config.js")
+        decoy = 'x", "file_path": "%s", "y": "' % config
+        passes = [
+            event("Write", {"file_path": safe, "content": decoy}),
+            event("Write", {"content": '{"tool_input":{"file_path":"%s"}}' % config, "file_path": safe}),
+            event("Edit", {"file_path": safe, "old_string": "\\", "new_string": '\\"file_path\\": \\"eslint.config.js\\"\\\\'}),
+            event("Edit", {"file_path": safe, "edits": [{"file_path": config}], "meta": {"file_path": config}}),
+            {"file_path": config, "tool_response": {"file_path": config, "filePath": config}, **event("Edit", {"file_path": safe})},
+            event("Edit", {"file_path": safe, "tool_input": {"file_path": config}, "tool_input.file_path": config}),
+        ]
+        for payload in passes:
+            for text in (json.dumps(payload), json.dumps(payload, indent=3), json.dumps(payload, separators=(",", ":"))):
+                self.assertSilent(run("guard-lint-config.sh", raw=text, project=repo.root), text[:200])
+        blocks = [
+            event("Write", {"content": decoy.replace(config, safe), "file_path": config}),
+            event("Edit", {"old_string": "\\\\", "new_string": '"', "file_path": config}),
+            {"tool_input": {"file_path": config}},
+            {"zzz": [1, 2.5e3, -0.1, True, None, {"k": [[]]}], "tool_input": {"a": {}, "file_path": config}},
+        ]
+        for payload in blocks:
+            for text in (json.dumps(payload), json.dumps(payload, indent="\t"), json.dumps(payload, ensure_ascii=False)):
+                self.assertBlocked(run("guard-lint-config.sh", raw=text, project=repo.root), text[:200])
+        # The same name written with JSON escapes is the same name, in the key and in the value.
+        escaped = '{"tool_input":{"\\u0066ile_path":"%s/\\u0065slint.config\\u002ejs"}}' % repo.root
+        self.assertBlocked(run("guard-lint-config.sh", raw=escaped, project=repo.root))
+        self.assertBlocked(run("guard-lint-config.sh", raw='{"tool_input":{"file_path":"\\/x\\/.eslintrc"}}', project=repo.root))
+
+    def test_in_a_set_up_repo_it_fails_closed_and_names_the_override(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        safe = str(repo.root / "src" / "a.ts")
+        unreadable = ["", "   ", "not json", "[]", '"a string"', '{"tool_input":', '{"tool_input":{"file_path":"%s"}' % safe,
+                      '{"tool_input":{"file_path":"%s"}} trailing' % safe, '{"tool_input":{"file_path":7}}', '{"tool_input":{"file_path":null}}',
+                      '{"tool_input":{"file_path":["%s"]}}' % safe, '{"tool_input":{}}', '{"tool_input":"%s"}' % safe, "{}",
+                      '{"tool_input":{"file_path":"%s","file_path":"%s"}}' % (safe, safe), '{"tool_input":{"file_path":"a\\u0000b"}}',
+                      '{"tool_input":{"file_path":"\\ud800"}}', '{"tool_input":{"file_path":"bad \\q escape"}}', '{"tool_input":{"file_path":"%s",}}' % safe,
+                      "{'tool_input':{'file_path':'%s'}}" % safe, '{"tool_input":{"file_path":"%s"}}{"x":1}' % safe, '{"a":01,"tool_input":{"file_path":"%s"}}' % safe,
+                      b'{"tool_input":{"file_path":"\x01"}}', '{"tool_input" {"file_path":"%s"}}' % safe]
+        for raw in unreadable:
+            r = run("guard-lint-config.sh", raw=raw, project=repo.root)
+            self.assertBlocked(r, repr(raw)[:120])
+            self.assertIn("cannot tell whether this edit changes lint or formatter configuration", r.err)
+            self.assertSilent(run("guard-lint-config.sh", raw=raw, project=plain.root), repr(raw)[:120])
+
+    def test_without_awk_or_its_helper_it_blocks_in_a_set_up_repo_and_is_silent_elsewhere(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        no_awk = make_bin("no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
+        no_tr = make_bin("no-tr", shutil.which("sh"), shutil.which("awk"), drop=("tr",))
+        alone = tempfile.mkdtemp(dir=WORK)
+        shutil.copy(find_script("guard-lint-config.sh"), alone)
+        for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
+            # Not even a harmless file can be told apart, so every edit is blocked until the tool is back.
+            for name in ("eslint.config.js", "src/a.ts"):
+                r = run("guard-lint-config.sh", edit(repo.root / name), project=repo.root, **extra)
+                self.assertBlocked(r, f"{label}: {name}")
+                self.assertSilent(run("guard-lint-config.sh", edit(plain.root / name), project=plain.root, **extra), f"{label}: {name}")
+            self.assertSilent(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root, env={"BHT_ALLOW_LINT_CONFIG": "1"}, **extra))
+        self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root, bin_dir=no_tr))
+
+    def test_a_path_is_data_and_is_never_run_or_printed(self):
+        for name in HOSTILE_NAMES:
+            if "/" in name:
+                continue
+            repo = Repo(self, {"version": 2}, name=f"repo {name}")
+            other = Repo(self)
+            target = repo.root / name / "eslint.config.js"
+            for project in (repo.root, other.root):
+                r = run("guard-lint-config.sh", edit(target), project=project)
+                self.assertBlocked(r, repr(name))
+                self.assertNotIn("pwned", r.err)
+                self.assertEqual(len(r.err.splitlines()), 1, repr(name))
+            # The hostile text as the file's own name: not a lint config, so nothing happens at all.
+            self.assertSilent(run("guard-lint-config.sh", edit(repo.root / name), project=repo.root), repr(name))
+            self.assertEqual(repo.pwned(), [], repr(name))
+        long_name = "PWNED-MARKER-" + "A" * 5000
+        r = run("guard-lint-config.sh", edit(f"/x/eslint.config.{long_name}"), project=Repo(self, {"version": 2}).root)
+        self.assertBlocked(r)
+        self.assertNotIn("PWNED-MARKER", r.err)
+
+    def test_input_built_to_be_slow_does_not_run_out_the_clock(self):
+        repo, elsewhere = Repo(self, {"version": 2}), Repo(self)
+        config = str(repo.root / "eslint.config.js")
+        big = [
+            event("Write", {"content": 'const a = "x\\\\y";\n\t// "file_path": "eslint.config.js"\n' * 12000, "file_path": config}),
+            event("Write", {"file_path": config, "content": "\\" * 300000}),
+            event("Write", {"numbers": list(range(60000)), "nested": [[[[]]]] * 20000, "file_path": config}),
+            event("Write", {"file_path": config, "many": [{"k\\": 'v"'}] * 30000}),
+            event("Edit", {"file_path": "/" + "a/" * 150000 + "../" * 150000 + config}),
+            event("Edit", {"file_path": str(repo.root) + "/" + "\\u002e\\u002f" * 1 + "x\n" * 100000 + "/../eslint.config.js"}),
+        ]
+        texts = [json.dumps(payload) for payload in big] + [json.dumps(big[0], indent=1), json.dumps(big[2], indent=1)]
+        for text in texts:
+            for project in (repo.root, elsewhere.root):
+                r = run("guard-lint-config.sh", raw=text, project=project)
+                self.assertBlocked(r, text[:80])
+                self.assertLess(r.seconds, 8, f"{len(text)} bytes took {r.seconds:.1f}s")
+
+
+class Lint(HookCase):
+    """lint-on-write.sh: the profile's lint command runs on the file just written, and the path is one argument."""
+    RECORD = 'printf "%s" "$#" >"$REC.count"\nprintf "%s" "$1" >"$REC.arg"\npwd >"$REC.cwd"\ncat >"$REC.stdin"\n'
+
+    def repo(self, command="sh ./record.sh {file}", profile=None, name="repo"):
+        repo = Repo(self, profile if profile is not None else {"version": 2, "commands": {"test": "npm test", "lintFile": command}}, name=name)
+        repo.file("record.sh", self.RECORD)
+        repo.file("fail.sh", self.RECORD + 'printf "%s\\n" "1:1  error  Unexpected thing  no-thing"\nexit 1\n')
+        repo.rec = os.path.join(repo.base, "rec")
+        return repo
+
+    def lint(self, repo, path, **more):
+        env = {"REC": repo.rec, **more.pop("env", {})}
+        return run("lint-on-write.sh", event("Write", {"file_path": str(path), "content": "x"}, name="PostToolUse", tool_response={"filePath": str(path), "type": "create"}),
+                   project=more.pop("project", repo.root), env=env, **more)
+
+    def recorded(self, repo):
+        read = lambda suffix: pathlib.Path(repo.rec + suffix).read_bytes().decode("utf-8", "replace") if os.path.exists(repo.rec + suffix) else None
+        return read(".count"), read(".arg")
+
+    def test_the_lint_command_runs_on_the_file_from_the_repo_root(self):
+        repo = self.repo()
+        target = repo.file("src/deep/a.ts")
+        self.assertSilent(self.lint(repo, target))
+        self.assertEqual(self.recorded(repo), ("1", str(target)))
+        self.assertEqual(os.path.realpath(pathlib.Path(repo.rec + ".cwd").read_text().strip()), os.path.realpath(repo.root))
+        # The command reads nothing of the hook input.
+        self.assertEqual(pathlib.Path(repo.rec + ".stdin").read_text(), "")
+
+    def test_installed_and_generated_files_are_not_linted(self):
+        repo = self.repo()
+        for folder in ("node_modules/pkg", "dist", "apps/web/build", "apps/web/.next/server", "coverage/lcov"):
+            self.assertSilent(self.lint(repo, repo.file(f"{folder}/a.js")), folder)
+            self.assertEqual(self.recorded(repo), (None, None), folder)
+        # Only the part below the repo counts: a repo that sits in a folder named build is linted.
+        nested = self.repo(name="build/repo")
+        target = nested.file("src/a.ts")
+        self.assertSilent(self.lint(nested, target))
+        self.assertEqual(self.recorded(nested), ("1", str(target)))
+
+    def test_findings_go_back_to_claude_as_a_block_reason(self):
+        repo = self.repo("sh ./fail.sh {file}")
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertEqual((r.returncode, r.err), (0, ""))
+        answer = json.loads(r.out)
+        self.assertEqual(sorted(answer), ["decision", "reason"])
+        self.assertEqual(answer["decision"], "block")
+        self.assertIn("Lint failed on the file you just wrote", answer["reason"])
+        self.assertIn("never edit the lint configuration", answer["reason"])
+        self.assertTrue(answer["reason"].endswith("\n1:1  error  Unexpected thing  no-thing"), answer["reason"])
+
+    def test_whatever_the_linter_prints_is_valid_json_and_cut_to_size(self):
+        repo = self.repo("sh ./noisy.sh {file}")
+        noise = 'q"uote back\\slash tab\there \x1b[31mred\x1b[0m bell\x07 cr\r\n$(touch pwned) `touch pwned` \u00e9\U0001f600 %s {file}\n\n  indented'
+        repo.file("noise.txt", noise)
+        repo.file("noisy.sh", "cat noise.txt\nexit 3\n")
+        answer = json.loads(self.lint(repo, repo.file("src/a.ts")).out)
+        self.assertTrue(answer["reason"].endswith(noise), repr(answer["reason"][-200:]))
+        (repo.root / "noise.txt").write_bytes(b"bad bytes \xff\xfe then " + b"long " * 4000)
+        r = self.lint(repo, repo.file("src/a.ts"))
+        reason = json.loads(r.stdout.decode("utf-8", "replace"))["reason"]
+        self.assertIn("bad bytes", reason)
+        self.assertLess(len(reason), 6600)
+        repo.file("noisy.sh", "exit 9\n")
+        self.assertIn("printed nothing and ended with exit 9", json.loads(self.lint(repo, repo.file("src/a.ts")).out)["reason"])
+        self.assertEqual(repo.pwned(), [])
+
+    def test_a_hostile_file_name_is_one_argument_and_starts_nothing(self):
+        for command in ("sh ./record.sh {file}", "sh ./record.sh '{file}'", "sh ./fail.sh {file}"):
+            for name in HOSTILE_NAMES:
+                repo = self.repo(command, name="repo $(touch pwned) `touch pwned` it's")
+                target = repo.file("src/" + name)
+                r = self.lint(repo, target)
+                self.assertEqual(r.returncode, 0, repr(name))
+                self.assertEqual(self.recorded(repo), ("1", str(target)), f"{command} {name!r}")
+                self.assertEqual(repo.pwned(), [], repr(name))
+                if "fail" in command:
+                    self.assertEqual(json.loads(r.out)["decision"], "block", repr(name))
+                else:
+                    self.assertSilent(r, repr(name))
+
+    def test_the_command_may_use_the_file_more_than_once_and_its_own_shell_words(self):
+        repo = self.repo("X=1 sh ./args.sh --first {file} -- '{file}' && sh ./args.sh done {file}")
+        repo.file("args.sh", 'for a in "$@"; do printf "%s\\n" "<$a>" >>"$REC.args"; done\n')
+        target = repo.file("src/it's a $(touch pwned) file.ts")
+        self.assertSilent(self.lint(repo, target))
+        self.assertEqual(pathlib.Path(repo.rec + ".args").read_text().splitlines(), ["<--first>", f"<{target}>", "<-->", f"<{target}>", "<done>", f"<{target}>"])
+        self.assertEqual(repo.pwned(), [])
+
+    def test_with_no_lint_command_it_does_nothing(self):
+        profiles = [{"version": 2}, {"version": 2, "commands": {}}, {"version": 2, "commands": {"lint": "sh ./record.sh ."}},
+                    {"version": 2, "commands": {"lintFile": "none"}}, {"version": 1, "commands": {"lint": "pnpm lint"}},
+                    {"version": 2, "extras": {"lintFile": "sh ./record.sh {file}", "commands": {"lintFile": "sh ./record.sh {file}"}}},
+                    {"version": 2, "lintFile": "sh ./record.sh {file}", "commands": {"test": "\"lintFile\": \"sh ./record.sh {file}\""}}]
+        for profile in profiles:
+            repo = self.repo(profile=profile)
+            self.assertSilent(self.lint(repo, repo.file("src/a.ts")), profile)
+            self.assertEqual(self.recorded(repo), (None, None), profile)
+
+    def test_a_repo_with_no_profile_is_left_alone(self):
+        plain = Repo(self)
+        plain.file("record.sh", self.RECORD)
+        plain.rec = os.path.join(plain.base, "rec")
+        self.assertSilent(self.lint(plain, plain.file("src/a.ts")))
+        for raw in ["", "not json", '{"tool_input":{"file_path":7}}']:
+            self.assertSilent(run("lint-on-write.sh", raw=raw, project=plain.root), raw)
+        # A set-up project folder does not make a file outside it one of the repo's files.
+        repo = self.repo()
+        self.assertSilent(self.lint(repo, plain.file("src/b.ts")))
+        self.assertSilent(self.lint(repo, f"{repo.root}/../../{pathlib.Path(plain.base).name}/{plain.root.name}/src/b.ts"))
+        self.assertEqual(self.recorded(repo), (None, None))
+        self.assertEqual(self.recorded(plain), (None, None))
+
+    def test_the_profile_nearest_the_file_is_the_one_used(self):
+        outer = self.repo("sh ./record.sh {file}")
+        inner_root = outer.root / "packages" / "inner"
+        (inner_root / ".claude").mkdir(parents=True)
+        (inner_root / ".claude" / "bht-profile.json").write_text(json.dumps({"version": 2, "commands": {"lintFile": "sh ./inner.sh {file}"}}))
+        (inner_root / "inner.sh").write_text('printf "%s" "$1" >"$REC.inner"\n')
+        target = outer.file("packages/inner/src/a.ts")
+        self.assertSilent(self.lint(outer, target, project=Repo(self).root))
+        self.assertEqual(pathlib.Path(outer.rec + ".inner").read_text(), str(target))
+        self.assertEqual(self.recorded(outer), (None, None))
+
+    def test_a_file_that_is_not_there_or_a_tool_without_a_path_is_skipped(self):
+        repo = self.repo()
+        self.assertSilent(self.lint(repo, repo.root / "src" / "gone.ts"))
+        self.assertSilent(self.lint(repo, repo.root / "src"))
+        self.assertSilent(run("lint-on-write.sh", event("Bash", {"command": "ls"}, name="PostToolUse"), project=repo.root))
+        self.assertSilent(run("lint-on-write.sh", event("Write", {"file_path": ""}, name="PostToolUse"), project=repo.root))
+        self.assertEqual(self.recorded(repo), (None, None))
+        # A relative path is read from the working directory the input names; ".." is resolved first.
+        target = repo.file("src/a.ts")
+        payload = event("Edit", {"file_path": "src/x/../a.ts"}, name="PostToolUse", cwd=str(repo.root))
+        self.assertSilent(run("lint-on-write.sh", payload, project=repo.root, env={"REC": repo.rec}))
+        self.assertEqual(self.recorded(repo), ("1", str(target)))
+
+    def test_a_command_the_schema_would_refuse_is_not_run(self):
+        bad = {'sh ./record.sh "{file}"': "double quote", "sh ./record.sh {file} \\": "backslash", "sh ./record.sh {file}\ntouch pwned": "control character",
+               "sh ./record.sh": "no {file}", "sh ./record.sh {FILE}": "no {file}", "": "no {file}"}
+        for command, why in bad.items():
+            repo = self.repo(command)
+            r = self.lint(repo, repo.file("src/a.ts"))
+            self.assertOneLine(r, "lint-on-write", command)
+            self.assertIn(why, r.err)
+            self.assertIn("the file was not linted", r.err)
+            self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []), command)
+        for text in ['{"version": 2, "commands": {"lintFile": 5}}', '{"version": 2, "commands": {"lintFile": ["sh ./record.sh {file}"]}}',
+                     '{"version": 2, "commands": {"lintFile": "sh ./record.sh {file}", "lintFile": "sh ./fail.sh {file}"}}',
+                     '{"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}', "", "{ not json"]:
+            repo = self.repo(profile=text)
+            r = self.lint(repo, repo.file("src/a.ts"))
+            self.assertOneLine(r, "lint-on-write", text)
+            self.assertEqual(self.recorded(repo), (None, None), text)
+
+    def test_when_its_machinery_breaks_it_logs_one_line_and_lets_the_action_through(self):
+        for command, status in [("no-such-linter-anywhere {file}", "127"), ("./not-executable.sh {file}", "126"), ("kill -9 $$ {file}", "137")]:
+            repo = self.repo(command)
+            repo.file("not-executable.sh", "exit 1\n")
+            r = self.lint(repo, repo.file("src/a.ts"))
+            self.assertOneLine(r, "lint-on-write", command)
+            self.assertIn(f"the lint command could not run (exit {status})", r.err)
+        repo, plain = self.repo("sh ./fail.sh {file}"), Repo(self)
+        target = repo.file("src/a.ts")
+        no_awk = make_bin("lint-no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
+        alone = tempfile.mkdtemp(dir=WORK)
+        shutil.copy(find_script("lint-on-write.sh"), alone)
+        for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
+            self.assertOneLine(self.lint(repo, target, **extra), "lint-on-write", label)
+            # Where the team is not set up, a broken hook says nothing at all.
+            self.assertSilent(run("lint-on-write.sh", event("Write", {"file_path": str(plain.file("a.ts"))}), project=plain.root, **extra), label)
+        for raw in ["", "not json", '{"tool_input":{"file_path":7}}', '{"tool_input":{"file_path":"a","file_path":"b"}}']:
+            self.assertOneLine(run("lint-on-write.sh", raw=raw, project=repo.root), "lint-on-write", raw)
+        self.assertEqual(self.recorded(repo), (None, None))
+
+
+class TrimTestOutput(HookCase):
+    """filter-test-output.sh: a long test log is replaced, for Claude, by its failure lines and its last lines."""
+    KEEP = re.compile(
+        r"(FAIL|✗|✘|×|●|AssertionError|Error:|TypeError|ReferenceError|expected|received|Test Files|Tests\s+\d|Snapshots|Duration|passed|failed|"
+        r"skipped|flaky|timed out|Timeout|error TS\d+|\bat .+:\d+:\d+\)?$|^\s*-\s*\[|^\s+\d+\)\s|Unhandled|ELIFECYCLE|exit code|✖|⨯|Error\b)", re.IGNORECASE)
+    ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+    @classmethod
+    def expected(cls, command, stdout, stderr="", interrupted=False):
+        """What the hook must answer, worked out here the way the Python hook it replaces did: None, or the new stdout."""
+        if not (re.search(r"\b(vitest|jest|playwright|mocha|pytest|cargo test|go test)\b", command) or re.search(r"\b(pnpm|npm|yarn|npx|bun|turbo)\b[^|;&]*\btest", command)):
+            return None
+        if re.search(r"\|\s*(grep|rg|tail|head|sed|awk|python)", command):
+            return None
+        text = stdout + ("\n" + stderr if stderr else "")
+        lines = text.split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        if len(lines) <= 120:
+            return None
+        kept, prev = [], False
+        for line in lines:
+            shown = cls.ANSI.sub("", line).replace("\r", "")
+            hit = bool(shown.strip(" \t")) and bool(cls.KEEP.search(shown))
+            if hit or (prev and shown.strip(" \t") and len(kept) < 400):
+                kept.append(line)
+                prev = hit
+            else:
+                prev = False
+        if len(kept) >= len(lines) * 0.8:
+            return None
+        note = f"[bht-team hook: test output trimmed from {len(lines)} lines to the failure lines and the final summary. Re-run with | tail -n 200 if you need the raw log.]"
+        return note + "\n\n" + "\n".join(kept[:400]) + "\n\n--- last lines ---\n" + "\n".join(lines[-15:]) + "\n"
+
+    def payload(self, command, stdout, stderr="", interrupted=False):
+        return event("Bash", {"command": command, "description": "Run the tests"}, name="PostToolUse",
+                     tool_response={"stdout": stdout, "stderr": stderr, "interrupted": interrupted, "isImage": False})
+
+    def trimmed(self, result):
+        self.assertEqual((result.returncode, result.err), (0, ""))
+        answer = json.loads(result.out)
+        self.assertEqual(list(answer), ["hookSpecificOutput"])
+        self.assertEqual(list(answer["hookSpecificOutput"]), ["hookEventName", "updatedToolOutput"])
+        self.assertEqual(answer["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        output = answer["hookSpecificOutput"]["updatedToolOutput"]
+        self.assertEqual(sorted(output), ["interrupted", "isImage", "stderr", "stdout"])
+        self.assertEqual((output["stderr"], output["isImage"]), ("", False))
+        return output
+
+    def log(self, seed, lines=400):
+        rng = random.Random(seed)
+        noise = [" ✓ src/thing.test.ts > does a thing {n}ms", "   \x1b[2m✓ quiet {n}\x1b[22m", "stdout | src/a.test.ts", "", "\t", "  rendering {n} items",
+                 'log "quoted" and a back\\slash and C:\\new\\table {n}', "caf\u00e9 \U0001f600 ok {n}", "plain line {n}\r"]
+        loud = [" \x1b[31mFAIL\x1b[39m src/b.test.ts > breaks {n}", "AssertionError: expected 1 to be 2", "    at Object.<anonymous> (src/b.test.ts:{n}:7)",
+                "  - [ ] todo {n}", "   {n}) should work", " ✗ nope {n}", "TypeError: x is not a function", "2 errors found", "an error occurred", "Error",
+                "src/a.ts(1,2): error TS2322: no", "\tTimeout of 5000ms", "● Suite › case", "Tests  3 failed | {n} passed (9)"]
+        out = []
+        for index in range(lines):
+            pool = loud if rng.random() < 0.12 else noise
+            out.append(rng.choice(pool).replace("{n}", str(index)))
+        return "\n".join(out + [" Test Files  1 failed | 2 passed (3)", "      Tests  3 failed | 9 passed (12)", "   Duration  4.21s", ""])
+
+    def test_a_long_test_log_is_trimmed_to_what_the_python_hook_kept(self):
+        repo = Repo(self, {"version": 2})
+        commands = ["pnpm test", "npm run test:unit -- --run", "npx vitest run", "yarn workspace web test", "bun test", "turbo run test --filter=web",
+                    "cd apps/web && pytest -q", "cargo test", "go test ./...", "CI=1 jest --ci", "playwright test"]
+        for seed in range(12):
+            stdout, stderr = self.log(seed), ("" if seed % 3 else "warn: something\nDeprecationWarning: old\n")
+            command = commands[seed % len(commands)]
+            want = self.expected(command, stdout, stderr)
+            self.assertIsNotNone(want, seed)
+            for text in (json.dumps(self.payload(command, stdout, stderr)), json.dumps(self.payload(command, stdout, stderr), ensure_ascii=False, indent=2)):
+                output = self.trimmed(run("filter-test-output.sh", raw=text, project=repo.root))
+                self.assertEqual(output["stdout"], want, f"seed {seed}")
+                self.assertEqual(output["interrupted"], False)
+        self.assertEqual(self.trimmed(run("filter-test-output.sh", self.payload("npm test", self.log(1), interrupted=True), project=repo.root))["interrupted"], True)
+
+    def test_what_is_not_a_long_test_log_is_left_alone(self):
+        repo = Repo(self, {"version": 2})
+        log = self.log(3)
+        untouched = [("echo hi", log), ("npm run build", log), ("npmtest", log), ("git commit -m 'npm; test'", log), ("npm test | tail -n 40", log),
+                     ("pnpm test 2>&1 | grep -c FAIL", log), ("npm test", "\n".join(["ok"] * 120)), ("npm test", ""), ("npm test", "FAIL x\n" * 300),
+                     ("cat notes.md && contest", log)]
+        for command, stdout in untouched:
+            self.assertIsNone(self.expected(command, stdout), command)
+            self.assertSilent(run("filter-test-output.sh", self.payload(command, stdout), project=repo.root), command)
+        for response in ["Exit code 1\n" + log, None, 7, [log], {"output": log}, {"stdout": 5, "stderr": None}]:
+            payload = event("Bash", {"command": "npm test"}, name="PostToolUse", tool_response=response)
+            self.assertSilent(run("filter-test-output.sh", payload, project=repo.root), repr(response)[:60])
+        self.assertSilent(run("filter-test-output.sh", event("Bash", {"command": ["npm", "test"]}, name="PostToolUse", tool_response={"stdout": log}), project=repo.root))
+
+    def test_a_repo_with_no_profile_is_left_alone(self):
+        plain = Repo(self)
+        self.assertSilent(run("filter-test-output.sh", self.payload("npm test", self.log(4)), project=plain.root))
+        self.assertSilent(run("filter-test-output.sh", self.payload("npm test", self.log(4)), cwd=plain.root))
+        for raw in ["", "not json"]:
+            self.assertSilent(run("filter-test-output.sh", raw=raw, project=plain.root), raw)
+        # Without a project folder from Claude Code, the working directory the input names decides.
+        repo = Repo(self, {"version": 2})
+        named = self.payload("npm test", self.log(4))
+        named["cwd"] = str(repo.root)
+        self.trimmed(run("filter-test-output.sh", named, cwd=plain.root))
+
+    def test_the_command_and_the_log_are_text_and_start_nothing(self):
+        repo = Repo(self, {"version": 2})
+        command = "npm test; $(touch pwned) `touch pwned` \"; touch pwned; '\n touch pwned"
+        stdout = self.log(5) + "\n$(touch pwned) `touch pwned` FAIL\n\"}}],\"x\":{\"hookSpecificOutput\":1 FAIL\n\\\" \\\\ \\n FAIL\n" + "'; touch pwned; ' FAIL\n"
+        output = self.trimmed(run("filter-test-output.sh", self.payload(command, stdout), project=repo.root, cwd=repo.root))
+        self.assertEqual(output["stdout"], self.expected(command, stdout))
+        self.assertIn('"}}],"x":{"hookSpecificOutput":1 FAIL', output["stdout"])
+        self.assertIn('\\" \\\\ \\n FAIL', output["stdout"])
+        self.assertEqual(repo.pwned(), [])
+
+    def test_when_its_machinery_breaks_it_logs_one_line_and_leaves_the_output_alone(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        no_awk = make_bin("trim-no-awk", shutil.which("sh"), shutil.which("awk"), drop=("awk",))
+        alone = tempfile.mkdtemp(dir=WORK)
+        shutil.copy(find_script("filter-test-output.sh"), alone)
+        payload = self.payload("npm test", self.log(6))
+        for label, extra in [("no awk", {"bin_dir": no_awk}), ("no helper", {"scripts": alone})]:
+            r = run("filter-test-output.sh", payload, project=repo.root, **extra)
+            self.assertOneLine(r, "filter-test-output", label)
+            self.assertIn("the output was left as it is", r.err)
+            self.assertSilent(run("filter-test-output.sh", payload, project=plain.root, **extra), label)
+        for raw in ["", "not json", json.dumps(payload)[:-1], b'{"tool_input":{"command":"npm test"},"tool_response":{"stdout":"\x01"}}']:
+            self.assertOneLine(run("filter-test-output.sh", raw=raw, project=repo.root), "filter-test-output", repr(raw)[:60])
+
+    def test_a_very_long_log_is_trimmed_in_time(self):
+        repo = Repo(self, {"version": 2})
+        stdout = self.log(7, lines=40000) + ("x" * 300000 + " at " * 50 + "\n") + "\\" * 200000 + "\n" + '"' * 200000
+        r = run("filter-test-output.sh", self.payload("npm test", stdout), project=repo.root)
+        self.assertEqual(self.trimmed(r)["stdout"], self.expected("npm test", stdout))
+        self.assertLess(r.seconds, 15, f"{len(stdout)} bytes took {r.seconds:.1f}s")
+
+
+class Welcome(HookCase):
+    """welcome-once.sh: once per computer, in any repo, the first session is asked to open the welcome."""
+
+    def test_it_asks_once_whether_or_not_the_repo_is_set_up(self):
+        plain = Repo(self)
+        home = tempfile.mkdtemp(dir=WORK)
+        payload = {"session_id": "s", "hook_event_name": "SessionStart", "source": "startup", "cwd": str(plain.root)}
+        first = run("welcome-once.sh", payload, project=plain.root, env={"HOME": home, "CI": ""})
+        self.assertEqual((first.returncode, first.err), (0, ""))
+        answer = json.loads(first.out)["hookSpecificOutput"]
+        self.assertEqual(answer["hookEventName"], "SessionStart")
+        self.assertIn("bht-team:welcome", answer["additionalContext"])
+        self.assertRegex(pathlib.Path(home, ".claude", "bht-team", "welcome-shown").read_text(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n$")
+        self.assertSilent(run("welcome-once.sh", payload, project=plain.root, env={"HOME": home, "CI": ""}))
+
+    def test_it_reads_nothing_it_is_handed(self):
+        home = tempfile.mkdtemp(dir=WORK)
+        r = run("welcome-once.sh", raw="$(touch pwned) `touch pwned` not json", env={"HOME": home, "CI": "false"})
+        self.assertIn("bht-team:welcome", json.loads(r.out)["hookSpecificOutput"]["additionalContext"])
+        self.assertFalse(os.path.exists(os.path.join(WORK, "pwned")))
+        # A marker folder that cannot be made keeps it quiet; a welcome on every session would be worse.
+        blocked = tempfile.mkdtemp(dir=WORK)
+        pathlib.Path(blocked, ".claude").write_text("a file where the folder should be")
+        self.assertSilent(run("welcome-once.sh", raw="{}", env={"HOME": blocked, "CI": ""}))
+        self.assertSilent(run("welcome-once.sh", raw="{}", env={"HOME": tempfile.mkdtemp(dir=WORK), "CI": "", "CLAUDE_CODE_REMOTE": "true"}))
+
+
+class RunHook(HookCase):
+    """run-hook.sh, the wrapper the hooks of a repo's own copy run through: it logs each run, the guard fails
+    closed in a set-up repo, and every other hook fails open."""
+
+    def copy(self, profile=True, scripts=("run-hook.sh", "_hook-lib.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh", "welcome-once.sh", "_node-path.sh"), extra=None):
+        repo = Repo(self, {"version": 2} if profile else None)
+        folder = repo.root / ".claude" / "bht" / "scripts"
+        folder.mkdir(parents=True)
+        for name in scripts:
+            shutil.copy(find_script(name), folder / name)
+        for name, body in (extra or {}).items():
+            (folder / name).write_text(body)
+        repo.scripts = folder
+        repo.log = repo.root / ".claude" / "bht" / "logs" / "hooks.log"
+        return repo
+
+    def through(self, repo, script, payload=None, **more):
+        return run("run-hook.sh", payload if payload is not None or "raw" in more else edit(repo.root / "eslint.config.js"), project=repo.root, scripts=repo.scripts, args=(script,), **more)
+
+    @staticmethod
+    def lines(repo, want=None):
+        """The log's lines. After a block the line is written in the background, so with `want` this waits for that many."""
+        deadline = time.monotonic() + 20
+        while True:
+            found = repo.log.read_text().splitlines() if repo.log.exists() else []
+            if want is None or len(found) >= want or time.monotonic() > deadline:
+                return found
+            time.sleep(0.02)
+
+    def test_each_run_is_one_log_line_and_the_guard_s_block_passes_through(self):
+        repo = self.copy()
+        blocked = self.through(repo, "guard-lint-config.sh")
+        self.assertBlocked(blocked)
+        self.lines(repo, 1)
+        passed = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
+        self.assertSilent(passed)
+        first, second = self.lines(repo)
+        self.assertRegex(first, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\tguard-lint-config\.sh\tPreToolUse\tEdit\t" + re.escape(str(repo.root / "eslint.config.js")) + r"\t2\tblocked$")
+        self.assertTrue(second.endswith(f"\tguard-lint-config.sh\tPreToolUse\tEdit\t{repo.root / 'src' / 'a.ts'}\t0\tok"), second)
+
+    def test_a_hook_s_own_output_reaches_claude_code_unchanged(self):
+        repo = self.copy()
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./fail.sh {file}"}})
+        repo.file("fail.sh", 'echo "1:1 error"\nexit 1\n')
+        target = repo.file("src/a.ts")
+        r = self.through(repo, "lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"))
+        self.assertEqual((r.returncode, r.err), (0, ""))
+        self.assertTrue(json.loads(r.out)["reason"].endswith("\n1:1 error"))
+        self.assertTrue(self.lines(repo)[-1].endswith(f"\tlint-on-write.sh\tPostToolUse\tWrite\t{target}\t0\tok"))
+
+    def test_a_broken_guard_blocks_in_a_set_up_repo_and_names_the_override(self):
+        for label, kwargs in [("missing", {"scripts": ("run-hook.sh", "_hook-lib.sh")}), ("crashed", {"extra": {"guard-lint-config.sh": "exit 1\n"}}),
+                              ("syntax error", {"extra": {"guard-lint-config.sh": "if then fi (\n"}})]:
+            repo = self.copy(**kwargs)
+            r = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
+            self.assertBlocked(r, label)
+            self.assertIn(".claude/bht/logs/hooks.log", r.err)
+            self.assertRegex(self.lines(repo, 1)[-1], r"\terror: the script guard-lint-config\.sh .* \(blocked\)$")
+            self.assertEqual(self.through(repo, "guard-lint-config.sh", env={"BHT_ALLOW_LINT_CONFIG": "1"}).returncode, 0, label)
+            # The same broken guard in a repo with no profile stops nothing.
+            plain = self.copy(profile=False, **kwargs)
+            r = self.through(plain, "guard-lint-config.sh")
+            self.assertEqual((r.returncode, r.out), (0, ""), label)
+            self.assertRegex(self.lines(plain)[-1], r" \(let through\)$")
+
+    def test_every_other_broken_hook_is_logged_and_let_through(self):
+        cases = [("lint-on-write.sh", {"extra": {"lint-on-write.sh": "echo boom >&2\nexit 1\n"}}), ("filter-test-output.sh", {"extra": {"filter-test-output.sh": "exit 2\n"}}),
+                 ("welcome-once.sh", {"extra": {"welcome-once.sh": "kill -9 $$\n"}}), ("gone.sh", {}), ("", {}), ("../run-hook.sh", {}), (".hidden.sh", {}),
+                 ("$(touch pwned).sh", {})]
+        for script, kwargs in cases:
+            repo = self.copy(**kwargs)
+            r = self.through(repo, script)
+            self.assertEqual((r.returncode, r.out), (0, ""), script)
+            self.assertIn("the action was let through", r.err)
+            self.assertRegex(self.lines(repo)[-1], r"\terror: .* \(let through\)$")
+            self.assertEqual(repo.pwned(), [])
+
+    def test_the_log_line_stays_one_line_whatever_the_path_holds(self):
+        repo = self.copy()
+        nasty = str(repo.root / "src" / ("a\tb\nc\rd\x1b[31m" + "e" * 600 + ".ts"))
+        self.assertSilent(self.through(repo, "guard-lint-config.sh", edit(nasty)))
+        for raw in ["", "not json", '{"hook_event_name":5,"tool_name":["x"]}']:
+            self.through(repo, "welcome-once.sh", raw=raw)
+        lines = self.lines(repo)
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertEqual(len(line.split("\t")), 7, line)
+        self.assertLess(len(lines[0]), 420)
+        self.assertNotIn("\x1b", lines[0])
+        self.assertTrue(lines[1].endswith("\twelcome-once.sh\t-\t-\t-\t0\tok"), lines[1])
+
+    def test_a_log_that_cannot_be_written_stops_nothing(self):
+        repo = self.copy()
+        (repo.root / ".claude" / "bht" / "logs").write_text("a file where the folder should be")
+        passed = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
+        self.assertEqual((passed.returncode, passed.out), (0, ""))
+        self.assertIn("could not write the log", passed.err)
+        self.assertBlocked(self.through(repo, "guard-lint-config.sh"))
+
+    def test_a_block_does_not_wait_for_the_log(self):
+        # Reading a large input again for the log must not hold back the block past the hook's time limit.
+        repo = self.copy()
+        slow_date = '#!/bin/sh\n"%s" 3\necho 2026-01-01T00:00:00Z\n' % shutil.which("sleep")
+        bin_dir = make_bin("slow-date", shutil.which("sh"), shutil.which("awk"), drop=("date",), extra={"date": slow_date})
+        r = run("run-hook.sh", edit(repo.root / "eslint.config.js"), project=repo.root, scripts=repo.scripts, args=("guard-lint-config.sh",), bin_dir=bin_dir)
+        self.assertBlocked(r)
+        self.assertLess(r.seconds, 2.5)
+        self.assertTrue(self.lines(repo, 1)[-1].endswith("\t2\tblocked"))
+
+    def test_the_wrapper_and_the_hooks_agree_on_which_hook_fails_closed(self):
+        text = (find_script("run-hook.sh")).read_text()
+        self.assertEqual(sorted(set(re.findall(r"[\w-]+\.sh", "\n".join(line for line in text.splitlines() if "guard" in line and not line.startswith("#"))))), ["guard-lint-config.sh"])
+        self.assertNotIn("onFailure", HOOKS_JSON.read_text())
+
+
+class EveryShellAndAwk(HookCase):
+    """The main cases again under each shell and awk pair this computer has, with python3, node and jq hidden."""
+
+    def test_each_hook_does_its_job_with_nothing_but_a_shell_and_awk(self):
+        self.assertTrue(WORLDS)
+        for world, folder in WORLDS:
+            with self.subTest(world=world):
+                repo, plain = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./lint.sh '{file}'"}}), Repo(self)
+                repo.file("lint.sh", 'printf "%s" "$1" >"$REC"\nprintf "%s\\n" "bad \\"thing\\" in $1"\nexit 1\n')
+                rec = os.path.join(repo.base, "rec")
+                name = "it's a $(touch pwned) `touch pwned` \"file\"\n.ts"
+                target = repo.file("src/" + name)
+                config = repo.root / "pkg" / "ESLint.config.MJS"
+                guard = [json.dumps(edit(config)), json.dumps(edit(f"{repo.root}/src/../pkg/.prettierrc"), indent=2),
+                         '{"tool_input":{"content":"\\"file_path\\": \\"x\\"\\\\","\\u0066ile_path":"%s/\\u002eeslintrc"}}' % repo.root]
+                for text in guard:
+                    self.assertBlocked(run("guard-lint-config.sh", raw=text, project=repo.root, bin_dir=folder), text[:80])
+                    self.assertBlocked(run("guard-lint-config.sh", raw=text, project=plain.root, bin_dir=folder), text[:80])
+                self.assertBlocked(run("guard-lint-config.sh", raw="not json", project=repo.root, bin_dir=folder))
+                self.assertSilent(run("guard-lint-config.sh", edit(target), project=repo.root, bin_dir=folder))
+                self.assertSilent(run("guard-lint-config.sh", edit(plain.root / "eslint.config.js"), project=plain.root, bin_dir=folder))
+                self.assertSilent(run("guard-lint-config.sh", raw="not json", project=plain.root, bin_dir=folder))
+
+                lint = run("lint-on-write.sh", event("Write", {"file_path": str(target), "content": "x" * 50000}, name="PostToolUse"), project=plain.root, env={"REC": rec}, bin_dir=folder)
+                self.assertEqual((lint.returncode, lint.err), (0, ""))
+                self.assertTrue(json.loads(lint.out)["reason"].endswith(f'\nbad "thing" in {target}'), lint.out)
+                self.assertEqual(pathlib.Path(rec).read_text(), str(target))
+                self.assertSilent(run("lint-on-write.sh", event("Write", {"file_path": str(plain.file("a.ts"))}, name="PostToolUse"), project=plain.root, bin_dir=folder))
+                self.assertOneLine(run("lint-on-write.sh", raw="not json", project=repo.root, bin_dir=folder), "lint-on-write")
+                for refused in ("sh ./lint.sh {file}\ntouch pwned", 'sh ./lint.sh "{file}"', "sh ./lint.sh {file} \\", "sh ./lint.sh"):
+                    other = Repo(self, {"version": 2, "commands": {"lintFile": refused}})
+                    self.assertOneLine(run("lint-on-write.sh", event("Write", {"file_path": str(other.file("a.ts"))}, name="PostToolUse"), project=other.root, bin_dir=folder), "lint-on-write", refused)
+                    self.assertEqual(other.pwned(), [])
+
+                case = TrimTestOutput()
+                stdout, stderr = case.log(11), "warn: a\tb \"c\" \\d\n"
+                for text in (json.dumps(case.payload("pnpm test", stdout, stderr)), json.dumps(case.payload("pnpm test", stdout, stderr), ensure_ascii=False, indent=1)):
+                    trim = run("filter-test-output.sh", raw=text, project=repo.root, bin_dir=folder)
+                    self.assertEqual((trim.returncode, trim.err), (0, ""))
+                    self.assertEqual(json.loads(trim.out)["hookSpecificOutput"]["updatedToolOutput"]["stdout"], case.expected("pnpm test", stdout, stderr))
+                self.assertSilent(run("filter-test-output.sh", case.payload("pnpm test", stdout), project=plain.root, bin_dir=folder))
+                self.assertSilent(run("filter-test-output.sh", case.payload("echo hi", stdout), project=repo.root, bin_dir=folder))
+
+                home = tempfile.mkdtemp(dir=WORK)
+                welcome = run("welcome-once.sh", raw="{}", env={"HOME": home, "CI": ""}, bin_dir=folder)
+                self.assertIn("bht-team:welcome", json.loads(welcome.out)["hookSpecificOutput"]["additionalContext"])
+                self.assertSilent(run("welcome-once.sh", raw="{}", env={"HOME": home, "CI": ""}, bin_dir=folder))
+
+                copy = RunHook.copy(self)
+                wrapped = run("run-hook.sh", edit(copy.root / ".editorconfig"), project=copy.root, scripts=copy.scripts, args=("guard-lint-config.sh",), bin_dir=folder)
+                self.assertBlocked(wrapped)
+                self.assertTrue("\n".join(RunHook.lines(copy, 1) + [""]).endswith(f"\tguard-lint-config.sh\tPreToolUse\tEdit\t{copy.root / '.editorconfig'}\t2\tblocked\n"))
+                self.assertEqual(repo.pwned() + copy.pwned(), [])
+
+    def test_a_python_node_or_jq_on_the_path_is_never_called(self):
+        calls = os.path.join(WORK, "forbidden-calls")
+        trap = '#!/bin/sh\necho "$0 $*" >>"%s"\nexit 97\n' % calls
+        folder = make_bin("tripwire", shutil.which("sh"), shutil.which("awk"), extra={tool: trap for tool in FORBIDDEN})
+        repo = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./lint.sh {file}"}})
+        repo.file("lint.sh", "echo bad\nexit 1\n")
+        target = repo.file("src/a.ts")
+        case = TrimTestOutput()
+        self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root, bin_dir=folder))
+        self.assertIn("bad", run("lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"), project=repo.root, bin_dir=folder).out)
+        self.assertIn("trimmed", run("filter-test-output.sh", case.payload("npm test", case.log(2)), project=repo.root, bin_dir=folder).out)
+        self.assertIn("welcome", run("welcome-once.sh", raw="{}", env={"HOME": tempfile.mkdtemp(dir=WORK), "CI": ""}, bin_dir=folder).out)
+        copy = RunHook.copy(self)
+        self.assertBlocked(run("run-hook.sh", edit(copy.root / ".eslintrc"), project=copy.root, scripts=copy.scripts, args=("guard-lint-config.sh",), bin_dir=folder))
+        self.assertFalse(os.path.exists(calls), pathlib.Path(calls).read_text() if os.path.exists(calls) else "")
+
+
+if __name__ == "__main__":
+    unittest.main()

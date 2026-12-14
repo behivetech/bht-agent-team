@@ -5,8 +5,14 @@
   "plugins": [
     {
       "name": "bht-team",
-      "source": ".",
-      "description": "A team of ten AI agents (planning, design, frontend, backend, review, security review, fix re-check, tests, end-to-end tests, QA) that builds features through GitHub issues, with human approval at each gate. For pnpm and React repos on GitHub.",
+      "source": "./plugins/bht-team",
+      "description": "A team of ten AI agents (planning, design, frontend, backend, review, security review, fix re-check, tests, end-to-end tests, QA) that builds features through GitHub issues, with human approval at each gate. For React repos on GitHub, on any package manager; pnpm is suggested, not required.",
+      "category": "workflow"
+    },
+    {
+      "name": "bht-team-extras",
+      "source": "./plugins/bht-team-extras",
+      "description": "Optional tools for the bht-team plugin that need programs on your computer: the bht-cli MCP server (GitHub over REST, Project placement, the repo profile), the Codex second opinion, the installer and repo vendoring, the cloud setup script and the npm publishing helpers.",
       "category": "workflow"
     }
   ]

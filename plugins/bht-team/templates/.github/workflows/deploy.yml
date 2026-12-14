@@ -1,0 +1,76 @@
+# Deploys to Vercel only when someone starts it: Actions -> Deploy -> Run workflow.
+# Nothing here runs on a push or a pull request, so it spends no minutes until you choose to deploy.
+# Needs three repository secrets (names only, never commit their values):
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+# The setup-guides vercel.md guide, part E, says where each one comes from.
+# One workflow deploys one Vercel project. For a second app, copy this file and give it that project's secrets.
+#
+# This is the pnpm version: the four places marked "pnpm" below are written for a repo whose package manager is
+# pnpm. Setup copies the file as it is when the repo's profile says `packageManager: pnpm`, and changes those
+# four places for any other manager before it shows you the file. To change them by hand:
+#   1. The `pnpm/action-setup` step installs pnpm. npm needs no such step: delete it. Another manager gets its
+#      own setup step there, and an action is pinned to a full commit sha, like the two beside it.
+#   2. `cache: pnpm` names the manager whose download cache setup-node keeps: `npm`, `yarn` or `pnpm`. With any
+#      other manager, delete the line.
+#   3. `pnpm install --frozen-lockfile` installs exactly what the lockfile records, and fails when the lockfile
+#      would change. npm: `npm ci`. Another manager: its own command that does the same.
+#   4. `pnpm exec vercel`, three times, runs the `vercel` tool the repo installed, and fails when it is not
+#      installed. npm: `npm exec --no -- vercel`. Keep the `--no`: without it npm, in CI, downloads and runs a
+#      package that is missing, from outside the lockfile, in the step that holds the deploy token. Another
+#      manager: its own way to run an installed tool, in the form that never downloads one.
+# `node-version-file: package.json` reads the repo's Node pin (`devEngines.runtime`). A repo that keeps its Node
+# version in another file names that file there.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  # A newer preview deploy replaces an older one, so cancelling it is safe. A production deploy
+  # runs to the end, so a cancelled run never leaves production half switched.
+  cancel-in-progress: ${{ inputs.environment != 'production' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm (1 of 4): this step installs pnpm.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          # pnpm (2 of 4)
+          cache: pnpm
+      # pnpm (3 of 4)
+      - run: pnpm install --frozen-lockfile
+      # The secrets reach only this step, not the install above (package install scripts run there).
+      - name: Build and deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          TARGET: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          prod=""
+          if [ "$TARGET" = "production" ]; then prod="--prod"; fi
+          # pnpm (4 of 4): the three lines below.
+          pnpm exec vercel pull --yes --environment="$TARGET"
+          pnpm exec vercel build $prod
+          pnpm exec vercel deploy --prebuilt $prod

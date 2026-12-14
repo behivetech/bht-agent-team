@@ -1,0 +1,33 @@
+{
+  "name": "bht-team",
+  "displayName": "BEhive Agent Team",
+  "version": "3.0.0",
+  "description": "A team of ten agents that takes a feature from a GitHub issue to a reviewed pull request. Built for teams shipping React apps on GitHub: it plans the work into issues, designs or follows your design, builds, tests and reviews it with a security pass. A person approves the design, the data contract and every merge into your base branch, and no agent deploys without a person's yes. An opinionated house style is on by default, each rule with its reason, and a repo can turn a rule group off. It needs only Claude Code or Cowork and a GitHub sign-in; the optional bht-team-extras plugin adds tools that need programs on your computer.",
+  "author": {
+    "name": "BEhive Tech",
+    "url": "https://github.com/behivetech"
+  },
+  "homepage": "https://github.com/behivetech/bht-agent-team",
+  "repository": "https://github.com/behivetech/bht-agent-team",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/behivetech/bht-agent-team#readme",
+  "supportUrl": "https://www.behivetech.com/contact",
+  "privacyPolicyUrl": "https://github.com/behivetech/bht-agent-team/blob/main/PRIVACY.md",
+  "network": {
+    "hosts": [
+      "api.github.com",
+      "registry.npmjs.org"
+    ]
+  },
+  "keywords": [
+    "agents",
+    "workflow",
+    "github",
+    "github-issues",
+    "code-review",
+    "pull-requests",
+    "react",
+    "standards"
+  ]
+}
