@@ -13,6 +13,8 @@ TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page
 UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
 # A repo that carries its own copy (`agent-team init`) updates it with init --update, through a pull request.
 REPO_COPY_COMMAND = "npx @behivetech/agent-team@latest init --update"
+# A new major release changes how a repo is set up, so its notice says so and points at what to do afterwards.
+CHANGELOG_URL = "https://github.com/behivetech/bht-agent-team/blob/main/CHANGELOG.md"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 OFF = ("", "0", "false", "no")
 OWN_MARKETPLACE = "bht-agent-team"
@@ -80,6 +82,17 @@ def checked_today(stamp, today):
     return done
 
 
+def notice(current, newest, command):
+    """The one line for a newer release. A new major says it is one and sends the person to the changelog first,
+    because a major release changes how the team is set up and its entry says what to do after updating."""
+    have, new = (".".join(str(part) for part in v) for v in (current, newest))
+    line = f"BEhive Tech agent team {new} is available (you have {have}). "
+    if newest[0] > current[0]:
+        line += (f"It is a new major version, which changes how the team works and is set up: read its changelog entry "
+                 f"before you update ({CHANGELOG_URL}), and after updating run the team's setup once in every repo that uses it. ")
+    return line + f"To see what's new and update: {command}"
+
+
 def main(env=os.environ):
     quiet = (env.get("BHT_TEAM_NO_UPDATE_NOTICE", "").strip().lower() not in OFF
              or env.get("CLAUDE_CODE_REMOTE") == "true"
@@ -91,9 +104,7 @@ def main(env=os.environ):
     if current and not checked_today(config / "bht-team" / "update-checked", time.strftime("%Y-%m-%d")):
         newest = latest(env.get("BHT_TEAM_TAGS_URL") or TAGS_URL)
         if newest and newest > current:
-            have, new = (".".join(str(part) for part in v) for v in (current, newest))
-            print(json.dumps({"systemMessage": f"BEhive Tech agent team {new} is available (you have {have}). "
-                                               f"To see what's new and update: {command}"}))
+            print(json.dumps({"systemMessage": notice(current, newest, command)}))
     return 0
 
 

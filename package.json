@@ -1,6 +1,6 @@
 {
   "name": "@behivetech/agent-team",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Installer for the BEhive Tech agent team for Claude Code: copies the team into your repo's .claude/ folder through one pull request that carries its own security review.",
   "license": "MIT",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },

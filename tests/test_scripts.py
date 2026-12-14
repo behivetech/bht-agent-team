@@ -1852,9 +1852,16 @@ class Installer(unittest.TestCase):
         self.assertIn('SOURCE="version $(', t)
         self.assertIn("2>/dev/null || true", t)
 
-    def test_the_readme_and_the_guide_lead_with_the_installer(self):
+    def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
+        # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras
+        # plugin and is a repo's own copy, for cloud sessions, in docs/installing.md.
         readme = self.text("README.md")
-        self.assertLess(readme.index("npx @behivetech/agent-team init"), readme.index("claude plugin marketplace add behivetech/bht-agent-team"))
+        install = readme[readme.index("## Install"):readme.index("## The first run")]
+        self.assertIn("claude plugin marketplace add behivetech/bht-agent-team#v", install)
+        self.assertNotIn("npx @behivetech/agent-team", install)
+        guide = self.text("docs/installing.md")
+        self.assertLess(guide.index("claude plugin marketplace add behivetech/bht-agent-team"), guide.index("npx @behivetech/agent-team init"))
+        self.assertIn("## A repo's own copy (with the extras plugin's installer)", guide)
         # The installer is the extras plugin's: no guide of the core plugin names its command (#29).
         for guide in sorted(GUIDES.glob("*.md")):
             self.assertNotIn("npx @behivetech/agent-team", guide.read_text(), guide.name)
@@ -2012,11 +2019,16 @@ class Updates(unittest.TestCase):
         welcome = self.text("skills/welcome/SKILL.md")
         self.assertIn("A marketplace added at a release tag (`#v<version>`) stays on that release", welcome)
         self.assertLessEqual(len(g.splitlines()), 120)
-        readme = self.text("README.md")
-        section = readme[readme.index("## Updating"):readme.index("## Cloud sessions and routines")]
-        for phrase in ["npx @behivetech/agent-team@latest update", "Nothing updates on its own", "pinned to a release tag", "### Releasing", "`v<version>` tag"]:
+        # The README's Updating section moved to docs/updating.md (#31); the README points there.
+        self.assertIn("`docs/updating.md`", self.text("README.md"))
+        updating = self.text("docs/updating.md")
+        section = updating[updating.index("## Updating"):updating.index("## Staying on version 2")]
+        for phrase in ["npx @behivetech/agent-team@latest update", "Nothing updates on its own", "pinned to a release tag", "`v<version>` tag",
+                       "claude plugin marketplace add behivetech/bht-agent-team#v<version>"]:
             self.assertIn(phrase, section, phrase)
-        self.assertNotIn("every commit is a release", readme)
+        self.assertIn("## Releasing (the owner)", updating)
+        for doc in [self.text("README.md"), updating]:
+            self.assertNotIn("every commit is a release", doc)
 
 
 class GoPublic(unittest.TestCase):
@@ -2045,14 +2057,19 @@ class GoPublic(unittest.TestCase):
         self.assertEqual(json.loads(self.text("package.json"))["license"], "MIT")
 
     def test_getting_started_has_every_item(self):
+        # Since #31 the README is the short version in the listing's order, and the long install guide is docs/installing.md.
         readme = self.text("README.md")
-        start = readme[readme.index("## Getting started"):readme.index("## The team")]
-        for phrase in ["### What you need", "React, and pnpm suggested", "npx @behivetech/agent-team verify", "init --update", "Next.js with Turborepo", "only with GitHub", "npx @behivetech/agent-team init",
-                       "`BHT_PROJECT_TOKEN`", "### What you can skip", "**Codex.**", "**Figma.**", "**Vercel.**", "**Cloud sessions.**",
-                       "### New to Claude Code?", "Claude desktop app", "VS Code extension", "### Your computer or the cloud",
-                       "npx @behivetech/agent-team@latest update", "https://www.behivetech.com/contact"]:
-            self.assertIn(phrase, start, phrase)
-        self.assertLess(start.index("Claude desktop app"), start.index("VS Code extension"))
+        need = readme[readme.index("## What you need"):readme.index("## Install")]
+        for phrase in ["React, and pnpm suggested", "Next.js with Turborepo", "only with GitHub"]:
+            self.assertIn(phrase, need, phrase)
+        self.assertIn("https://www.behivetech.com/contact", readme)
+        guide = self.text("docs/installing.md") + self.text("docs/updating.md")
+        for phrase in ["npx @behivetech/agent-team verify", "init --update", "npx @behivetech/agent-team init",
+                       "`BHT_PROJECT_TOKEN`", "## What you can skip", "**Codex.**", "**Figma.**", "**Vercel.**", "**Cloud sessions.**",
+                       "## New to Claude Code?", "Claude desktop app", "VS Code extension", "## Your computer or the cloud",
+                       "npx @behivetech/agent-team@latest update"]:
+            self.assertIn(phrase, guide, phrase)
+        self.assertLess(guide.index("Claude desktop app"), guide.index("VS Code extension"))
 
     def test_the_manifests_are_ready_for_a_listing(self):
         plugin = json.loads(self.text(".claude-plugin/plugin.json"))

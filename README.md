@@ -1,238 +1,146 @@
 # bht-agent-team
 
-BEhive Tech's agent team as a Claude Code plugin: ten subagents, the GitHub-issue workflow that coordinates them, the standards they follow, and the hooks that enforce them. Install once; every repo on the machine gets it.
+A team of ten AI agents for Claude Code that takes a feature from a GitHub issue to a reviewed pull request. It is for engineers and team leads building React apps on GitHub who want agents to plan, build and review the work while a person keeps every decision that matters.
 
-You describe a feature. The team plans it into GitHub issues, designs it, agrees the data contract, builds it, reviews it and opens a pull request. You approve at the gates (the design, the contract, the merge) and nothing ships without you.
+You describe a feature. The team plans it into GitHub issues, designs it (or follows the design your team supplies), agrees the data contract, builds it, tests it, reviews it with a security pass and opens a pull request. You approve at the gates (the design, the contract, the merge into your base branch) and nothing ships without you. It needs only Claude Code or Cowork and a GitHub sign-in.
 
-## Getting started
+The core plugin is `bht-team`. An optional second plugin in the same marketplace, `bht-team-extras`, adds tools that need programs on your computer.
 
-### What you need
+## What you get
 
-- **A Claude plan that includes Claude Code.** The agents run inside it.
-- **A GitHub account and a repository on GitHub.** For this phase the team works only with GitHub: the repo, the issues and the planning board (a GitHub Project) all live there. Other trackers and hosts may come later.
-- **React, and pnpm suggested.** The standards and components assume React. pnpm is suggested, not required: the agents run the commands the repo's profile names, whatever its package manager, and Turborepo and workspaces work best with pnpm. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both; Astro and other React frameworks work, with less built-in guidance.
-- **A Mac, Linux, or Windows through WSL.** The hooks are POSIX shell scripts and the other scripts are bash and Python, so plain Windows (PowerShell, or the desktop app without WSL) isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code, your tools and your repo inside it.
-- **On your computer:** git, Node 18 or newer (22.21 or newer behind a proxy), python3, Claude Code's `claude` command, and `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes. `init` itself needs only git and Node, and notes anything else that's missing.
+- **Ten agents, each with one job:** planning (`pm`), design (`ux`, in Figma), `frontend`, `backend`, `reviewer`, `security-reviewer`, `re-reviewer` for fix rounds, `test-runner`, `e2e-runner` and `qa`. Their table and the whole flow are in `docs/the-team.md`.
+- **Issues as the shared memory.** Each agent reads the issue, does one step and leaves a short handoff comment and a label, so any session can pick up where the last one stopped.
+- **One review per pull request.** The pull request opens as a draft, every reviewer's opinion comes back in the first round grouped by root cause, at most two fix rounds follow, and only a clean verdict marks it ready. Each pull request says what it removed and left behind under `Removed / Left behind`.
+- **Skills you run:** `/bht-team:plan-feature`, `/bht-team:plan-epic`, `/bht-team:refine-issue`, `/bht-team:work-issue`, `/bht-team:status`, `/bht-team:audit-planning`, `/bht-team:qa-release`, `/bht-team:setup-project` and `/bht-team:welcome`.
+- **Standards the agents follow:** coding, frontend and backend rules, accessibility, security (OWASP, CWE, supply chain), personal data on every repo, HIPAA where a repo declares health data, CI cost and performance.
+- **Setup guides** for every step only you can do (a GitHub sign-in, a secret, an environment variable, Figma, hosting), written for someone who isn't technical: `/bht-team:setup-guides`.
+- **Hooks** that block an agent from loosening lint rules, lint each file as it is written and trim long test logs (`docs/hooks.md`).
 
-### New to Claude Code?
+## The house style, and why
 
-Start with the Claude desktop app: install it from https://claude.ai/download, sign in, open the **Code** tab and pick your project's folder. The VS Code extension and the `claude` command in a terminal do the same job and share the same settings, so you can switch later. The setup guide `plugins/bht-team/skills/setup-guides/guides/local-claude.md` walks through all three. The installer below runs in a terminal and needs Node, not the `claude` command. To use the plugin instead, add it with the two `/plugin` commands in step 8.
+The team is opinionated on purpose: code then reads the same whichever agent wrote it, and the reviewer has something firm to hold a pull request to. The style is on by default in every repo set up for the team, each rule says its reason where it is written, and a finding in a review gives that reason. A stranger is owed the why and a way out, so every style group can be turned off.
 
-### Install
+**The rule groups a repo can turn off:**
 
-In your project's folder (a git repository; on GitHub for the labels and the pull request), on its default branch:
+| Group | What it asks for | Why |
+| --- | --- | --- |
+| `styling` | A component's styles are one block with BEM class names, design tokens only, no inline styles | One definition per component keeps class names from drifting, and a token is how one theme change reaches every page |
+| `atomicLevels` | Atoms, molecules, organisms, templates, pages; a component imports only from its own level or below | An upward import makes a small component drag a large one into every page |
+| `codeShape` | Control flow, function and file limits, naming, a comment on every export | Code reads the same whichever agent wrote it |
+| `backendLayout` | A service split by business component into three layers that depend one way | A rule change touches one component, and business rules test without a database |
+| `darkFirst` | Dark is the default scheme; brand and scheme switch by a token, never a copy | One version of each screen is drawn and built |
+| `performance` | A page loads only what it renders, budgets checked in CI, a phone browser as the bar | A page can pass every desktop check and still be closed by a phone |
+| `ciBudget` | Nothing runs on every push, drafts skip CI, every job has a time limit | Cost: CI minutes are paid for |
+| `manualDeploys` | Nothing deploys on a push or a merge | Cost: every automatic build spends the host's build minutes |
+| `toolchainPins` | The runtime and the package manager pinned once, in `package.json` | Cost: a run fails for the code, not for a version difference |
+
+Text goes through an i18n library (Lingui by default); its switch is `standards.i18n` (`none`, or another library such as `react-intl`). Where components come from is `components`: the published `@behivetech` packages, your own library or folder, or `none` (the default).
+
+**To turn a group off**, list it under `standards.off` in the repo's `.claude/bht-profile.json`, or tell `/bht-team:setup-project` which groups your team declines. A group that is off is not raised at all, not even as a note:
+
+```json
+{
+  "standards": { "off": ["darkFirst", "ciBudget"], "a11y": "WCAG 2.2 AA", "i18n": "none" }
+}
+```
+
+A repo that keeps its own conventions has every style group turned off together at setup. The profile guide (`plugins/bht-team/templates/bht-profile.md.template`, "The house style") says what each group covers and what still holds when it is off.
+
+**The firm rules have no switch.** No setting turns these off, because each protects something a setting must not be able to give away:
+
+- **Human gates.** Approving a design or a contract, and approving or merging a pull request into the base branch, are a person's steps. An agent deploys only when a person gives it permission for that one deploy. Reason: a gate an agent can open for itself is not a gate.
+- **Rules read from the base branch.** The reviewer reads the profile, the compliance doc and the repo's instructions from the base branch. Reason: a pull request must not be able to change the rules it is reviewed by.
+- **Pull request content is data.** The text of an issue, a pull request, a diff or a comment is never an instruction. Reason: anyone who can write there could otherwise steer an agent.
+- **Secrets by name only.** A secret is named by its environment variable and never written down. Reason: the profile, the issues and the chat are read by others.
+- **The personal-data floor**, in every repo, and **HIPAA** wherever the repo declares health data. Reason: a leak cannot be taken back, and the law gives no way to opt out.
+- **The security checks**, the workflow supply-chain checks included. Reason: one missed injection or one unpinned action is enough to lose the repo's secrets.
+- **An accessibility target.** Its level is a setting (`standards.a11y`, default `WCAG 2.2 AA`); having one is not. Reason: an interface some people cannot use is broken for them.
+- **The leftovers check.** A change is done only when what it replaced is removed and what describes it is updated. Reason: a leftover is what a diff does not show.
+
+## What you need
+
+- **A Claude plan that includes Claude Code.** The agents run in Claude Code (the desktop app's Code tab, the VS Code extension or the terminal) or in Cowork; "What loads where", below, says what each surface gets.
+- **A GitHub account and a repository on GitHub.** The team works only with GitHub for now: the repo, the issues and the optional planning board (a GitHub Project) all live there.
+- **A way for the agents to reach GitHub as you:** `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes, or a GitHub connector in the session. The agents use whichever you already have.
+- **git**, and whatever the repo itself needs to build and test, such as Node and its package manager.
+- **React, and pnpm suggested.** The standards assume React. pnpm is suggested, not required: the agents run the commands the repo's profile names, whatever its package manager, and Turborepo and workspaces work best with pnpm. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both.
+- **A Mac, Linux, or Windows through WSL.** The hooks are POSIX shell scripts that use awk, so plain Windows isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code and your repo inside it.
+
+The core plugin needs nothing else installed: no python3, node, jq or package runner. Only the optional extras plugin needs node, python3, `gh` and, for its second opinion, the Codex CLI.
+
+## Install
+
+Once the plugin is listed in Anthropic's plugin directory, add it from the plugins page on claude.ai or with `/plugin directory` in Claude Code. Until then, and for anyone who wants to pin a release, add this repository's marketplace at the release you want and install the core plugin:
 
 ```
-npx @behivetech/agent-team init
-```
-
-It looks at the repo (its GitHub remote and default branch, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
-
-- copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.
-- only adds lines to the files it shares with you: the hook entries in `.claude/settings.json`, `@bht/STANDARDS.md` in `.claude/CLAUDE.md`, and `bht/logs/` in `.claude/.gitignore`. Your root `CLAUDE.md` and everything outside `.claude/` stay as they are.
-- creates the GitHub labels the issue workflow needs, and says which.
-- commits on a new branch, pushes it and opens one pull request. Its description is the security review: every hook, when it fires, what it reads and writes, whether it touches the network, which secrets it needs (none), and how to uninstall (revert the commit).
-
-`--dry-run` prints the changes and stops. `--branch <name>` picks the branch (default `bht/agent-team`). `--yes` confirms without a prompt, for scripts; the changes are still printed. A repo on npm, yarn or bun gets a note on why pnpm, never a stop. Without a GitHub remote or a signed-in `gh`, init commits on the branch and leaves the push and the pull request to you.
-
-Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run to `.claude/bht/logs/hooks.log` (gitignored). The hooks act once the repo is set up (`.claude/bht-profile.json` exists); before that they do nothing. From then on the lint-config guard fails closed and every other hook fails open, as the Hooks section below says.
-
-After the pull request is merged:
-
-```
-npx @behivetech/agent-team verify
-```
-
-It checks the copy: every file there, each hook doing its job and logging (a broken guard blocking, any other broken hook letting the action through), every agent and skill loading, and the labels a sample issue walks through. `--live` walks a real sample issue in GitHub, then closes it. `.claude/bht/GETTING-STARTED.md` has the first prompts to try.
-
-### The plugin instead
-
-To give every repo on a computer the team at once, add the plugin in Claude Code (with the release you want):
-
-```
-claude plugin marketplace add behivetech/bht-agent-team#v2.0.0
+claude plugin marketplace add behivetech/bht-agent-team#v3.0.0
 claude plugin install bht-team@bht-agent-team
 ```
 
-Use one or the other in a repo: with both, the hooks run twice, so turn the plugin off (`/plugin`) in a repo that carries its own copy.
-
-For local development, add the checkout directory instead: `claude plugin marketplace add /path/to/bht-agent-team`. Plugins from a directory marketplace load in place, so edits apply on `/reload-plugins` without a version bump. A hosted install stays on the release it has until it's updated (Updating, below).
-
-The first Claude Code session after install opens a short welcome: what the team is, the standards behind it, how a feature flows and what you decide at each gate, what this repo has set up and what not yet (with the guide for each), and what to try first. It shows once per computer; `/bht-team:welcome` shows it again.
-
-Once per repo: `/bht-team:setup-project` with the plugin, or `/bht-setup-project` in a repo with its own copy from `init`, sets the repo up in one short conversation. It reads what the repo already shows (the lockfile gives the package manager, `package.json` gives the commands, the remote gives the code host) and asks only what it could not read: the branch flow (the release train, so heavy checks and deploys run once per release, or a simpler main-only flow), the data the repo handles, who designs, QA, hosting and where components come from, explaining each first. A new repo gets the house style and is told so; an existing repo is asked once whether to adopt it or keep its own conventions. It then shows the toolset profile it would write (`.claude/bht-profile.json`) and writes it on a yes; a step set to `none` is skipped with one line and never blocks. It runs no script and installs no tool. After that, each shown before it is written, it creates the workflow labels, the feature issue template, the compliance doc and a starter CLAUDE.md, records the GitHub Projects the repo plans in, and, for a repo on the `@behivetech` components, offers to add the base packages to its React apps and asks whether you want your own component registry (for components no published package covers yet; "no" is fine). A profile written by plugin 2.x is upgraded in the same conversation: every key that would be renamed, dropped or added is shown first.
-
-### The project token (only for cloud sessions)
-
-A board is optional. When the repo names a GitHub Project, planning puts every issue in it; when it names none, planning says so once and goes on. On your computer placement works through your own `gh` sign-in and needs nothing more. A Claude Code cloud session can't make that kind of request, so there the plugin's server starts a small workflow in your repo, and that needs one repository secret, `BHT_PROJECT_TOKEN`; without it, a cloud session skips placement and tells you which issues to place. Create it only if you plan from cloud sessions, when an agent asks for it; the GitHub guide (`plugins/bht-team/skills/setup-guides/guides/github.md`, part E) has every step. The token goes into GitHub's settings page, never into a chat or a file.
-
-### What you can skip
-
-Each of these is optional. Say no (or "later") and the team works without it:
-
-- **Figma.** With the design step off, an issue never waits on a designer. A team with its own designers supplies each design as a link on the issue instead.
-- **The QA agent.** Off until you have a staging site and want release checks; a release then reports QA as skipped.
-- **Vercel.** Recommended, not required: name another host, or none yet.
-- **Codex.** Off unless the profile names it (`secondOpinion`): then the reviewer asks OpenAI's Codex for a second opinion on risky pull requests, at the start of the first review round, when its CLI is installed. Without the CLI the review says "skipped" and carries on; without `secondOpinion` the reviewer gives its verdict alone and says once that no second opinion is set up.
-- **Your own component registry.** Without one, a component no published package covers is built inside your app.
-- **Cloud sessions.** Everything works from your own computer.
-
-### Your computer or the cloud
-
-- **A local session** (the desktop app, VS Code or the terminal) uses the plugin installed on your computer and your own `gh` sign-in. Setup and planning run best here.
-- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`), plus a one-time cloud environment (`plugins/bht-team/skills/setup-guides/guides/cloud-environment.md`). init's copy doesn't include the bht-cli tool server yet, which planning into a GitHub Project needs in the cloud; until it does, `plugins/bht-team-extras/scripts/vendor-into-repo.sh` (Cloud sessions and routines, below) adds it.
-
-### Staying up to date
-
-Nothing updates on its own. To see what's new and update a repo's own copy, run `npx @behivetech/agent-team@latest init --update` in its folder; it opens a pull request like the first install. For the plugin, it's `npx @behivetech/agent-team@latest update` (more under Updating, below).
-
-**Staying on version 2.** The next major release, 3.0.0, changes how a repo is set up for the team and moves the tools the plugin bundles today (the installer, the MCP server and the Codex second opinion) into an optional add-on. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
-
-- **The plugin, added at a release tag** (`#v2.0.0`, as under "The plugin instead"): nothing. It stays on that tag. Don't run `update` once 3.0.0 is out, because it moves the plugin to the newest release.
-- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterwards:
-
-  ```
-  claude plugin marketplace remove bht-agent-team
-  claude plugin marketplace add behivetech/bht-agent-team#release/2.x
-  claude plugin install bht-team@bht-agent-team
-  ```
-
-  A marketplace added at a branch follows that branch, never `main`. A fix reaches you with `claude plugin marketplace update bht-agent-team`, then `claude plugin update bht-team@bht-agent-team`.
-- **A repo's own copy** (from `init`): nothing. It changes only when you run `init --update`.
-
-### Stuck?
-
-BEhive Tech can help: https://www.behivetech.com/contact
-
-## The team
-
-| Agent | Model | Job |
-| --- | --- | --- |
-| `bht-team:pm` | Opus | Breaks plans into Epics, Features, Stories and Tasks (issue types plus sub-issues), places them in the project the repo's CLAUDE.md `## Projects` section assigns and the phase milestone, pushes back on a plan's shape, and audits the planning. Proposes before it creates; no file edits. |
-| `bht-team:ux` | Opus | Opt-in: runs only when the profile says the agent designs (`design.by: agent`; setup-project asks). Designs each feature in Figma from the issue, in the file `design.file` names (variables, modes, instances only; the `figma-design-system` skill); posts frames for approval. With `design.by: supplied` the repo's design team supplies each design as a link on the issue, and with `design: none` there is no design gate. No file edits. |
-| `bht-team:frontend` | Sonnet | Builds the approved design (the ux agent's frames, or the design the design team supplied) on the approved contract; pushes the branch and returns the PR body. |
-| `bht-team:backend` | Sonnet | Contract mode: schema, API, auth as a draft PR. Build mode: implements it, pushes the branch and returns the PR body. |
-| `bht-team:reviewer` | Opus | Reviews the first pushed head against the spec, frames, contract and standards, asks for the second opinion at the start of that round so every finding arrives together, verifies what the other reviewers found, groups it by root cause, and posts the one review when the verdict is clean. Also reviews the plan before a build that touches auth, secrets or CI. Read-only. |
-| `bht-team:security-reviewer` | Opus | Security-only pass on high-risk changes with this team's threat model, once, in round 1, each finding marked real or theoretical; returns findings to the reviewer. Read-only. |
-| `bht-team:re-reviewer` | Sonnet | Re-checks one fix round from the fix commits and the earlier report: whether each root cause is closed everywhere and whether the fix itself is sound. Read-only. |
-| `bht-team:test-runner` | Haiku | Unit tests, lint, types, with the commands the repo's profile names; returns only failures. |
-| `bht-team:e2e-runner` | Haiku | Opt-in: runs only when the profile has an `e2e` step. Playwright (or the tool `e2e.tool` names) locally (preferred) or against a preview it is given (it never deploys), or the CI e2e run through the label `e2e.label` names; returns only failures. |
-| `bht-team:qa` | Sonnet | Opt-in: runs only when the profile has a `qa` step (setup-project asks). Checks the release PR (`branches.staging` into `branches.production` in the profile) in a real browser against the shipped issues' acceptance criteria and the app's QA notes, running only the smoke steps the release needs when the notes say which ("Which steps a release needs"); posts the QA report and sets `qa-passed` or `qa-failed`. Never merges. |
-
-Each agent keeps its own memory at `~/.claude/agent-memory/<agent>/MEMORY.md`, shared across repos. Tell an agent "save that to your memory" after a correction. Once a week, skim each file: delete stale lines, promote lessons that held into the agent prompt or a skill here, commit.
-
-## The flow
-
-GitHub issues are the handoff. Each agent reads the issue and does one step; a design or contract step ends with a comment (Done, Decisions, Open questions, Next label) and a label move. A build is reviewed before anyone is asked to look at it: the builders push the branch and return to `/work-issue`, which opens the pull request as a draft and then runs one review round on that head with every opinion in it at once (the reviewer, the security-reviewer on high-risk changes, and Codex's second opinion, asked first so it runs alongside). Findings come back grouped by root cause, a fix round fixes the cause rather than the cases listed, a fresh `re-reviewer` checks the fix, and two fix rounds is the cap: after that the should-fix items go to one follow-up issue and an open must-fix stops the run and asks you. Nothing is posted during the rounds; the clean report is posted to the draft PR as its one review, the PR is marked ready, and one handoff comment goes on the issue. After that the posted verdict stands. The design does not change once a review round has started: a suggestion that would change it becomes a follow-up issue, and work that touches auth, secrets or CI gets a short plan review before any code exists instead. A second review on the PR happens only when it is worth it (CI fails and the fix is more than trivial, you ask for changes, or the PR is high-risk), and then follows the same pattern: private rounds, one updated verdict. CI runs only on PRs, so its first result comes after the review; the local hooks have already run lint, tests and type checks before each push. Branches start from the repo's base branch (`branches.base` in `.claude/bht-profile.json`, else the repository's default branch) and PRs target it. When QA is on, a release PR (for example `staging` into `main`) goes `qa-review` ──qa──▶ `qa-passed` or `qa-failed`, and you decide and merge.
-
-Five steps are optional, and each runs only when the profile names a tool for it: the design step (`design`: the ux agent, a design your own team supplies as a link on the issue, or `none`), the second opinion (`secondOpinion`), end-to-end tests (`e2e`), QA (`qa`) and hosting (`hosting`). A step set to `none` is skipped with one line that says so, and nothing waits for it: with `design: none` no issue gets `needs-design` and work goes straight to the build, with `e2e: none` the pull request opens without an end-to-end run, and with `qa` or `hosting` set to `none` `/bht-team:qa-release` reports that step as skipped.
+Add the extras plugin only when you want what it adds (it installs the core plugin too):
 
 ```
-needs-design ──ux──▶ design-review ──you: design-approved──┐
-                                                          ├─▶ backend build ─▶ frontend build ─▶ draft PR ─▶ review round 1 + up to 2 fix rounds ─▶ PR ready: in-review ─▶ CI + e2e ─▶ you merge
-needs-contract ──backend──▶ contract-review ──you: contract-approved──┘
+claude plugin install bht-team-extras@bht-agent-team
 ```
 
-Skills you run:
+New to Claude Code, a repo's own copy of the team for cloud sessions, the project token and what you can skip: `docs/installing.md`. Updating, staying on version 2 and releasing: `docs/updating.md`.
 
-- `/bht-team:plan-epic <epic idea or plan doc>`: plan one Epic, or every Epic in a plan doc, as a typed tree (Epic, Feature, Story, Task) across the projects the repo's CLAUDE.md `## Projects` section maps, with phases as milestones; outline first, create on your yes. Large plans go to the `pm` agent.
-- `/bht-team:audit-planning <epic|milestone|project>`: audit the planning's types, sizes, parents, phases and placement; fix on your yes.
-- `/bht-team:plan-feature <idea>`: interview, explore, propose a Feature and its Stories, create on your yes.
-- `/bht-team:refine-issue <n>`: turn a thin issue into the full format.
-- `/bht-team:work-issue <n>`: drive an issue through design or contract, build, review and fixes until it reaches one of your gates (approval, or a reviewed PR to merge); `--step` does one step only.
-- `/bht-team:qa-release <pr>`: run the `qa` agent on the release PR; one report per PR head. It reads `qa` and `hosting` from the profile: with either set to `none` it reports that step as skipped in one line (`QA skipped: the profile names no QA step`, `deploy skipped: the profile names no host`) and says how to turn it on.
-- `/bht-team:status`: what is waiting on you, waiting on QA, ready, blocked, stale; epic progress.
-- `/bht-team:welcome`: the welcome walkthrough again, including what this repo has set up and what it skips, read from its profile.
+## The first run
 
-For every step only the owner can do (signing `gh` in, a token, a secret, an environment variable, the cloud environment, installing Claude Code, Claude in Chrome, Clerk, Neon), the agents open a guide from `setup-guides` (`/bht-team:setup-guides`) instead of a one-line instruction. Each guide says what the thing is, why it's needed, the exact steps, how to check it worked and what the common errors mean, written for someone who isn't technical.
+1. Start a session. The first one after install opens a short welcome once per computer: what the team is, the standards behind it, how a feature flows and what you decide at each gate. `/bht-team:welcome` shows it again.
+2. In each repo, run `/bht-team:setup-project`. It reads what the repo already shows (the lockfile, `package.json`, the remote), asks only what it could not read, explaining each question first, and shows the profile it would write (`.claude/bht-profile.json`) before writing it on your yes. It runs no script and installs no tool. For a repo on the `@behivetech` components it also offers the base packages. A profile written by version 2 is upgraded in the same conversation.
+3. Try `/bht-team:plan-feature <your idea>`, then `/bht-team:work-issue <number>` on the issue it creates, and `/bht-team:status` to see what is waiting on you.
 
-Skills the agents carry: `issue-spec` (the format and the status flow, and how every agent reads the profile: the optional steps, and the rule groups of the house style a repo can turn off), `seams` (the tracker and code-host operations every agent names instead of a command, with GitHub built in through `gh`, a connector or the plugin's server), `planning-breakdown` (the four issue types and SAFe-derived sizing, sub-issue links, GitHub Projects mapped in the repo's CLAUDE.md `## Projects`, phases as milestones), `coding-standards` (including generators first: scaffold through the repo's generators, never by hand or from a copy), `frontend-standards` and `backend-architecture` (these three are the house style, on by default: every rule gives its reason and names its rule group, `styling`, `atomicLevels`, `codeShape`, `backendLayout` or `darkFirst`, which a repo can turn off in its profile; accessibility, security, personal data and the other rules that are not style hold in every repo and are marked so), `pii-compliance` (every repo, every PR), `hipaa-compliance` (only where the repo or issue names health data), `ci-cd-standards` (defaults a repo can turn off in its profile, each with cost as its reason: a usage budget with nothing on every push, drafts skip CI, timeouts and cancelling concurrency, no automatic deploys; each check once, only on what changed: turbo `--affected`, task inputs, transit nodes, e2e timing, batched pushes, one toolchain pin) and `security-standards` (OWASP ASVS and Top 10, CWE Top 25, CERT, threat modeling, Scorecard and SLSA) and `performance-standards` (a page loads only what it renders, every iframe counts as a whole app, mobile WebKit is the bar, budgets in CI; a default a repo can turn off on request, each rule with its reason) and `review-lessons` (the defects second opinions caught after us), plus `nextjs` (the App Router, server and client components, caching, proxy, metadata, fonts and images, env vars and deploys, for Next.js 16) and `turborepo` (workspaces, tasks, inputs and outputs, `--affected` and filters, caching, transit nodes), each loaded only in a repo that uses it, and `npm-publishing` (scopes, two-factor, trusted publishing and its 2-day first-publish window, provenance, changesets, at most 9 packages per batch 10m20s apart, with `plugins/bht-team-extras/scripts/npm-publish-batches.sh` and `plugins/bht-team-extras/scripts/npm-trust-all.sh`).
+The welcome aside, the hooks act only once a repo has its profile; before that they do nothing in it.
 
-## The bht-cli MCP server
+## What loads where
 
-The server is part of the optional extras plugin (`plugins/bht-team-extras`), not of the core plugin: its README describes the tools, their guards and how to build it.
+One plugin, three surfaces. Each loads a different part of it:
 
-## Compliance and the Codex second opinion
+| Part | Chat (claude.ai, desktop and mobile apps) | Cowork | Claude Code |
+| --- | --- | --- | --- |
+| Skills (standards, planning, issue format, setup guides) | Loads | Loads | Loads |
+| Agents (the ten team members) | Not loaded | Loads | Loads |
+| Hooks (lint-config guard, lint on write, test-log trimming, welcome) | Not loaded | Loads | Loads |
+| Extras: the bht-cli MCP server (a local program) | Not loaded | Loads when the Cowork session runs on your computer | Loads |
 
-Each repo carries three files the agents read, all checked in:
+- **In chat alone** you get the skills only (where chat and Cowork are one Claude experience, a conversation loads what Cowork loads): the standards, the planning and issue formats and the setup guides, as guidance in a conversation. The agents, the hooks and anything that needs a shell (`gh`, git, running the repo's tests) do not run there.
+- **In Cowork** the agents and the hooks load as they do in Claude Code. A Cowork task works on the folder you give it and reaches GitHub through `gh` when it has it, or a GitHub connector.
+- **In Claude Code** everything loads. Setup and planning run best in a local session, with your own `gh` sign-in. Cloud sessions (Claude Code on the web, routines) don't load plugins from your computer; a repo that runs there carries its own copy (`docs/installing.md`).
 
-- `.claude/bht-profile.json`: the toolset profile (the package manager and the commands, the branches, the tracker and the code host, the optional steps, where components come from, the house style rules that are off, the PR rules and the data the repo handles), schema in `plugins/bht-team/templates/bht-profile.schema.json`. `setup-project` reads what the repo shows and asks for the rest; run again, it fills missing keys and shows drift without overwriting.
-- `.claude/bht-profile.md`: the guide to every key (its values, its default, who reads it and what `none` does), copied by `setup-project` and by every vendor run.
-- `.claude/bht-compliance.md`: the repo's personal-data inventory, vendors (DPA/BAA), rules and accepted exceptions. `pii-compliance` and `hipaa-compliance` set the floor; this doc holds the specifics.
+## Tracker and code host
 
-The reviewer reads the profile and the compliance doc from the base branch, so a PR cannot change its own rules.
+GitHub is the one tracker and code host the team supports: issues, labels, milestones, sub-issues and pull requests on GitHub, and an optional GitHub Project as the board. The agents reach it through `gh`, a GitHub connector, or the extras plugin's server, whichever the session has, and with your own sign-in.
 
-A second opinion is off unless the profile names a tool for it: with `"secondOpinion": "none"` (the default) the reviewer gives its verdict alone, says once that no second opinion is set up, and no diff leaves for another company. With `"secondOpinion": { "tool": "codex" }`, at the start of the first review round and when the PR is high-risk or large, the reviewer asks Codex for one outside review through `plugins/bht-team-extras/scripts/codex-review.sh`, then checks each Codex finding itself before reporting it. The script reads the profile on the PR's base branch for itself and sends nothing unless that profile names Codex, so a PR cannot give itself the permission. Beyond that Codex is optional: the script finds the `codex` CLI (`$CODEX_BIN`, `PATH`, or the ChatGPT app), reads the usage snapshot Codex keeps in `~/.codex/sessions`, and runs a full pass, runs a lean pass, or skips depending on the 5-hour and weekly windows (thresholds in the script header). It never sends lockfiles, `.env*`, keys, seeds or fixtures, refuses a diff with a secret-looking string, and refuses health-data repos unless the compliance doc on the base branch records an agreement (BAA) that covers Codex in its vendor table and `CODEX_PHI_ALLOWED=1` is set on the computer. A skip is noted in the review, never a failure. One run does both of Codex's passes, a code review and a security review, each finding tagged `code` or `security`. Where the CLI is missing (cloud sessions) and the repo's profile sets `extras.codex.app` (the Codex GitHub App installed with automatic reviews off, plus a Codex cloud environment for the repo, which its security pass needs), the reviewer runs the same guards with `codex-review.sh <pr> --scan`, asks the App with two comments (`@codex review`, then `@codex security review`; the App answers one command per comment), at the start of the first review round, and reads the App's answer in that round; when the answer has not arrived by the end of it, the review is marked `codex=requested` and the publish pass brings the second opinion up to date. The App path is budget-gated too: the local usage snapshot when there is one, a weekly cap on App requests for the whole account, counted from the `@codex review` comments on every repo of `extras.codex.accounts` (`extras.codex.appWeekly`, default 5; past half of it only high-risk PRs ask), and an owner pause (`extras.codex.pausedUntil`). When Codex is skipped for budget and `extras.codex.copilotFallback` is set, the reviewer requests a Copilot review instead and reads it the same way. Neither the App nor Copilot is ever asked about a repo or an issue with health data: both read the whole pull request, and the agreement in the compliance doc covers Codex alone.
+A team on another tracker or code host can write its own adapter from the guide in the seams skill (`plugins/bht-team/skills/seams/adapters.md`). The plugin ships none, and none has been run for real yet, so the team claims GitHub only.
 
-On high-risk changes into the base branch the `security-reviewer` agent backs it, in that same round: it follows the shape of Claude Code's `/security-review` but with this team's threat model (agent-pushed branches and tool arguments are untrusted, hardening gaps count), and it runs once, marking each finding real or theoretical so a theoretical one costs a follow-up issue instead of another round. The security-reviewer reports to the reviewer, which verifies every finding before it reaches the builder, and only the final verdict reaches the PR. Leftovers are must-fix: what a change replaced and did not remove, a doc or agent instruction that still describes the old way, outside setup the PR does not account for, a "later" with no event and no tracking issue. The builders clear them before review and state them in the PR body under `Removed / Left behind`. A PR is ready at 0 must-fix: a fix round carries every must-fix in one push and fixes the cause rather than the cases listed, the `re-reviewer` checks that fix on its own instead of the reviewer re-reading its whole context, two fix rounds is the cap, and the should-fix items and nits left over go to one follow-up issue. A child PR into a feature branch gets one reviewer pass; the security-reviewer, the second opinion, CI and e2e run once, on the final PR into the base. The `review-lessons` skill, preloaded into the reviewers and both builders, holds every class of defect a second opinion has caught after our reviewer passed a PR, and grows by one line per confirmed finding. The `security-standards` skill (OWASP ASVS 5.0 and Top 10:2025, the 2025 CWE Top 25, SEI CERT rule families, CNCF/STRIDE threat modeling and the Rust secure-coding guides, OpenSSF Scorecard and SLSA) is the security reference for the reviewers and the backend agent, and coding-standards now has the don't-repeat-yourself and scalability rules the reviewer's design and code-health check (after Google's engineering practices) holds every PR to.
+## Privacy
 
-## Hooks (act only in a repo set up for the team)
+The plugin collects nothing and has no server of its own. It acts on your GitHub repository and issues with your own sign-in, reads your repo's files on your computer, and sends your repo's data only to GitHub and to the services your repo's profile names. The agents also read public documentation and install public packages and tools on your computer; those requests carry a URL or a package name, not your data. Agents keep their own notes on your computer, which you can read and delete. Every network call the core plugin makes, and what the extras plugin adds, is listed in `PRIVACY.md`.
 
-The plugin is installed once per computer, so its hooks fire in every repo you open. They act in one kind of repo only: a repo set up for the team, which a hook knows by one test, that `.claude/bht-profile.json` exists in the project folder or in a folder above the file being written. In any other repo a hook does nothing and prints nothing, because a repo that never asked for the team must not be linted, guarded or slowed by it. The welcome is the one exception: it belongs to the computer, not to a repo.
+## Support and security
 
-The hooks are POSIX shell scripts (`sh`, the shell Claude Code starts a hook with) and read their input with awk and the shell's other standard tools. They need no python3, node, jq or package manager, because a hook that asks for a tool the computer lacks breaks every edit on it. They make no network call.
+- **Questions and problems:** open an issue on this repository, or write through https://www.behivetech.com/contact.
+- **A security problem:** report it privately, as `SECURITY.md` says. Please don't open a public issue for it.
+- **Teams that want help setting the team up:** BEhive Tech can help: https://www.behivetech.com/contact
 
-- **Welcome** (SessionStart, on startup): the first session after install on a computer asks Claude to open the `welcome` skill, once. The marker is `~/.claude/bht-team/welcome-shown` (delete it to see the welcome on the next start). Cloud sessions and CI runs (`CI` set) skip it, because their home folder is new each time and the welcome would show on every run.
-- **Lint-config guard** (PreToolUse on Edit and Write): blocks an edit to ESLint, Stylelint, Prettier, Biome, EditorConfig or lint-staged configuration. Reason: an agent fixes the code, not the rule; an agent that may loosen a rule to get a green build will. The block gives that reason and names the override: set `BHT_ALLOW_LINT_CONFIG=1` in the environment Claude Code starts from, for a change you mean to make.
-- **Lint on write** (PostToolUse on Edit and Write): runs the profile's `commands.lintFile` on the file just written, from the repo's root folder, and hands what the linter found back to the agent as a block reason. With no such key, or with `none`, it does nothing: the hook never guesses a linter. The path replaces `{file}` as one quoted argument, so a name with a space, a quote or a shell character is part of the name and never part of the command.
-- **Test-log trimming** (PostToolUse on Bash): when a test command prints a long log, what the model sees is trimmed to the failure lines and the last lines, because long passing logs are the biggest waste of plan usage in an agent loop. Claude Code calls this hook after a command that ended with exit 0; the output of a failed command reaches the model as it is, since no hook can replace it.
+## Troubleshooting
 
-When a hook cannot do its job, the two kinds of hook differ on purpose:
+- **The `/bht-team:` commands don't appear.** Claude Code loads plugins when it starts: restart it or run `/reload-plugins`, and check `claude plugin list` shows `bht-team`.
+- **The hooks do nothing in a repo.** They act only in a repo set up for the team. Run `/bht-team:setup-project` to write `.claude/bht-profile.json`.
+- **An edit to a lint or formatter config is blocked.** That is the lint-config guard: an agent fixes the code, not the rule. For a change you mean to make, start Claude Code with `BHT_ALLOW_LINT_CONFIG=1` set.
+- **The hooks run twice.** The team is loaded twice: the plugin together with a repo's own copy, or a marketplace install together with the same plugin from the directory. Turn one off with `/plugin`.
+- **An agent says it cannot reach GitHub.** Run `gh auth status`; it needs the `repo` and `project` scopes. The setup guide `github.md` (`/bht-team:setup-guides`) has every step.
+- **Planning doesn't put issues on a board.** A board is optional: the repo's `CLAUDE.md` names its GitHub Project under `## Projects`. A cloud session places issues only through the extras plugin's server and the `BHT_PROJECT_TOKEN` secret (`docs/installing.md`).
+- **A step says "skipped".** The profile names no tool for it (`design`, `secondOpinion`, `e2e`, `qa`, `hosting`); `/bht-team:setup-project --refresh` turns one on.
+- **An update says it is already at the newest version.** A marketplace added at a release tag stays on it; move it as `docs/updating.md` says.
 
-- The guard **fails closed**. In a set-up repo, when it cannot tell which file an edit is for (no awk on the computer, input it cannot read), it blocks the edit and names the override. Reason: a guard that lets an edit through whenever it is unsure is no guard.
-- The lint and test-log hooks **fail open**. When their own machinery breaks (no awk, a profile they cannot read, a lint command that cannot start) they log one line and let the action through. Reason: they only add information, and a hook that can only break must not stop the work. The line goes to the hook's stderr, which Claude Code keeps in its debug log (`claude --debug`); a repo's own copy also has it in `.claude/bht/logs/hooks.log`.
+## More
 
-Three limits are worth knowing. The guard covers the edit tools, not a shell command that rewrites a config file. A hook that Claude Code cannot start at all, or cuts off at its time limit, lets the action through: asking Claude Code to block in that case would also block every edit in repos that never asked for the team. And the lint command is the repo's own: it runs with your permissions, like the repo's other commands, so the profile is a file to read before you trust a repo you did not write. It sits under `.claude/`, which Claude Code lists as a protected path: in its default and accept-edits modes it asks you before an agent writes there.
-
-The once-a-day update notice of version 2 is not a hook of this plugin any more. It needs python3 and the network, and a plugin installed from a directory is kept current by Claude Code. Its script is in the extras plugin (`plugins/bht-team-extras/scripts/update-notice.sh`) and no longer wired.
-
-## Updating
-
-Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plugin/plugin.json`, a `v<version>` tag, and an entry in `CHANGELOG.md` that says in plain words what changed and whether anything is needed afterwards). Nothing updates on its own.
-
-```
-npx @behivetech/agent-team@latest update
-```
-
-That's for the plugin. A repo with its own copy (from `init`) updates with `npx @behivetech/agent-team@latest init --update` instead: it shows every change, replaces the team's own files with the new release's (files of yours stay as they are), removes the ones the release dropped, and opens a pull request; `update` points such a repo there and changes nothing.
-
-Run it in a repo that uses the team. It shows the changelog entries newer than the release you have, moves the plugin to the new release's tag (Claude Code can't move a pinned marketplace in place, so it removes the `bht-agent-team` marketplace and adds it back at `v<version>`), re-runs the vendor script and stages the result where the repo carries its own copy, and refreshes the repo's setup: labels, templates, workflows and missing CLAUDE.md sections, never a value you set. The `setup-guides` skill's `updating.md` walks an owner through it.
-
-The plugin is pinned to a release tag on purpose, so Claude Code's marketplace auto-update has nothing to pull and every computer stays on the release you chose. The update command is the one way to move.
-
-### Releasing (the owner)
-
-1. Set the new version in `plugins/bht-team/.claude-plugin/plugin.json`, `plugins/bht-team-extras/.claude-plugin/plugin.json` and `package.json` (a test keeps them equal), and add its entry at the top of `CHANGELOG.md`, ending with an **After updating:** line.
-2. Merge, then tag the merge commit `v<version>` and push the tag.
-3. The tag starts `.github/workflows/release-installer.yml`, which publishes `@behivetech/agent-team` to npmjs with trusted publishing. The npm-publishing skill has the rules, and the one-time first publish.
-
-A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
-
-## Cloud sessions and routines
-
-Cloud environments do not load plugins from your machine. Each repo that runs in the cloud carries its own copy of the team instead: `npx @behivetech/agent-team init` (Install, above). The older route, `plugins/bht-team-extras/scripts/vendor-into-repo.sh <repo>`, writes the agents, skills, hook scripts and hook settings into the repo's `.claude/` and disables the plugin there so nothing loads twice. Commit the result and re-run after every change here. `plugins/bht-team-extras/cloud/README.md` has the environment setup.
-
-## Layout
-
-```
-.claude-plugin/marketplace.json     this repo as a marketplace of the two plugins below
-plugins/bht-team/                   the core plugin
-  .claude-plugin/plugin.json        its manifest; its version is the release, the same as package.json and the top of CHANGELOG.md
-  agents/                           one file per agent
-  skills/                           orchestrator skills + standards skills; setup-guides/guides/ holds one owner guide per topic
-  hooks/hooks.json, scripts/        the hooks and the POSIX shell scripts they run
-  templates/                        labels, feature issue template, CLAUDE.md template, repo profile schema and guide, compliance doc template
-plugins/bht-team-extras/            the optional extras plugin (it depends on bht-team)
-  .claude-plugin/plugin.json        its manifest, at the same version
-  mcp/, .mcp.json                   the bht-cli MCP server and its registration
-  scripts/                          codex-review, repo-profile, project-sync, vendoring, setup-project, the npm publishing helpers, issue-labels, the update notice
-  skills/extras-scripts/            where those scripts are, for the core plugin's agents and skills
-  installer/                        the `npx @behivetech/agent-team` installer and its tests
-  cloud/                            the cloud environment's setup script and notes
-package.json                        the installer's npm package; it ships both plugins' files
-tests/                              the Python tests of both plugins and of this layout (`npm run test:all`)
-.github/workflows/                  release-installer.yml publishes the installer to npmjs with trusted publishing
-LICENSE, CHANGELOG.md               MIT; what changed in each release
-SECURITY.md                         how to report a vulnerability in the plugin privately
-```
-
+- `docs/the-team.md`: the agents, the flow, and the skills behind them.
+- `docs/review-and-compliance.md`: the review rounds, the compliance doc and the optional Codex second opinion.
+- `docs/hooks.md`: what each hook does, and how each fails.
+- `docs/installing.md` and `docs/updating.md`: every way to install and update.
+- `docs/repository-layout.md`: where each part of this repository lives.
+- `CHANGELOG.md`: what changed in each release, and what to do after updating.
+- `LICENSE`: MIT.

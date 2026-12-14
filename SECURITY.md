@@ -16,7 +16,7 @@ If you can't use that form, write to us through https://www.behivetech.com/conta
 
 ## What to report
 
-- A hook, script, the installer or the `bht-cli` MCP server doing something on a user's computer or GitHub account that it shouldn't: running a command it was handed, writing outside the repo, getting past one of the guards the README lists.
+- A hook, script, the installer or the `bht-cli` MCP server doing something on a user's computer or GitHub account that it shouldn't: running a command it was handed, writing outside the repo, getting past one of the guards the README and `docs/hooks.md` describe.
 - A way for the content of an issue, a pull request or a diff to make an agent leak a secret or act outside its job.
 - A secret or personal data sent somewhere the documentation doesn't name.
 
@@ -24,4 +24,14 @@ A problem in Claude Code itself goes to Anthropic, and one in GitHub, npm or Cod
 
 ## Supported versions
 
-Fixes go into the latest release. To move to it: `npx @behivetech/agent-team@latest update`.
+| Version | Security fixes |
+| --- | --- |
+| 3.x | Yes: fixes go into the latest release |
+| 2.x | Security and breakage fixes only, on the `release/2.x` branch |
+| 1.x and older | No |
+
+How to move to the latest release, or to stay on version 2, is in `docs/updating.md`.
+
+## What the plugins send, and where
+
+`PRIVACY.md` lists every network call the plugins make. Behaviour that sends data anywhere it does not name is a vulnerability: please report it as above.

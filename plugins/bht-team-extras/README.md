@@ -3,9 +3,11 @@
 Optional tools for the `bht-team` plugin that need programs on your computer: node for the bht-cli MCP server, python3 and `gh` for its scripts, the Codex CLI for the second opinion, npm for the publishing helpers. The core plugin works without any of them; install this one when you want what it adds. It depends on `bht-team`, so installing it installs the core plugin too.
 
 ```
-/plugin marketplace add behivetech/bht-agent-team
+/plugin marketplace add behivetech/bht-agent-team#v<version>
 /plugin install bht-team-extras@bht-agent-team
 ```
+
+Replace `<version>` with the release you want, such as `3.0.0`.
 
 ## What it holds
 
@@ -26,7 +28,7 @@ The installer and the vendoring script read the core plugin's agents, skills, ho
 
 ## The installer
 
-`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves both plugins to a new release and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's README (https://github.com/behivetech/bht-agent-team#readme) covers both.
+`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves both plugins to a new release and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both.
 
 ## A copy of the team in the repo, for cloud sessions
 
