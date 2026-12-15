@@ -293,12 +293,6 @@ test("falling back to GitHub's default branch is said, not silent", async () => 
   assert.match(empty.errors, /--base needs a name/);
 });
 
-test("the help says what to do when npx answers 404 under an .npmrc that points the scope elsewhere", async () => {
-  const system = fakeSystem();
-  await main(["--help"], system);
-  assert.match(system.out.join("\n"), /404 Not Found.*\.npmrc.*--registry=https:\/\/registry\.npmjs\.org/s);
-});
-
 test("a repo with an older copy of the team is pointed at --update, and an unknown option changes nothing", async () => {
   const older = await run(["--yes"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "0.9.0", files: {} }) } });
   assert.equal(older.code, 1);

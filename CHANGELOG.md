@@ -8,7 +8,6 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 
 - **`init` sends its pull request where your work goes.** It takes the base branch from `--base`, then from `branches.base` in `.claude/bht-profile.json`. In a repo with no profile and a `dev` branch it asks; otherwise it uses GitHub's default branch and says so.
 - **`init` no longer copies the team beside an enabled plugin.** When `bht-team` or `bht-team-extras` is turned on for the repo or the computer, init stops before writing anything, since the agents and hooks would load twice. `--vendor-anyway` makes the copy regardless.
-- **A 404 from `npx` is explained.** When an `.npmrc` points the `@behivetech` scope at another registry, npx can't find the installer. The install and update docs and `--help` say to add `--registry=https://registry.npmjs.org` after `npx`.
 
 **After updating:** nothing to do. A repo that keeps its base in a branch other than the default should set `branches.base` in `.claude/bht-profile.json` (setup does) or pass `--base`.
 

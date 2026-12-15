@@ -35,8 +35,6 @@ A repo can carry its own copy of the team instead of relying on the plugin, whic
 npx @behivetech/agent-team init
 ```
 
-The installer is on the public npm registry. If npx answers `404 Not Found`, an `.npmrc` (the repo's or your own) points the `@behivetech` scope at another registry that doesn't have it. Add `--registry=https://registry.npmjs.org` after `npx`, as in `npx --registry=https://registry.npmjs.org @behivetech/agent-team init`.
-
 It looks at the repo (its GitHub remote and the branch the pull request goes into, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
 
 - copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.

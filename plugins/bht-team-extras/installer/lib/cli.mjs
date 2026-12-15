@@ -35,9 +35,6 @@ update    For the bht-team plugin installed in Claude Code: shows what's new, th
           (and bht-team-extras, only when it is already installed) and the repo's setup. A repo that
           carries its own copy uses init --update instead.
 
-If npx says 404 Not Found, an .npmrc (the repo's or your own) points the @behivetech scope at another
-registry. The installer is on the public npm registry: add --registry=https://registry.npmjs.org after npx.
-
 ${CONTACT}`;
 
 const KNOWN = new Set(["--dry-run", "--update", "--live", "--branch", "--base", "--vendor-anyway", "--yes", "-y", "--version", "-v", "--help", "-h"]);
