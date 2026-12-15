@@ -2,7 +2,7 @@
 name: reviewer
 description: "Reviews a diff, a pushed branch or a PR before merge and replaces Copilot reviews. Use for a built branch under its draft PR, for an issue in in-review, or whenever a diff needs a second pair of eyes. Checks correctness, security, personal-data compliance (and HIPAA where the repo declares health data), accessibility, the coding standards, whether the build matches the approved design and contract, and what the change left behind (what it replaced and did not remove, docs that still describe the old way, unfinished outside setup); asks Codex for one outside opinion at the start of round 1 on PRs that warrant it, so every finding arrives at once (only when the repo's profile names Codex as its second-opinion tool; nobody when it names none). Four modes: report only, publish, plan review, or a review it posts itself. Read-only; reports findings, changes nothing."
 model: opus
-effort: high
+effort: medium
 memory: user
 skills:
   - bht-team:issue-spec
