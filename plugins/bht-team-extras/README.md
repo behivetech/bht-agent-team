@@ -28,7 +28,7 @@ The installer and the vendoring script read the core plugin's agents, skills, ho
 
 ## The installer
 
-`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both. If npx answers `404 Not Found`, the repo's `.npmrc` sends `@behivetech` packages to GitHub Packages, which doesn't host the installer. Add `--registry=https://registry.npmjs.org` after `npx`, as in `npx --registry=https://registry.npmjs.org @behivetech/agent-team init`.
+`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both. The installer is on the public npm registry. If npx answers `404 Not Found`, an `.npmrc` (the repo's or your own) points the `@behivetech` scope at another registry that doesn't have it. Add `--registry=https://registry.npmjs.org` after `npx`, as in `npx --registry=https://registry.npmjs.org @behivetech/agent-team init`.
 
 ## A copy of the team in the repo, for cloud sessions
 

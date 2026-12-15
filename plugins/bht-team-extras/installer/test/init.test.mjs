@@ -293,7 +293,7 @@ test("falling back to GitHub's default branch is said, not silent", async () => 
   assert.match(empty.errors, /--base needs a name/);
 });
 
-test("the help says what to do when npx answers 404 under a GitHub Packages .npmrc", async () => {
+test("the help says what to do when npx answers 404 under an .npmrc that points the scope elsewhere", async () => {
   const system = fakeSystem();
   await main(["--help"], system);
   assert.match(system.out.join("\n"), /404 Not Found.*\.npmrc.*--registry=https:\/\/registry\.npmjs\.org/s);
