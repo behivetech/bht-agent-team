@@ -1,4 +1,4 @@
-// `npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--yes]`
+// `npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--base <name>] [--vendor-anyway] [--yes]`
 // Copies the team into the current repo's .claude/ folder through one branch, one commit and one pull
 // request. It shows the full manifest first and writes nothing without an explicit yes.
 import { dirname, join } from "node:path";
@@ -31,8 +31,69 @@ const packageManager = (system, root) => {
   return declared ? declared[1] : lock ? lock[1] : pkg ? "npm" : null;
 };
 
+/** branches.base from the repo's .claude/bht-profile.json: { profile: whether the file is there, base: the branch or null }. */
+const profileBase = (system, root) => {
+  const path = join(root, ".claude", "bht-profile.json");
+  if (!system.exists(path)) {
+    return { profile: false, base: null };
+  }
+  try {
+    const base = JSON.parse(system.read(path))?.branches?.base;
+    return { profile: true, base: typeof base === "string" && base.trim() ? base.trim() : null };
+  } catch {
+    return { profile: true, base: null };
+  }
+};
+
+const hasBranch = (system, root, name) =>
+  [`refs/heads/${name}`, `refs/remotes/origin/${name}`].some((ref) => git(system, root, ["rev-parse", "--verify", "--quiet", ref]).status === 0);
+
+/**
+ * The branch the pull request goes into: --base, else branches.base from the profile, else (with no
+ * profile and a dev branch in the repo) the owner's answer, else GitHub's default branch, said out loud.
+ * Returns { base, note } or { stop }.
+ */
+const chooseBase = async (system, flags, root, repo) => {
+  if (flags.base) {
+    return { base: flags.base, note: null };
+  }
+  const fromProfile = profileBase(system, root);
+  if (fromProfile.base) {
+    return { base: fromProfile.base, note: null };
+  }
+  const fallback = system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim();
+  const named = `${fallback ? `GitHub's default branch, ${fallback}` : "the current branch"}`;
+  if (!fromProfile.profile && fallback && fallback !== "dev" && hasBranch(system, root, "dev")) {
+    const how = `run this again with --base dev or --base ${fallback}, or set branches.base in .claude/bht-profile.json`;
+    if (!system.interactive || flags.yes) {
+      return { stop: `This repo has a dev branch, and nothing says whether the team's pull request goes into dev or ${fallback}. To choose, ${how}.` };
+    }
+    const answer = (await system.ask(`This repo has a dev branch. Open the team's pull request into dev or ${fallback}? Type dev or ${fallback}: `)).trim();
+    return answer === "dev" || answer === fallback ? { base: answer, note: null } : { stop: `No branch was chosen for the pull request. To choose, ${how}.` };
+  }
+  return {
+    base: fallback || null,
+    note: `The pull request goes into ${named}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
+  };
+};
+
+/** Where the bht-team plugins are turned on: { names, places }, both empty when they aren't. */
+const enabledPlugins = (system, root) => {
+  const config = system.env.CLAUDE_CONFIG_DIR || join(system.env.HOME ?? "~", ".claude");
+  const settings = [
+    [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
+    [join(root, ".claude", "settings.local.json"), "this repo's .claude/settings.local.json"],
+    [join(config, "settings.json"), "this computer's Claude Code settings"],
+  ].map(([path, where]) => ({ where, on: pluginsEnabled(system, path) }));
+  // Both plugins count: the copy carries the extras plugin's scripts and skill too.
+  return {
+    names: TEAM_PLUGINS.filter((name) => settings.some(({ on }) => on.includes(name))),
+    places: settings.filter(({ on }) => on.length > 0).map(({ where }) => where),
+  };
+};
+
 /** Everything init looks at before it plans. Stops (with a reason) only where writing would be unsafe. */
-export const detect = (system, flags) => {
+export const detect = async (system, flags) => {
   const top = system.capture("git", ["-C", system.cwd, "rev-parse", "--show-toplevel"]);
   if (top.status !== 0) {
     return {
@@ -51,12 +112,23 @@ export const detect = (system, flags) => {
   if (git(system, root, ["status", "--porcelain", "--", ".claude", ".github"]).stdout.trim()) {
     return { stop: "There are uncommitted changes under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
   }
+  const plugins = enabledPlugins(system, root);
+  const which = plugins.names.length > 1 ? `The ${plugins.names.join(" and ")} plugins are` : `The ${plugins.names[0]} plugin is`;
+  if (plugins.names.length > 0 && !flags.vendorAnyway) {
+    return {
+      stop: `${which} turned on in ${plugins.places.join(" and ")}, so this repo already has the team. A copy beside the plugin would load every agent and hook twice, so nothing was changed. If the repo needs its own copy anyway (for cloud sessions, say), run this again with --vendor-anyway, and turn the plugin off for this repo once the pull request is merged.`,
+    };
+  }
   const remote = git(system, root, ["remote", "get-url", "origin"]);
   const repo = remote.status === 0 ? githubRepo(remote.stdout) : null;
   const signedIn = system.capture("gh", ["auth", "status"]).status === 0;
   const github = Boolean(repo && signedIn);
   const current = git(system, root, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
-  const base = github ? system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim() || current : current;
+  const chosen = github ? await chooseBase(system, flags, root, repo) : { base: current, note: null };
+  if (chosen.stop) {
+    return { stop: chosen.stop };
+  }
+  const base = chosen.base || current;
   if (github && current !== base) {
     return { stop: `You're on ${current}, and the team's pull request goes into ${base}. Switch first (\`git switch ${base} && git pull\`), then run this again.` };
   }
@@ -75,17 +147,12 @@ export const detect = (system, flags) => {
     notes.push(`This repo uses ${manager}. ${WHY_PNPM}`);
   }
   notes.push(...inspectStack(system, root).warnings);
-  const config = system.env.CLAUDE_CONFIG_DIR || join(system.env.HOME ?? "~", ".claude");
-  const enabledIn = [
-    [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
-    [join(root, ".claude", "settings.local.json"), "this repo's .claude/settings.local.json"],
-    [join(config, "settings.json"), "this computer's Claude Code settings"],
-  ].filter(([path]) => pluginsEnabled(system, path).length > 0).map(([, where]) => where);
-  if (enabledIn.length > 0) {
-    // Both plugins count: the copy carries the extras plugin's scripts and skill too.
-    const names = TEAM_PLUGINS.filter((name) => [join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"), join(config, "settings.json")].some((path) => pluginsEnabled(system, path).includes(name)));
-    const which = names.length > 1 ? `The ${names.join(" and ")} plugins are` : `The ${names[0]} plugin is`;
-    notes.push(`${which} turned on in ${enabledIn.join(" and ")}. With this copy too, the agents and hooks load twice: once init's pull request is merged, turn ${names.length > 1 ? "both plugins" : "the plugin"} off for this repo (\`/plugin\`, or set ${names.length > 1 ? "their enabledPlugins entries" : "its enabledPlugins entry"} to false).`);
+  if (chosen.note) {
+    notes.push(chosen.note);
+  }
+  if (plugins.names.length > 0) {
+    const many = plugins.names.length > 1;
+    notes.push(`${which} turned on in ${plugins.places.join(" and ")}, and --vendor-anyway asked for a copy too. Until one goes, the agents and hooks load twice: once init's pull request is merged, turn ${many ? "both plugins" : "the plugin"} off for this repo (\`/plugin\`, or set ${many ? "their enabledPlugins entries" : "its enabledPlugins entry"} to false).`);
   }
   if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
     notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries.");
@@ -276,7 +343,7 @@ export const init = async (flags, system) => {
     system.error(describeFailure(system, checks.failure));
     return 1;
   }
-  const found = detect(system, flags);
+  const found = await detect(system, flags);
   if (found.stop) {
     system.error(`agent-team stopped: ${found.stop}\n\n${CONTACT}`);
     return 1;

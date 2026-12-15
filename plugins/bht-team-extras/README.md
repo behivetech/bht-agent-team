@@ -28,7 +28,7 @@ The installer and the vendoring script read the core plugin's agents, skills, ho
 
 ## The installer
 
-`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both.
+`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both. If npx answers `404 Not Found`, the repo's `.npmrc` sends `@behivetech` packages to GitHub Packages, which doesn't host the installer. Add `--registry=https://registry.npmjs.org` after `npx`, as in `npx --registry=https://registry.npmjs.org @behivetech/agent-team init`.
 
 ## A copy of the team in the repo, for cloud sessions
 
@@ -37,7 +37,7 @@ Cloud sessions don't load plugins from your computer, so a repo that runs there 
 - `npx @behivetech/agent-team init`, in the repo's folder: it opens a pull request with the team's files; merge it. That copy doesn't include the bht-cli tool server yet, which cloud sessions need to put issues in a GitHub Project.
 - Until it does, for a repo that plans into a GitHub Project from the cloud: in a checkout of the agent team's repository, run `plugins/bht-team-extras/scripts/vendor-into-repo.sh /path/to/your-repo`. It also copies the server. Commit and push the new `.claude/` files, and run it again after each update.
 
-The vendor script turns the `bht-team` and `bht-team-extras` plugins off for that repo, so nothing loads twice on a computer that also has them; `init` says so when either is on, and you turn it off yourself.
+The vendor script turns the `bht-team` and `bht-team-extras` plugins off for that repo, so nothing loads twice on a computer that also has them; `init` stops when either is on, and with `--vendor-anyway` makes the copy and leaves turning the plugin off to you.
 
 ## The bht-cli MCP server
 

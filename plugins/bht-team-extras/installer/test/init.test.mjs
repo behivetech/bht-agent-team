@@ -225,16 +225,78 @@ test("a .gitignore that hides the team's files stops init before anything is wri
   assert.deepEqual(wrote(broken.system), []);
 });
 
-test("a bht-team plugin turned on beside the copy gets a note, so the hooks don't run twice", async () => {
-  const { text } = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true } }) } });
-  assert.match(text, /The bht-team plugin is turned on in this repo's \.claude\/settings\.json/);
-  const off = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": false } }) } });
+const ON = (plugins) => ({ ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: plugins }) });
+
+test("with a bht-team plugin turned on, init stops before writing anything unless --vendor-anyway", async () => {
+  const stopped = await run(["--yes"], { files: ON({ "bht-team@bht-agent-team": true }) });
+  assert.equal(stopped.code, 1);
+  assert.match(stopped.errors, /The bht-team plugin is turned on in this repo's \.claude\/settings\.json, so this repo already has the team/);
+  assert.match(stopped.errors, /--vendor-anyway/);
+  assert.deepEqual(wrote(stopped.system).filter((path) => path !== "/repo/.claude/settings.json"), []);
+  assert.equal(stopped.system.calls.some((call) => call.includes("switch -c") || call.startsWith("gh ")), false);
+  // On this computer counts too.
+  const computer = await run(["--dry-run"], { files: { ...PKG, "/home/me/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team-extras@bht-agent-team": true } }) } });
+  assert.equal(computer.code, 1);
+  assert.match(computer.errors, /The bht-team-extras plugin is turned on in this computer's Claude Code settings/);
+  const off = await run(["--dry-run"], { files: ON({ "bht-team@bht-agent-team": false }) });
+  assert.equal(off.code, 0);
   assert.doesNotMatch(off.text, /plugin is turned on/);
-  // The extras plugin counts as well, alone or beside the core one.
-  const extras = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team-extras@bht-agent-team": true } }) } });
-  assert.match(extras.text, /The bht-team-extras plugin is turned on in this repo's \.claude\/settings\.json/);
-  const both = await run(["--dry-run"], { files: { ...PKG, "/repo/.claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true, "bht-team-extras@bht-agent-team": true } }) } });
-  assert.match(both.text, /The bht-team and bht-team-extras plugins are turned on in .*turn both plugins off/);
+  // With the flag it goes on, and says to turn the plugins off after the merge.
+  const both = await run(["--dry-run", "--vendor-anyway"], { files: ON({ "bht-team@bht-agent-team": true, "bht-team-extras@bht-agent-team": true }) });
+  assert.equal(both.code, 0, both.errors);
+  assert.match(both.text, /The bht-team and bht-team-extras plugins are turned on in .*--vendor-anyway asked for a copy too.*turn both plugins off/);
+});
+
+const DEV = { ...REPO, "git -C /repo rev-parse --verify --quiet refs/remotes/origin/dev": {}, "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "dev\n" } };
+const PROFILE = (branches) => ({ ...PKG, "/repo/.claude/bht-profile.json": JSON.stringify({ branches }) });
+
+test("the pull request goes into branches.base from the profile, not GitHub's default branch", async () => {
+  const { code, system, text } = await run(["--yes"], { programs: DEV, files: PROFILE({ base: "dev" }) });
+  assert.equal(code, 0, system.err.join("\n"));
+  assert.ok(system.calls.some((call) => call.startsWith("gh pr create --repo acme/app --base dev --head bht/agent-team")), system.calls.join("\n"));
+  assert.match(text, /one pull request into dev/);
+  assert.doesNotMatch(text, /GitHub's default branch/);
+  // Still on the default branch: told to switch to the profile's base first.
+  const wrong = await run(["--yes"], { programs: { ...DEV, "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "main\n" } }, files: PROFILE({ base: "dev" }) });
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.errors, /You're on main, and the team's pull request goes into dev/);
+});
+
+test("with no profile and a dev branch, init asks which branch the pull request goes into", async () => {
+  const asked = await run([], { programs: DEV, replies: ["dev", "yes"] });
+  assert.equal(asked.code, 0, asked.errors);
+  assert.match(asked.system.asked[0], /This repo has a dev branch\. Open the team's pull request into dev or main\?/);
+  assert.ok(asked.system.calls.some((call) => call.startsWith("gh pr create --repo acme/app --base dev")));
+  const nonsense = await run([], { programs: DEV, replies: ["staging"] });
+  assert.equal(nonsense.code, 1);
+  assert.match(nonsense.errors, /No branch was chosen.*--base dev or --base main/s);
+  assert.deepEqual(wrote(nonsense.system), []);
+  // A script can't be asked: it stops and says how to choose.
+  const script = await run(["--yes"], { programs: DEV });
+  assert.equal(script.code, 1);
+  assert.match(script.errors, /has a dev branch, and nothing says whether .* goes into dev or main.*--base dev/s);
+  assert.deepEqual(wrote(script.system), []);
+  // --base settles it without a question.
+  const flagged = await run(["--yes", "--base", "dev"], { programs: DEV });
+  assert.equal(flagged.code, 0, flagged.errors);
+  assert.deepEqual(flagged.system.asked, []);
+  assert.ok(flagged.system.calls.some((call) => call.startsWith("gh pr create --repo acme/app --base dev")));
+});
+
+test("falling back to GitHub's default branch is said, not silent", async () => {
+  const { text } = await run(["--dry-run"]);
+  assert.match(text, /Note: The pull request goes into GitHub's default branch, main, because this repo has no \.claude\/bht-profile\.json\. .*--base <branch>/);
+  const bare = await run(["--dry-run"], { files: PROFILE({}) });
+  assert.match(bare.text, /because \.claude\/bht-profile\.json has no branches\.base/);
+  const empty = await run(["--base"]);
+  assert.equal(empty.code, 1);
+  assert.match(empty.errors, /--base needs a name/);
+});
+
+test("the help says what to do when npx answers 404 under a GitHub Packages .npmrc", async () => {
+  const system = fakeSystem();
+  await main(["--help"], system);
+  assert.match(system.out.join("\n"), /404 Not Found.*\.npmrc.*--registry=https:\/\/registry\.npmjs\.org/s);
 });
 
 test("a repo with an older copy of the team is pointed at --update, and an unknown option changes nothing", async () => {

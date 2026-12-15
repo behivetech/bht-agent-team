@@ -4,6 +4,14 @@ What changed in each release of the BEhive Tech agent team, in plain words, and 
 
 To update, follow `docs/updating.md` in the repository: for a marketplace install that means moving the marketplace to the new release tag with `claude plugin` commands, and each entry's **After updating** says what else to do. The extras plugin's installer is an optional shortcut that needs Node: `npx @behivetech/agent-team@latest update` moves the core plugin (and the extras when installed) and refreshes a repo's setup, and `npx @behivetech/agent-team@latest init --update` refreshes a repo's own copy; both show the entries below that are new to you before they change anything.
 
+## 3.0.1
+
+- **`init` sends its pull request where your work goes.** It takes the base branch from `--base`, then from `branches.base` in `.claude/bht-profile.json`. In a repo with no profile and a `dev` branch it asks; otherwise it uses GitHub's default branch and says so.
+- **`init` no longer copies the team beside an enabled plugin.** When `bht-team` or `bht-team-extras` is turned on for the repo or the computer, init stops before writing anything, since the agents and hooks would load twice. `--vendor-anyway` makes the copy regardless.
+- **A 404 from `npx` is explained.** In a repo whose `.npmrc` sends `@behivetech` to GitHub Packages, npx can't find the installer. The install and update docs and `--help` say to add `--registry=https://registry.npmjs.org` after `npx`.
+
+**After updating:** nothing to do. A repo that keeps its base in a branch other than the default should set `branches.base` in `.claude/bht-profile.json` (setup does) or pass `--base`.
+
 ## 3.0.0
 
 A new major release. The team now fits a repo it has never seen: nothing to install beyond Claude Code and a GitHub sign-in, and every choice that used to be one company's is a setting with its reason written down. How a repo is set up has changed, so read **After updating** before you move.

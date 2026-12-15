@@ -29,20 +29,22 @@ Once per repo: `/bht-team:setup-project` with the plugin, or `/bht-setup-project
 
 ## A repo's own copy (with the extras plugin's installer)
 
-A repo can carry its own copy of the team instead of relying on the plugin, which is how the team runs in cloud sessions. In your project's folder (a git repository; on GitHub for the labels and the pull request), on its default branch:
+A repo can carry its own copy of the team instead of relying on the plugin, which is how the team runs in cloud sessions. In your project's folder (a git repository; on GitHub for the labels and the pull request), on the branch its pull requests go into:
 
 ```
 npx @behivetech/agent-team init
 ```
 
-It looks at the repo (its GitHub remote and default branch, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
+If npx answers `404 Not Found`, the repo's `.npmrc` sends `@behivetech` packages to GitHub Packages, which doesn't host the installer. Add `--registry=https://registry.npmjs.org` after `npx`, as in `npx --registry=https://registry.npmjs.org @behivetech/agent-team init`.
+
+It looks at the repo (its GitHub remote and the branch the pull request goes into, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
 
 - copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.
 - only adds lines to the files it shares with you: the hook entries in `.claude/settings.json`, `@bht/STANDARDS.md` in `.claude/CLAUDE.md`, and `bht/logs/` in `.claude/.gitignore`. Your root `CLAUDE.md` and everything outside `.claude/` stay as they are.
 - creates the GitHub labels the issue workflow needs, and says which.
 - commits on a new branch, pushes it and opens one pull request. Its description is the security review: every hook, when it fires, what it reads and writes, whether it touches the network, which secrets it needs (none), and how to uninstall (revert the commit).
 
-`--dry-run` prints the changes and stops. `--branch <name>` picks the branch (default `bht/agent-team`). `--yes` confirms without a prompt, for scripts; the changes are still printed. A repo on npm, yarn or bun gets a note on why pnpm, never a stop. Without a GitHub remote or a signed-in `gh`, init commits on the branch and leaves the push and the pull request to you. The installer needs Node 18 or newer (22.21 or newer behind a proxy) and git; it notes anything else that's missing.
+`--dry-run` prints the changes and stops. `--branch <name>` picks the branch (default `bht/agent-team`). The pull request goes into `--base <name>` when given, else `branches.base` from `.claude/bht-profile.json`; a repo with no profile and a `dev` branch is asked which, and otherwise it goes into GitHub's default branch, and init says so. When the `bht-team` or `bht-team-extras` plugin is turned on for the repo or the computer, the repo already has the team, so init stops before writing anything; `--vendor-anyway` makes the copy regardless (for cloud sessions), and you turn the plugin off for the repo after the merge. `--yes` confirms without a prompt, for scripts; the changes are still printed. A repo on npm, yarn or bun gets a note on why pnpm, never a stop. Without a GitHub remote or a signed-in `gh`, init commits on the branch and leaves the push and the pull request to you. The installer needs Node 18 or newer (22.21 or newer behind a proxy) and git; it notes anything else that's missing.
 
 Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run to `.claude/bht/logs/hooks.log` (gitignored). The hooks act once the repo is set up (`.claude/bht-profile.json` exists); before that they do nothing. From then on the lint-config guard fails closed and every other hook fails open (`docs/hooks.md`).
 

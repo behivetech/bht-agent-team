@@ -37,9 +37,8 @@ class TheManifestHasEveryListingField(unittest.TestCase):
         self.assertGreaterEqual(len(plugin["keywords"]), 3)
 
     def test_the_version_is_the_new_major_everywhere(self):
-        self.assertEqual(manifest()["version"], "3.0.0")
-        self.assertEqual(json.loads((EXTRAS / ".claude-plugin" / "plugin.json").read_text())["version"], "3.0.0")
-        self.assertEqual(json.loads((ROOT / "package.json").read_text())["version"], "3.0.0")
+        for version in [manifest()["version"], json.loads((EXTRAS / ".claude-plugin" / "plugin.json").read_text())["version"], json.loads((ROOT / "package.json").read_text())["version"]]:
+            self.assertRegex(version, r"^3\.\d+\.\d+$")
 
     def test_the_links_are_https_and_point_where_they_should(self):
         plugin = manifest()
