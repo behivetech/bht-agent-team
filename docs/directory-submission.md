@@ -15,7 +15,7 @@ All three come from the epic's definition of done, and none is met yet:
 And the release itself:
 
 - [x] The epic branch is merged into `main` (3.0.0, PR #61), so `PRIVACY.md`, the README and the manifest's links resolve on `main`.
-- [ ] `v3.0.1` is tagged and pushed, and the installer's release run has published `@behivetech/agent-team` 3.0.1 to npm (`docs/updating.md`, "Releasing"). 3.0.1 fixes two installer bugs; the core plugin is the same as in 3.0.0. A later release replaces this line with its own version.
+- [x] `v3.0.1` is tagged and pushed, and the installer's release run has published `@behivetech/agent-team` 3.0.1 to npm (`docs/updating.md`, "Releasing"). 3.0.1 fixes two installer bugs; the core plugin is the same as in 3.0.0. A later release replaces this line with its own version.
 - [x] `claude plugin validate plugins/bht-team --strict` passes on the tagged commit (checked on 3.0.1 with Claude Code 2.1.346: nothing to report).
 
 ## What is submitted
