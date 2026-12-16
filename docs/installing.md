@@ -11,7 +11,7 @@ Start with the Claude desktop app: install it from https://claude.ai/download, s
 The plugin gives every repo on a computer the team at once. Once it is listed in Anthropic's plugin directory, add it from the plugins page on claude.ai or with `/plugin directory` in Claude Code; Claude Code then loads it as a synced plugin. From this repository's marketplace, add it at the release you want:
 
 ```
-claude plugin marketplace add behivetech/bht-agent-team#v3.0.0
+claude plugin marketplace add behivetech/bht-agent-team#v3.0.1
 claude plugin install bht-team@bht-agent-team
 ```
 

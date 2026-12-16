@@ -21,7 +21,7 @@ Claude Code or Cowork, a GitHub account and a repository on GitHub, and `gh` sig
 Add the plugin from the directory, or from its marketplace at a release:
 
 ```
-claude plugin marketplace add behivetech/bht-agent-team#v3.0.0
+claude plugin marketplace add behivetech/bht-agent-team#v3.0.1
 claude plugin install bht-team@bht-agent-team
 ```
 

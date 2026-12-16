@@ -73,7 +73,7 @@ The core plugin needs nothing else installed: no python3, node, jq or package ru
 Once the plugin is listed in Anthropic's plugin directory, add it from the plugins page on claude.ai or with `/plugin directory` in Claude Code. Until then, and for anyone who wants to pin a release, add this repository's marketplace at the release you want and install the core plugin:
 
 ```
-claude plugin marketplace add behivetech/bht-agent-team#v3.0.0
+claude plugin marketplace add behivetech/bht-agent-team#v3.0.1
 claude plugin install bht-team@bht-agent-team
 ```
 

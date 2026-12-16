@@ -7,7 +7,7 @@ Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plu
 How you update depends on how you installed:
 
 - **From Anthropic's plugin directory** (once the plugin is listed there): the directory serves each new version once it is published, and Claude Code loads it as a synced plugin. There is nothing to run; the changelog still says what to do after a major.
-- **From this marketplace, pinned to a release tag** (`#v3.0.0`, as the README's Install section adds it): move the marketplace to the new tag by hand. Claude Code can't move a pinned marketplace in place, and `claude plugin update` reads the same tag again:
+- **From this marketplace, pinned to a release tag** (`#v3.0.1`, as the README's Install section adds it): move the marketplace to the new tag by hand. Claude Code can't move a pinned marketplace in place, and `claude plugin update` reads the same tag again:
 
   ```
   claude plugin marketplace remove bht-agent-team
