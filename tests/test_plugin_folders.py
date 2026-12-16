@@ -379,7 +379,10 @@ class TheInstallerPackage(unittest.TestCase):
     def test_the_pack_holds_both_plugins_and_no_source_tests_or_lockfiles(self):
         r = subprocess.run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
-        packed = {entry["path"] for entry in json.loads(r.stdout)[0]["files"]}
+        report = json.loads(r.stdout)
+        # npm 11 and older print a list of packages; npm 12 prints an object keyed by package name.
+        package = report[0] if isinstance(report, list) else next(iter(report.values()))
+        packed = {entry["path"] for entry in package["files"]}
         want = {"package.json", "README.md", "LICENSE", "CHANGELOG.md", ".claude-plugin/marketplace.json"}
         for folder, parts in [(CORE, ["agents", "skills", "hooks", "templates", ".claude-plugin"]), (EXTRAS, ["skills", "installer/lib", "installer/bin", "mcp/bin", "mcp/dist", ".claude-plugin"])]:
             for part in parts:
