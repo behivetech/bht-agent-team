@@ -6,7 +6,7 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 
 ## 3.1.0
 
-- **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. Setup still installs nothing itself, and never waits on them.
+- **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. The guide also sets git's name and email, which a new computer needs before its first commit. Setup still installs nothing itself, and never waits on them.
 
 **After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
 

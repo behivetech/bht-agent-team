@@ -26,22 +26,27 @@ The plugin runs without them, but the work doesn't. Without git, no agent can ma
    sudo apt update && sudo apt install -y git
    ```
    Other Linux systems: follow https://git-scm.com/downloads/linux.
+4. Tell git who you are, once per computer. It writes this on every commit, and refuses to commit without it. Use your own name and the email of your GitHub account:
+   ```
+   git config --global user.name "<your name>"
+   git config --global user.email "<the email of your GitHub account>"
+   ```
 
 **B. Node**
 
-4. Run:
+5. Run:
    ```
    node --version
    ```
    If it prints `v20` or higher, go on to C.
-5. Open https://nodejs.org/en/download and choose the **LTS** version.
+6. Open https://nodejs.org/en/download and choose the **LTS** version.
    - On a Mac: click **macOS Installer (.pkg)** and open the file it downloads. Click through the installer.
    - On Linux or WSL: choose **Linux** and **nvm**, then run the commands the page shows, one at a time, in your terminal.
-6. Close the terminal and open a new one, so it finds Node.
+7. Close the terminal and open a new one, so it finds Node.
 
 **C. The package manager**
 
-7. npm came with Node, so a repo on npm needs nothing more. A repo on pnpm needs it installed once, because the agents run the repo's commands through it. Run:
+8. npm came with Node, so a repo on npm needs nothing more. A repo on pnpm needs it installed once, because the agents run the repo's commands through it. Run:
    ```
    npm install -g pnpm
    ```
@@ -67,7 +72,8 @@ Then tell the agent you've installed them. Setup checks again and carries on.
   ```
   curl -fsSL https://get.pnpm.io/install.sh | sh -
   ```
-- **node prints v18 or lower:** that Node is too old for current app tools. Install the LTS as in step 5. With nvm, run `nvm install --lts`.
+- **node prints v18 or lower:** that Node is too old for current app tools. Install the LTS as in step 6. With nvm, run `nvm install --lts`.
+- **Please tell me who you are** when something commits: git doesn't know your name yet. Do step 4.
 - **xcode-select: error: command line tools are already installed:** git is already there. Run `git --version` to see it.
 
 *Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

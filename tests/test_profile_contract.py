@@ -755,7 +755,7 @@ class Setup(unittest.TestCase):
 
     def test_setup_checks_the_tools_the_work_needs_and_offers_the_walkthrough(self):
         read = section("1. Read the repo", SETUP)
-        for check in ["`git --version`", "`node --version`", "`pnpm --version`"]:
+        for check in ["`git --version`", "`git config user.email`", "`node --version`", "`pnpm --version`"]:
             self.assertIn(check, read, check)
         shown = section("2. Show what you read", SETUP)
         self.assertIn("When git, Node or the package manager did not answer", shown)
