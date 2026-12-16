@@ -307,11 +307,11 @@ class TheSubmissionAnswersAreReady(unittest.TestCase):
 
     def test_the_gates_are_open_and_nothing_is_claimed(self):
         gates = section(self.doc, "## Before submitting: the gates (open)")
-        boxes = re.findall(r"^- \[( |x)\] ", gates, re.M)
+        boxes = re.findall(r"^- \[( |x)\] (.*)$", gates, re.M)
         self.assertGreaterEqual(len(boxes), 6)
-        self.assertEqual(set(boxes), {" "})
+        # The release steps may be ticked as they happen; the owner's three gates stay open until the owner ticks them.
         for gate in ["on the owner's own work", "outside the company", "explicit go"]:
-            self.assertIn(gate, gates, gate)
+            self.assertEqual([box for box, line in boxes if gate in line], [" "], gate)
         self.assertIn("nothing here has been submitted", self.doc)
 
     def test_it_names_the_plugin_folder_and_what_the_listing_reads(self):

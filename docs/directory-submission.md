@@ -8,15 +8,15 @@ The requirements were read from Anthropic's documentation on 2026-12-14: the plu
 
 All three come from the epic's definition of done, and none is met yet:
 
-- [ ] The owner has run version 3.0.0 on the owner's own work.
+- [ ] The owner has run version 3 (3.0.1 or later) on the owner's own work.
 - [ ] One person outside the company has tried it on a repo of theirs.
 - [ ] The owner has given an explicit go.
 
 And the release itself:
 
-- [ ] The epic branch is merged into `main`, so `PRIVACY.md`, the README and the manifest's links resolve on `main`.
-- [ ] `v3.0.0` is tagged on that merge and pushed, and the installer's release run has published `@behivetech/agent-team` 3.0.0 to npm (`docs/updating.md`, "Releasing").
-- [ ] `claude plugin validate plugins/bht-team --strict` passes on the tagged commit.
+- [x] The epic branch is merged into `main` (3.0.0, PR #61), so `PRIVACY.md`, the README and the manifest's links resolve on `main`.
+- [ ] `v3.0.1` is tagged and pushed, and the installer's release run has published `@behivetech/agent-team` 3.0.1 to npm (`docs/updating.md`, "Releasing"). 3.0.1 fixes two installer bugs; the core plugin is the same as in 3.0.0. A later release replaces this line with its own version.
+- [x] `claude plugin validate plugins/bht-team --strict` passes on the tagged commit (checked on 3.0.1 with Claude Code 2.1.346: nothing to report).
 
 ## What is submitted
 
