@@ -1,0 +1,73 @@
+# git, Node and your package manager
+
+## What it is
+
+Three programs on your computer that the agents use to work in your repo. **git** keeps your code's history and makes the branches the agents work on. **Node** runs JavaScript outside a browser: a JavaScript or TypeScript app needs it to install its packages, run its tests and build. A **package manager** (npm, pnpm, yarn or bun) installs those packages. npm comes with Node, and setup tells you which one your repo uses.
+
+## Why you need it
+
+The plugin runs without them, but the work doesn't. Without git, no agent can make a branch or a commit. Without Node and the package manager, no agent can install the repo's dependencies or run its tests, lint and build. Then nothing is checked before a pull request reaches you, and a new app's starter command can't run. Setup tells you which of the three are missing.
+
+## Steps
+
+**A. git**
+
+1. In a terminal, run:
+   ```
+   git --version
+   ```
+   If it prints a version, go on to B.
+2. On a Mac, run the command below and click **Install** in the window that opens. It installs git with Apple's command line tools.
+   ```
+   xcode-select --install
+   ```
+3. On Linux, or Windows inside WSL with Ubuntu, run:
+   ```
+   sudo apt update && sudo apt install -y git
+   ```
+   Other Linux systems: follow https://git-scm.com/downloads/linux.
+
+**B. Node**
+
+4. Run:
+   ```
+   node --version
+   ```
+   If it prints `v20` or higher, go on to C.
+5. Open https://nodejs.org/en/download and choose the **LTS** version.
+   - On a Mac: click **macOS Installer (.pkg)** and open the file it downloads. Click through the installer.
+   - On Linux or WSL: choose **Linux** and **nvm**, then run the commands the page shows, one at a time, in your terminal.
+6. Close the terminal and open a new one, so it finds Node.
+
+**C. The package manager**
+
+7. npm came with Node, so a repo on npm needs nothing more. A repo on pnpm needs it installed once, because the agents run the repo's commands through it. Run:
+   ```
+   npm install -g pnpm
+   ```
+   For yarn, run `npm install -g yarn`. For bun, follow https://bun.sh.
+
+## Check it worked
+
+In a new terminal, run these two. Each prints a version number:
+
+```
+git --version
+node --version
+```
+
+Then run your repo's package manager with `--version` the same way: `npm`, `pnpm`, `yarn` or `bun`.
+
+Then tell the agent you've installed them. Setup checks again and carries on.
+
+## Common errors
+
+- **command not found: node** (or `git`, or the package manager: `npm`, `pnpm`, `yarn` or `bun`) right after installing: the terminal was open before the install. Close it, open a new one, and try again.
+- **EACCES: permission denied** from `npm install -g`: npm can't write to the system folder. Install pnpm on its own instead, because its own installer needs no system folder, then open a new terminal:
+  ```
+  curl -fsSL https://get.pnpm.io/install.sh | sh -
+  ```
+- **node prints v18 or lower:** that Node is too old for current app tools. Install the LTS as in step 5. With nvm, run `nvm install --lts`.
+- **xcode-select: error: command line tools are already installed:** git is already there. Run `git --version` to see it.
+
+*Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

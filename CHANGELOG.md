@@ -4,6 +4,12 @@ What changed in each release of the BEhive Tech agent team, in plain words, and 
 
 To update, follow `docs/updating.md` in the repository: for a marketplace install that means moving the marketplace to the new release tag with `claude plugin` commands, and each entry's **After updating** says what else to do. The extras plugin's installer is an optional shortcut that needs Node: `npx @behivetech/agent-team@latest update` moves the core plugin (and the extras when installed) and refreshes a repo's setup, and `npx @behivetech/agent-team@latest init --update` refreshes a repo's own copy; both show the entries below that are new to you before they change anything.
 
+## 3.1.0
+
+- **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. Setup still installs nothing itself, and never waits on them.
+
+**After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
+
 ## 3.0.1
 
 - **`init` sends its pull request where your work goes.** It takes the base branch from `--base`, then from `branches.base` in `.claude/bht-profile.json`. In a repo with no profile and a `dev` branch it asks; otherwise it uses GitHub's default branch and says so.

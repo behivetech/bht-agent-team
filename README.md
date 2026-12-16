@@ -62,7 +62,7 @@ A repo that keeps its own conventions has every style group turned off together 
 - **A Claude plan that includes Claude Code.** The agents run in Claude Code (the desktop app's Code tab, the VS Code extension or the terminal) or in Cowork; "What loads where", below, says what each surface gets.
 - **A GitHub account and a repository on GitHub.** The team works only with GitHub for now: the repo, the issues and the optional planning board (a GitHub Project) all live there.
 - **A way for the agents to reach GitHub as you:** `gh` (GitHub's command-line tool) signed in with the `repo` and `project` scopes, or a GitHub connector in the session. The agents use whichever you already have.
-- **git**, and whatever the repo itself needs to build and test, such as Node and its package manager.
+- **git**, and whatever the repo itself needs to build and test, such as Node and its package manager. Setup checks for them and walks you through installing what's missing.
 - **React, and pnpm suggested.** The standards assume React. pnpm is suggested, not required: the agents run the commands the repo's profile names, whatever its package manager, and Turborepo and workspaces work best with pnpm. For a new app, Next.js with Turborepo is the suggested stack, because the agents carry skills for both.
 - **A Mac, Linux, or Windows through WSL.** The hooks are POSIX shell scripts that use awk, so plain Windows isn't supported yet. On Windows, install WSL (https://learn.microsoft.com/windows/wsl/install) and keep Claude Code and your repo inside it.
 

@@ -12,7 +12,7 @@ Setup is a conversation that ends in one file, `.claude/bht-profile.json`: the t
 Five rules, each for a reason:
 
 - **Read before you ask.** What the repo shows is proposed for a yes, never asked. Reason: a question the repo already answers wastes the person's time and invites a wrong answer.
-- **No script, no Python, no Node.** Read and write with the session's own file tools, and use `git` where it is there. The one other command setup runs before the profile is written is `gh auth status`, to see which access the session has. Reason: setup must finish on a computer that has nothing but Claude Code.
+- **No script, no Python, no Node.** Read and write with the session's own file tools, and use `git` where it is there. The other commands setup runs before the profile is written only ask: `gh auth status`, to see which access the session has, and the version checks of section 1 (`git --version`, `node --version`, the package manager's `--version`), to see which tools the computer has. Reason: setup must finish on a computer that has nothing but Claude Code.
 - **Install no tool.** Setup needs nothing beyond Claude Code. Where a tool would help, say so with the reason, and let the person add it themselves. Reason: the person chooses the tools; the team fits them.
 - **Write only on a yes.** Until the person has seen the whole profile and said yes, nothing is written, in the repo or on the code host. Reason: nobody's setup should be a surprise.
 - **`none` is an answer.** A step set to `none` is skipped with one line and never blocks. Reason: a team without a tool must not be stopped by it.
@@ -44,6 +44,7 @@ Then read, without asking anything:
 | `playwright.config.*`, `vercel.json`, `netlify.toml` and the like | `e2e` with `e2e.baseUrlEnv`; `hosting.provider` |
 | `gen:*` scripts and a plop config | `generators` |
 | Whether the extras plugin is installed: its skills or its server's tools are listed in this session. When you cannot tell, it is not | Whether to ask about a second opinion at all |
+| `git --version`; `node --version` when the repo has a `package.json`, or is new and its stack will be JavaScript; and the package manager's own `--version` when it is not npm (`pnpm --version`, `yarn --version` or `bun --version`) | Not a key: whether the agents can work here. A tool that does not answer is named in section 2, with its walkthrough |
 | Whether the repo has app code yet | A new repo or an existing one. New means no `package.json`, or one with no dependencies. In doubt the repo is existing, because one extra question costs less than a surprise |
 
 A key you cannot read stays out of the list and out of the profile: an absent key takes its default, and an absent command is skipped with one line. Write `none` for a command only when the person says the repo has none, so that the next run does not look for it again. Do not guess a command: a guessed command is one the repo does not have.
@@ -69,6 +70,8 @@ Is this right?
 ```
 
 Take corrections in the person's own words and show the list again when it changed. When no GitHub access answered, add one line and ask it with the same message: "I found no access to GitHub in this session: the `gh` command, a GitHub connector, or the extras plugin's server. Which does the team use?" Leave `github` out of the profile when they do not know.
+
+When git, Node or the package manager did not answer, add one line for each to the same message, saying what stops without it: without git, no branch or commit; without Node or the package manager, the agents cannot install the repo's dependencies or run its tests, lint and build, and a new repo's starter cannot run. Then offer to walk them through installing it now, with the setup-guides skill's `guides/dev-tools.md`. On a yes, walk them through it and run the version check again; on a no, go on, and name what is still missing when setup ends. Setup itself never waits on them. Reason: the plugin runs without these tools, but the work does not, and the person should hear it now rather than from the first issue that fails.
 
 ## 3. Ask what you could not read
 
@@ -143,6 +146,7 @@ On a version 2 profile, read the repo as in section 1 and compare:
 
 - **Missing keys:** propose what the repo shows, and ask the question of section 3 for a key that cannot be read. A step that says `none` was answered: do not ask it again unless the person brings it up. Two exceptions, because nobody was asked: when the flow is now the release train and `qa` is `none`, ask the QA question; when the extras plugin is now installed and `secondOpinion` is `none`, ask that one.
 - **Drift:** a stored value that no longer matches the repo (a renamed script, a new lockfile, a new host). Show each with both values and change only the ones the person confirms. The person's answers win.
+- **A missing tool:** git, Node or the package manager that did not answer in section 1. Name it and offer its walkthrough, as section 2 says.
 - **Nothing to do:** say so in one line.
 
 Show the profile that would result and write it on a yes, as in section 6. Then walk `repo-setup.md` again for what is missing there.

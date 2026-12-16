@@ -30,6 +30,7 @@ To see which of these a repo still needs, run `/bht-team:welcome`: its setup scr
 | Add, change or copy an environment variable or a secret, locally or anywhere else it has to live | [guides/environment-variables.md](guides/environment-variables.md) |
 | Set up a Claude Code cloud environment: setup script, network allowlist, variables | [guides/cloud-environment.md](guides/cloud-environment.md) |
 | Install Claude Code on their own computer (desktop app, VS Code extension or CLI) and add the team | [guides/local-claude.md](guides/local-claude.md) |
+| Install git, Node and the repo's package manager, which the agents need to branch, install, test and build | [guides/dev-tools.md](guides/dev-tools.md) |
 | Install and connect Claude in Chrome, for steps that only exist on a website | [guides/claude-in-chrome.md](guides/claude-in-chrome.md) |
 | Create a Clerk application and its keys | [guides/clerk.md](guides/clerk.md) |
 | Create a Neon database and its connection strings | [guides/neon.md](guides/neon.md) |

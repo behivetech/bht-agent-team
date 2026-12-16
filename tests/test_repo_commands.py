@@ -161,6 +161,7 @@ class RepoCommands(unittest.TestCase):
             "skills/setup-project/SKILL.md": {"every manager named"},
             "skills/setup-project/upgrade.md": {"example profile"},
             "skills/setup-guides/guides/cloud-environment.md": {"every manager named"},
+            "skills/setup-guides/guides/dev-tools.md": {"reasoned suggestion", "every manager named"},
         })
         # No agent names either word: an agent takes every command from the profile.
         self.assertEqual([rel for rel in AGENTS if SEARCHED.search(text(rel))], [])

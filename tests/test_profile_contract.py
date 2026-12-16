@@ -753,6 +753,21 @@ class Setup(unittest.TestCase):
         self.assertIn("disable-model-invocation: true", front)
         self.assertIn('argument-hint: "[<owner/repo>] [--refresh]"', front)
 
+    def test_setup_checks_the_tools_the_work_needs_and_offers_the_walkthrough(self):
+        read = section("1. Read the repo", SETUP)
+        for check in ["`git --version`", "`node --version`", "`pnpm --version`"]:
+            self.assertIn(check, read, check)
+        shown = section("2. Show what you read", SETUP)
+        self.assertIn("When git, Node or the package manager did not answer", shown)
+        self.assertIn("`guides/dev-tools.md`", shown)
+        self.assertIn("Setup itself never waits on them.", shown)
+        self.assertIn("**A missing tool:**", section("Running it again", SETUP))
+        self.assertIn("Either starter needs Node", QUESTIONS)
+        self.assertIn("walk them through `guides/dev-tools.md`", QUESTIONS)
+        guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
+        for step in ["git --version", "node --version", "npm install -g pnpm", "https://nodejs.org/en/download"]:
+            self.assertIn(step, guide, step)
+
     def test_a_no_to_the_proposed_profile_writes_nothing(self):
         proposal = section("6. Show the profile, and write on a yes", SETUP)
         self.assertIn("Show the whole profile you would write", proposal)
