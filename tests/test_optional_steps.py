@@ -316,7 +316,7 @@ class E2eNone(unittest.TestCase):
     def test_the_runner_and_the_builder_do_nothing_for_a_step_that_is_off(self):
         runner = between("agents/e2e-runner.md", "## Is there an end-to-end step?", "## Running")
         self.assertIn("**`e2e` is `none`, the key is missing, or the repo has no profile:** there is no end-to-end step. "
-                      "Run nothing, add no label, and return the one line", runner)
+                      "Run nothing and return the one line", runner)
         self.assertIn("That is a normal result, not a failure", runner)
         self.assertIn("with an `e2e` object the step is on, with Playwright", runner)
         self.assertIn("With `e2e: none` (or no key) write none", text("agents/frontend.md"))
