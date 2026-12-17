@@ -770,9 +770,9 @@ class Setup(unittest.TestCase):
 
     def test_setup_ends_by_offering_a_branch_and_a_pull_request_for_every_file_it_wrote(self):
         ending = section("8. Put the files on a branch, with a pull request", SETUP)
-        for phrase in ["every file setup wrote or changed", "Ask once", "`open-pull-request`", "`list-pull-requests`",
+        for phrase in ["every file setup wrote or changed", "this step asks nothing more", "no branch, no pull request", "`open-pull-request`", "`list-pull-requests`",
                        "`read-default-branch`", "Never merge it", "never `git add -A`", "Switch back to the base branch",
-                       "names each uncommitted file", "how to push the branch and open the pull request"]:
+                       "merging it is their step", "how to push the branch and open the pull request"]:
             self.assertIn(phrase, ending)
         self.assertNotIn("that is the person's step", SETUP)
 

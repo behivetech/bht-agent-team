@@ -6,7 +6,7 @@ Three rules for everything below:
 
 - **Show it before you write it.** For a file: its path and what goes in it, or the lines that would change in a file that exists. For the labels: the list. Then ask, and write only what the person says yes to. Reason: these land in the person's repo and on their code host.
 - **Never replace what the person wrote.** A file of their own with the same name is left as it is, and you say so.
-- **Keep the list.** Each file written or changed here goes on the list setup keeps (`SKILL.md`, section 8), and nothing here is committed on its own: section 8 puts them all on one branch at the end. Reason: one pull request is easier for the person to review than a scatter of files.
+- **Keep the list.** Each file written or changed here goes on the list setup keeps (`SKILL.md`, section 8), and nothing here is committed on its own: section 8 puts them all on one branch with one pull request at the end. Reason: one pull request is easier for the person to review than a scatter of files.
 - **Nothing here blocks.** A step you cannot do in this session (no access to the code host, a missing sign-in) is skipped with one line that says how to do it later.
 
 The team's templates are in `${CLAUDE_PLUGIN_ROOT}/templates`.
