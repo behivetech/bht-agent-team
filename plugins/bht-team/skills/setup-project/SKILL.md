@@ -1,6 +1,6 @@
 ---
 name: setup-project
-description: "Set a repo up for the agent team in one short conversation, or bring its setup up to date: read what the repo already shows (package manager, commands, code host, branches, tools), ask only what could not be read, show the toolset profile (.claude/bht-profile.json) and write it on a yes; upgrade a profile written by plugin 2.x; then create the workflow labels, the feature issue template, the compliance doc (.claude/bht-compliance.md) and a starter CLAUDE.md, each shown before it is written. It runs no script and installs no tool. Use once per repo, and again when the repo's scripts, branches, tools or data change."
+description: "Set a repo up for the agent team in one short conversation, or bring its setup up to date: read what the repo already shows (package manager, commands, code host, branches, tools), ask only what could not be read, show the toolset profile (.claude/bht-profile.json) and write it on a yes; upgrade a profile written by plugin 2.x; then create the workflow labels, the feature issue template, the compliance doc (.claude/bht-compliance.md) and a starter CLAUDE.md, each shown before it is written; then offer to put every file it wrote on a branch of its own with a pull request. It runs no script and installs no tool. Use once per repo, and again when the repo's scripts, branches, tools or data change."
 argument-hint: "[<owner/repo>] [--refresh]"
 disable-model-invocation: true
 ---
@@ -9,12 +9,13 @@ disable-model-invocation: true
 
 Setup is a conversation that ends in one file, `.claude/bht-profile.json`: the toolset profile every agent, skill and hook reads. The schema is `${CLAUDE_PLUGIN_ROOT}/templates/bht-profile.schema.json` and the guide to every key, with its values, its default and what `none` does, is `${CLAUDE_PLUGIN_ROOT}/templates/bht-profile.md.template`. Read both before you start: they are the contract, and this skill only says how to fill it.
 
-Five rules, each for a reason:
+Six rules, each for a reason:
 
 - **Read before you ask.** What the repo shows is proposed for a yes, never asked. Reason: a question the repo already answers wastes the person's time and invites a wrong answer.
 - **No script, no Python, no Node.** Read and write with the session's own file tools, and use `git` where it is there. The other commands setup runs before the profile is written only ask: `gh auth status`, to see which access the session has, and the version checks of section 1 (`git --version`, `git config user.email`, `node --version`, the package manager's `--version`), to see which tools the computer has. Reason: setup must finish on a computer that has nothing but Claude Code.
 - **Install no tool.** Setup needs nothing beyond Claude Code. Where a tool would help, say so with the reason, and let the person add it themselves. Reason: the person chooses the tools; the team fits them.
 - **Write only on a yes.** Until the person has seen the whole profile and said yes, nothing is written, in the repo or on the code host. Reason: nobody's setup should be a surprise.
+- **Nothing is left hanging.** Setup keeps a list of every file it writes or changes, and does not end until those files are on a branch with a pull request or the person has been told exactly which files are uncommitted and what to type. Reason: files that sit uncommitted on whatever branch the person happened to be on are forgotten, or end up in the wrong pull request.
 - **`none` is an answer.** A step set to `none` is skipped with one line and never blocks. Reason: a team without a tool must not be stopped by it.
 
 Arguments: `<owner/repo>` names the repo on the code host; without it, read it from the `origin` remote. `--refresh` means the same as running this again. The repo is the folder this session is in.
@@ -132,13 +133,27 @@ Show the whole profile you would write, as JSON, and under it one line for each 
 - **Yes:** write `.claude/bht-profile.json`, then go on to section 7.
 - **No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed, and setup stops here unless the person corrects something. A correction in words gives a new proposal.
 
-Write JSON with a two-space indent and one key per line, a list of plain values on one line, in the order of the schema, so a change to the profile is one line in a diff. Write the keys that were read or answered, and leave out a key that has no value. Write to the working tree, on the branch the session is on, and do not commit: that is the person's step. Every value must be one the schema accepts: check each against the guide's tables before you show it. A secret is never written: a key that ends in `Env` holds the name of an environment variable. Look at every free-text value too (a command, `hosting.previewCommand`, `hosting.productionCommand`, `e2e.previewUrl`, `design.file`): when one holds what looks like a token, a password or a key (`token=`, `key=`, a long random string, `user:password@` in an address), do not write it. Say what you saw, without repeating the value, and ask for the name of an environment variable to put in its place (`$DEPLOY_TOKEN`).
+Write JSON with a two-space indent and one key per line, a list of plain values on one line, in the order of the schema, so a change to the profile is one line in a diff. Write the keys that were read or answered, and leave out a key that has no value. Write to the working tree, add the file to the list of what setup wrote (section 8), and do not commit yet: section 8 asks once, at the end, for all the files together. Every value must be one the schema accepts: check each against the guide's tables before you show it. A secret is never written: a key that ends in `Env` holds the name of an environment variable. Look at every free-text value too (a command, `hosting.previewCommand`, `hosting.productionCommand`, `e2e.previewUrl`, `design.file`): when one holds what looks like a token, a password or a key (`token=`, `key=`, a long random string, `user:password@` in an address), do not write it. Say what you saw, without repeating the value, and ask for the name of an environment variable to put in its place (`$DEPLOY_TOKEN`).
 
 ## 7. Then the rest of the setup
 
 With the profile written, follow `repo-setup.md`: the workflow labels, the board, the feature issue template, the profile's guide, the compliance doc, a starter `CLAUDE.md`, and what each answer above set in motion. Each one is shown before it is written, and each needs its own yes.
 
-End by saying what was written, what the person should check (a command you could not confirm, the compliance answers), which steps are `none` and that running setup again and naming the step turns it on, and that the profile and the compliance doc take effect for the reviewer once they are merged to the base branch.
+Add every file this section and `repo-setup.md` write or change to the list (its path, and whether it is new or changed). Then go on to section 8. Before it, say what was written, what the person should check (a command you could not confirm, the compliance answers), which steps are `none` and that running setup again and naming the step turns it on, and that the profile and the compliance doc take effect for the reviewer once they are merged to the base branch.
+
+## 8. Put the files on a branch, with a pull request
+
+Setup changes files in the person's repo, so it does not stop with them lying in the working tree. Show the list of every file setup wrote or changed (path, and new or changed). A file the person had already edited before setup began is marked as such, because committing it would include their edits. If setup wrote nothing, say so in one line and skip the rest of this section.
+
+Ask once: **put these files on a new branch and open a pull request into `<base>`?** `<base>` is `branches.base` from the profile; with none, use `read-default-branch`. Name the branch in the question (`bht/agent-team-setup`, and with `-2`, `-3` and so on when `find-branch` says that name is taken). Use plain git for the branch, commit and push; the code host's operations (the seams skill) do the rest.
+
+- **Yes:**
+  1. Create the new branch from the base branch and switch to it. If git refuses because a listed file conflicts, stop, change nothing more, and treat it as a no with the reason.
+  2. Commit only the files on the list (`git add -- <those paths>`, never `git add -A` or `.`), with the message `chore: set up the BEhive Tech agent team`. Other changes in the person's working tree stay untouched and uncommitted.
+  3. Push the branch. Then `list-pull-requests` for that head, and when none is open, `open-pull-request` into the base with a short description listing the files and saying what each is for. Never merge it: merging is the person's step. Say the pull request's address.
+  4. Switch back to the base branch, and say so.
+- **No:** commit nothing. The last message names each uncommitted file, one per line, and gives the commands to put them on a branch later: `git switch -c bht/agent-team-setup`, `git add <the paths>`, `git commit -m "chore: set up the BEhive Tech agent team"`, `git push -u origin bht/agent-team-setup`, then open the pull request on the code host. Say that nothing else will pick them up.
+- **No code host, or no sign-in** (the repo has no `origin` on a host, `open-pull-request` is not supported, or the push fails): still create the branch and make the commit, switch back to the base, and say in plain words how to push the branch and open the pull request when they can (`git push -u origin <branch>`, then the code host's page for the branch). If the commit itself fails (git has no name or email, see section 1), say what to fix and give the commands, as for a no.
 
 ## Running it again
 
@@ -150,6 +165,6 @@ On a version 2 profile, read the repo as in section 1 and compare:
 - **A missing tool:** git, Node or the package manager that did not answer in section 1. Name it and offer its walkthrough, as section 2 says.
 - **Nothing to do:** say so in one line.
 
-Show the profile that would result and write it on a yes, as in section 6. Then walk `repo-setup.md` again for what is missing there.
+Show the profile that would result and write it on a yes, as in section 6. Then walk `repo-setup.md` again for what is missing there, and finish with section 8 for every file this run wrote.
 
 A profile in the old format never blocks any agent meanwhile: it is read at safe defaults with a one-line notice, as the guide says ("A profile in the old format").

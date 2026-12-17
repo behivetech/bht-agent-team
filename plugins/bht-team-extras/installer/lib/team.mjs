@@ -210,7 +210,9 @@ merged, try these in order.
    /${SKILL_PREFIX}setup-project <owner>/<repo>
    \`\`\`
 
-   Run it again whenever the team says a setting is missing, or the repo's scripts, branches or tools change.
+   Setup ends by listing the files it wrote and offering to put them on a branch of their own with a
+   pull request, so say yes and merge it when you are happy. Run it again whenever the team says a
+   setting is missing, or the repo's scripts, branches or tools change.
 
 4. Plan a first small piece of work as a GitHub issue:
 
