@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { describeFailure, githubRepo, inspectStack, runChecks, CHECKS } from "./preflight.mjs";
 import { changes, buildPlan, readManifest } from "./plan.mjs";
 import { prBody } from "./packet.mjs";
+import { git, openPullRequest, profileBase } from "./pr.mjs";
 import { CONTACT } from "./run.mjs";
 import { AGENTS_DIR, MANIFEST, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
 import { packageVersion } from "./update.mjs";
@@ -15,8 +16,6 @@ const ACTION_WORDS = { create: "add", update: "update", merge: "add to", remove:
 
 const WHY_PNPM =
   "pnpm is suggested, not required: the agents run the commands your repo's profile names, whatever its package manager, but Turborepo and workspaces work best with pnpm, and npm has caused install and workspace problems in repos set up like this. To switch later: `pnpm import`, delete the old lockfile, set \"packageManager\" in package.json, `pnpm install`.";
-
-const git = (system, root, args) => system.capture("git", ["-C", root, ...args]);
 
 const packageManager = (system, root) => {
   let pkg = null;
@@ -29,20 +28,6 @@ const packageManager = (system, root) => {
   const locks = [["pnpm-lock.yaml", "pnpm"], ["package-lock.json", "npm"], ["npm-shrinkwrap.json", "npm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"]];
   const lock = locks.find(([file]) => system.exists(join(root, file)));
   return declared ? declared[1] : lock ? lock[1] : pkg ? "npm" : null;
-};
-
-/** branches.base from the repo's .claude/bht-profile.json: { profile: whether the file is there, base: the branch or null }. */
-const profileBase = (system, root) => {
-  const path = join(root, ".claude", "bht-profile.json");
-  if (!system.exists(path)) {
-    return { profile: false, base: null };
-  }
-  try {
-    const base = JSON.parse(system.read(path))?.branches?.base;
-    return { profile: true, base: typeof base === "string" && base.trim() ? base.trim() : null };
-  } catch {
-    return { profile: true, base: null };
-  }
 };
 
 const hasBranch = (system, root, name) =>
@@ -406,29 +391,15 @@ export const init = async (flags, system) => {
     }
   }
   const body = prBody({ plan, labelsCreated: made.created, labelsReused: labelPlan?.reuse ?? [] });
-  const bodyPath = join(found.gitDir, "BHT_PR_BODY.md");
   let code = 0;
   if (pending.length === 0) {
     log("The files were already in place; only labels changed, so there's no pull request.");
-  } else if (found.github) {
-    system.write(bodyPath, `${body}\n`);
-    const pushed = system.passthrough("git", ["-C", found.root, "push", "-u", "origin", found.branch]).status === 0;
-    const pr = pushed
-      ? system.capture("gh", ["pr", "create", "--repo", found.repo, "--base", found.base, "--head", found.branch, "--title", title(flags, version), "--body-file", bodyPath])
-      : null;
-    if (!pushed) {
-      system.error(`The commit is on ${found.branch}, but the push failed (its message is above). Push it with \`git push -u origin ${found.branch}\`, then open the PR with \`gh pr create --body-file ${bodyPath}\`.`);
-      code = 1;
-    } else if (pr.status !== 0) {
-      system.error(`The branch is pushed, but the pull request didn't open: ${(pr.stderr || pr.stdout).trim()}\nOpen it with \`gh pr create --base ${found.base} --head ${found.branch} --body-file ${bodyPath}\`.`);
-      code = 1;
-    } else {
-      log(`Opened the pull request: ${pr.stdout.trim()}`);
+  } else {
+    const opened = openPullRequest(system, found, { title: title(flags, version), body });
+    code = opened.code;
+    if (opened.url) {
       log("Its description is the security review: every hook, what it reads and writes, network use, secrets, and how to uninstall.");
     }
-  } else {
-    system.write(bodyPath, `${body}\n`);
-    log(`Committed on ${found.branch}. When the repo is on GitHub, push the branch and open a pull request with the description in ${bodyPath}.`);
   }
   if (pending.length > 0) {
     log(`\nYou're on the branch ${found.branch} now; \`git switch ${found.base}\` takes you back.`);

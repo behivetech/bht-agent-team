@@ -7,8 +7,9 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 ## 3.1.0
 
 - **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. The guide also sets git's name and email, which a new computer needs before its first commit. Setup still installs nothing itself, and never waits on them.
+- **Setup and `update` put their changes on a branch with a pull request.** They used to change files in your repo and stop, leaving them uncommitted. Now `/bht-team:setup-project` ends by listing every file it wrote and asking once whether to put them on a new branch and open a pull request into your base branch (it never merges); on a no, it names each uncommitted file and gives the commands. `npx @behivetech/agent-team@latest update` does the same for the repo refresh, on a branch named `bht/agent-team-setup-<version>`: it asks first (or takes `--yes`), stops if the files it writes already have uncommitted changes, and always returns you to your base branch.
 
-**After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
+**After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up. If a past setup or update left files uncommitted in a repo, check `git status` and commit them on a branch.
 
 ## 3.0.1
 
