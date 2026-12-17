@@ -792,6 +792,26 @@ class Setup(unittest.TestCase):
             self.assertIn(phrase, ending)
         self.assertNotIn("that is the person's step", SETUP)
 
+    def test_setup_sets_repos_up_for_node_26(self):
+        read = section("1. Read the repo", SETUP)
+        for pin in ["`devEngines.runtime`", "`engines.node`", "`.nvmrc`", "`.node-version`"]:
+            self.assertIn(pin, read, pin)
+        self.assertIn("pin to 26", read)
+        shown = section("2. Show what you read", SETUP)
+        self.assertIn("Node 26, the current LTS", shown)
+        proposal = section("6. Show the profile, and write on a yes", SETUP)
+        self.assertIn("Node is not pinned to 26", proposal)
+        self.assertIn("only on the same yes", proposal)
+        guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
+        for phrase in ["**Node 26**", "nvm install 26", "older than what the team sets repos up for"]:
+            self.assertIn(phrase, guide, phrase)
+        self.assertNotIn("nvm install --lts", guide)
+        turbo = (ROOT / "skills" / "turborepo" / "SKILL.md").read_text()
+        self.assertIn("so the example is `pnpm runtime set node 26`", turbo)
+        preflight = (ROOT.parent / "bht-team-extras" / "installer" / "lib" / "preflight.mjs").read_text()
+        self.assertIn("Install Node 26 (the current LTS)", preflight)
+        self.assertIn("const MIN_NODE = [18, 0];", preflight)
+
     def test_a_no_to_the_proposed_profile_writes_nothing(self):
         proposal = section("6. Show the profile, and write on a yes", SETUP)
         self.assertIn("Show the whole profile you would write", proposal)
