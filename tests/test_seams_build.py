@@ -252,21 +252,20 @@ class TheCodeHost(unittest.TestCase):
         rule = section("An agent that cannot reach the implementation", CORE)
         for phrase in ("**What it must read comes in its brief.**", "**What it would write, it returns.**", "**It says so.**"):
             self.assertIn(phrase, rule)
-        for rel in ["agents/reviewer.md", "agents/qa.md", "agents/e2e-runner.md"]:
+        for rel in ["agents/reviewer.md", "agents/qa.md"]:
             self.assertIn("An agent that cannot reach the implementation", text(rel), rel)
 
     def test_the_orchestrator_carries_reads_in_and_every_handed_back_write_out(self):
         work = text("skills/work-issue/SKILL.md")
         carry = work[work.index("\n### When an agent cannot reach the code host\n"):work.index("\n### The review step\n")]
         into = next(line for line in carry.splitlines() if line.startswith("- **Into the brief.**"))
-        for needed in ("the reviewer's publish pass", "the security-reviewer", "the e2e-runner", "`read-pull-request`", "`read-checks`", "each author's `trusted`"):
+        for needed in ("the reviewer's publish pass", "the security-reviewer", "`read-pull-request`", "`read-checks`", "each author's `trusted`"):
             self.assertIn(needed, into, needed)
         out = next(line for line in carry.splitlines() if line.startswith("- **Out of the return.**"))
         self.assertIn("Post every operation the agent hands back, in the order it gives them, each with its inputs unchanged", out)
-        # The order: the request comments, then the review; and the end-to-end label, so the gate can be met.
+        # The order: the request comments, then the review.
         self.assertLess(out.index("second-opinion request comments (`comment-on-pull-request`) first"), out.index("then its review (`post-review`)"))
-        self.assertIn("the e2e-runner's label change (`label-pull-request`)", out)
-        self.assertIn("read the `e2e` check yourself with `read-checks` until it concludes: do not launch the runner again", out)
+        self.assertNotIn("e2e", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
         publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("post all of it, in its order", publish)

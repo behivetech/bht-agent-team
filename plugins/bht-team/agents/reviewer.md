@@ -131,7 +131,7 @@ From these:
          - a job with no `timeout-minutes`, or one the job can actually hit (a bot job whose git hooks run the full test suite);
          - a workflow with no `concurrency` group that cancels in progress, unless a comment says why (a release or publish job that uses `false`, a workflow whose queued runs must all finish);
          - a trigger that runs on every push: a `push` not limited to the release and production branches, or a `pull_request` job that runs on drafts. With `ciBudget` off, a workflow that runs on push is accepted as it is;
-         - e2e started by anything but its label (`e2e.label` in the profile) or `workflow_dispatch`;
+         - e2e started by anything but `workflow_dispatch`;
          - a new workflow or schedule with no owner's yes recorded in the issue or PR;
          - step order: a cheap check (a label, a path filter, a lockfile diff) that could end the job runs after the package install instead of before it.
        - `manualDeploys` (a build of every branch on every push spends the host's build minutes):

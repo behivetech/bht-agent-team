@@ -107,12 +107,12 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 
 ## `label-pull-request`
 
-**Optional.** A label starts the end-to-end run in CI (`run-e2e`), carries the QA verdict (`qa-review`, `qa-passed`, `qa-failed`) and meets the repo's own pull request rules.
+**Optional.** A label carries the QA verdict (`qa-review`, `qa-passed`, `qa-failed`) and meets the repo's own pull request rules.
 
 - **Inputs:** `pullRequest`, `add` (names), `remove` (names).
 - **Result:** `labels`, as the pull request carries them after the change.
 - **Fails when:** the pull request does not exist, or a name is one the host does not know. Removing a known label it does not carry is not a failure. The gate statuses are refused here too, with no exception (rule 5).
-- **Not supported:** the caller goes on and says in one line what the label would have done: the end-to-end run is started another way or run locally, and the QA verdict is read from the QA report comment, which is the record in any case.
+- **Not supported:** the caller goes on and says in one line what the label would have done: the QA verdict is read from the QA report comment, which is the record in any case.
 
 ## `mark-ready`
 

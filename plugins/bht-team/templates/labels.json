@@ -9,7 +9,6 @@
   { "name": "contract-approved", "color": "0E8A16", "description": "Human approved the contract", "humanOnly": true },
   { "name": "in-progress",       "color": "1D76DB", "description": "An agent is on it, or its draft PR is under review before it is marked ready" },
   { "name": "in-review",         "color": "5319E7", "description": "Clean review posted; PR marked ready, or left a draft for the owner to mark ready; human merges" },
-  { "name": "run-e2e",           "color": "BFD4F2", "description": "Add to a PR to start its end-to-end run in CI; read the e2e check and its comment" },
   { "name": "qa-review",         "color": "FBCA04", "description": "Waiting on QA: the qa agent checks the release PR" },
   { "name": "qa-passed",         "color": "0E8A16", "description": "QA report says pass; the owner decides and merges" },
   { "name": "qa-failed",         "color": "B60205", "description": "QA report says fail; the report names the shipped issue to fix" },

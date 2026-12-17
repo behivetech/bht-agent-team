@@ -20,7 +20,9 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | `version` | kept | `version` | Its value becomes `2`. |
 | `branches.*` | kept | `branches.*` | All five keys. |
 | `commands.*` | kept | `commands.*` | All ten keys. `commands.lintFile` is new. |
-| `e2e.*` | kept | `e2e.*` | All three keys. `e2e.tool` is new. |
+| `e2e.baseUrlEnv` | kept | `e2e.baseUrlEnv` | A value that is not an environment variable name is shown, and setup asks for one. `e2e.tool` is new. |
+| `e2e.previewUrl` | kept | `e2e.previewUrl` | |
+| `e2e.label` | dropped | - | No label starts e2e any more. A profile of version 2 that still has the key loses it the same way. |
 | `generators[].*` | kept | `generators[].*` | Both keys. |
 | `prRules.*` | kept | `prRules.*` | All four keys. |
 | `compliance.data` | kept | `compliance.data` | `none` beside another class is no longer accepted: setup asks which is true. |
@@ -76,8 +78,9 @@ Upgrade of .claude/bht-profile.json from version 1 to version 2. Nothing has bee
 Renamed (2)
   compliance.a11y            ->  standards.a11y             "WCAG 2.2 AA"
   compliance.codexAppWeekly  ->  extras.codex.appWeekly     5
-Dropped (1)
+Dropped (2)
   compliance.codexAllowed    true    secondOpinion takes its place (added below)
+  e2e.label                  run-e2e no label starts e2e any more
 Added (13)
   packageManager     pnpm                 pnpm-lock.yaml
   tracker, codeHost  github               the origin remote
@@ -174,8 +177,7 @@ The same profile after the upgrade:
   },
   "e2e": {
     "tool": "playwright",
-    "baseUrlEnv": "PLAYWRIGHT_BASE_URL",
-    "label": "run-e2e"
+    "baseUrlEnv": "PLAYWRIGHT_BASE_URL"
   },
   "qa": "none",
   "hosting": {

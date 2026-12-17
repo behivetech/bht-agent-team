@@ -330,11 +330,21 @@ class E2eNone(unittest.TestCase):
             self.assertIn(phrase, rule, phrase)
         self.assertNotIn("gets a Playwright spec", text("skills/frontend-standards/SKILL.md"))
 
-    def test_the_label_and_the_address_come_from_the_profile(self):
-        self.assertIn("When the profile's `e2e.label` names a label", text(self.SKILL))
+    def test_the_address_comes_from_the_profile_and_no_label_starts_e2e(self):
+        self.assertIn("\"Ready for e2e\" means: run e2e-runner locally, or against a preview the owner deployed", text(self.SKILL))
         runner = text("agents/e2e-runner.md")
-        for key in ["`e2e.tool`", "`e2e.baseUrlEnv`", "`e2e.previewUrl`", "`e2e.label`", "`commands.e2e`"]:
+        for key in ["`e2e.tool`", "`e2e.baseUrlEnv`", "`e2e.previewUrl`", "`commands.e2e`"]:
             self.assertIn(key, runner, key)
+        for rel in [self.SKILL, "agents/e2e-runner.md", "agents/reviewer.md", "skills/ci-cd-standards/SKILL.md",
+                    "skills/issue-spec/SKILL.md", "skills/seams/code-host.md", "templates/CLAUDE.md.template",
+                    "templates/bht-profile.md.template", "templates/bht-profile.schema.json", "templates/labels.json",
+                    ]:
+            self.assertNotIn("run-e2e", text(rel), rel)
+            self.assertNotIn("e2e.label", text(rel), rel)
+        for path in [REPO / "docs" / "the-team.md", EXTRAS / "cloud" / "README.md"]:
+            self.assertNotIn("run-e2e", path.read_text(), path.name)
+            self.assertNotIn("e2e.label", path.read_text(), path.name)
+        self.assertNotIn("run-e2e", {label["name"] for label in json.loads(text("templates/labels.json"))})
         for rel in [self.SKILL, "agents/e2e-runner.md"]:
             self.assertNotIn("CLAUDE.md says", text(rel), rel)
 

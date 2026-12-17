@@ -124,8 +124,7 @@
           "properties": {
             "tool": { "$ref": "#/$defs/toolName", "description": "The end-to-end tool, by name. Default: `playwright`, the tool the e2e-runner agent knows best. With another tool the agent runs `commands.e2e` and reads its output." },
             "baseUrlEnv": { "$ref": "#/$defs/envName", "description": "The environment variable the test config reads for the address of the app under test. Default: `PLAYWRIGHT_BASE_URL`, the name Playwright configs use most." },
-            "previewUrl": { "type": "string", "minLength": 1, "description": "Where a run finds a deployed copy to test: the address of a preview the owner deployed, with `{branch}` where the branch name goes. No pull request gets a preview of its own, because a deploy on every push spends build minutes. Never an address that carries a token." },
-            "label": { "type": "string", "minLength": 1, "description": "The pull request label that starts an end-to-end run in CI, when the repo uses one." }
+            "previewUrl": { "type": "string", "minLength": 1, "description": "Where a run finds a deployed copy to test: the address of a preview the owner deployed, with `{branch}` where the branch name goes. No pull request gets a preview of its own, because a deploy on every push spends build minutes. Never an address that carries a token." }
           }
         }
       ]
