@@ -7,6 +7,7 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 ## 3.1.0
 
 - **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. The guide also sets git's name and email, which a new computer needs before its first commit. Setup still installs nothing itself, and never waits on them.
+- **Repos are set up for Node 26.** The tools guide names Node 26, the current LTS, and says how to move to it from an older one. Setup reads the repo's Node pin (`devEngines.runtime`, `engines.node`, `.nvmrc` or `.node-version`) and, when there is none or it is below 26, proposes pinning 26 and writes it only on your yes. The installer's advice on which Node to install names 26 too; it still runs on Node 18 or newer.
 
 **After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
 
