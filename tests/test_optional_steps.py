@@ -341,6 +341,8 @@ class E2eNone(unittest.TestCase):
                     ]:
             self.assertNotIn("run-e2e", text(rel), rel)
             self.assertNotIn("e2e.label", text(rel), rel)
+            self.assertNotIn("label or dispatch", text(rel), rel)
+            self.assertNotIn("e2e on label", text(rel), rel)
         for path in [REPO / "docs" / "the-team.md", EXTRAS / "cloud" / "README.md"]:
             self.assertNotIn("run-e2e", path.read_text(), path.name)
             self.assertNotIn("e2e.label", path.read_text(), path.name)
