@@ -35,7 +35,7 @@ update    For the bht-team plugin installed in Claude Code: shows what's new, th
           (and bht-team-extras, only when it is already installed) and the repo's setup. The repo's
           changes go on a new branch (bht/agent-team-setup-<version>) as one commit and one pull
           request into the base branch; it asks first, and stops if those files have uncommitted
-          changes. A repo that carries its own copy uses init --update instead.
+          changes or gh isn't signed in. A repo that carries its own copy uses init --update instead.
 
 ${CONTACT}`;
 

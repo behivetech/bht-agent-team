@@ -5,7 +5,7 @@ import { compareVersions, newerThan, parseVersion } from "./changelog.mjs";
 import { addMissingSections } from "./claude-md.mjs";
 import { CHECKS, describeFailure, findRepo, runChecks } from "./preflight.mjs";
 import { readManifest } from "./plan.mjs";
-import { git, openPullRequest, profileBase } from "./pr.mjs";
+import { chooseBase, git, hasBranch, openPullRequest } from "./pr.mjs";
 import { currentMarketplace, pinPlugin, releaseRef } from "./plugin.mjs";
 import { CONTACT, CORE_ROOT, EXTRAS_PLUGIN, EXTRAS_ROOT, PACKAGE_ROOT, PLUGIN } from "./run.mjs";
 
@@ -95,38 +95,67 @@ const refreshFiles = (system, { root, repo }) => {
   return code;
 };
 
-/** Every path the refresh can write: the vendored copy, the setup script's files and CLAUDE.md. */
-const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md", ".mcp.json"];
+/** Where the refresh writes: the vendored copy, the setup script's files, CLAUDE.md, and the vendor script's .prettierignore. */
+const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md", ".mcp.json", ".prettierignore"];
 
 const refreshTitle = (version) => `chore: refresh the agent team's setup in this repo (${version})`;
 
 const refreshBody = (version, files) =>
-  `Refreshed by \`npx @behivetech/agent-team update\` (release ${version}): labels, issue templates, workflows and missing CLAUDE.md sections. Nothing you set is overwritten.\n\nFiles changed:\n\n${files.map((file) => `- ${file}`).join("\n")}`;
+  [
+    `Refreshed by \`npx @behivetech/agent-team update\` (release ${version}): labels, issue templates, workflows and missing CLAUDE.md sections. Nothing you set is overwritten.`,
+    `Files changed:\n\n${files.map(({ path }) => `- ${path}`).join("\n")}`,
+    "## Removed / Left behind\n\n- Removed: update no longer stages the refreshed copy and leaves the commit to you; it commits and opens this pull request itself.\n- Left behind: a repo where an earlier update left refreshed files uncommitted still has them; check `git status`.\n- Outside setup: none.",
+  ].join("\n\n");
 
-/** Paths changed in the working tree under the refresh's paths, as git status prints them. */
-const changedPaths = (system, root) => {
-  const status = git(system, root, ["status", "--porcelain", "--untracked-files=all", "--", ...REFRESH_PATHS]);
-  return status.status === 0 ? status.stdout.split("\n").filter(Boolean).map((line) => line.slice(3)) : [];
+/** Every file git sees as changed, as a Map of path to its two-letter status, read from `git status --porcelain -z`. */
+const snapshot = (system, root) => {
+  const status = git(system, root, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+  const entries = status.status === 0 ? status.stdout.split("\0").filter(Boolean) : [];
+  const files = new Map();
+  for (let at = 0; at < entries.length; at += 1) {
+    files.set(entries[at].slice(3), entries[at].slice(0, 2));
+    // A rename or copy is followed by its old path as an entry of its own.
+    at += /^[RC]/.test(entries[at]) ? 1 : 0;
+  }
+  return files;
+};
+
+/** The files that are changed now and were not, or were changed differently, in the snapshot taken before. */
+const changedSince = (before, after) => [...after].filter(([path, state]) => before.get(path) !== state).map(([path, state]) => ({ path, state }));
+
+/** Tracked files under the paths the refresh writes that already have uncommitted changes. Untracked files elsewhere (worktrees) don't count. */
+const dirtyPaths = (system, root) => {
+  const status = git(system, root, ["status", "--porcelain", "-z", "--untracked-files=no", "--", ...REFRESH_PATHS]);
+  return status.status === 0 ? status.stdout.split("\0").filter(Boolean).map((entry) => entry.slice(3)) : [];
 };
 
 /** Where the refresh's pull request goes and what it is called, or { stop } with the reason it can't run. */
-const planRefresh = (system, flags, { root, repo }, version) => {
-  const dirty = changedPaths(system, root);
+const planRefresh = async (system, flags, { root, repo }, version) => {
+  const signedIn = runChecks(system, CHECKS.filter((check) => check.name === "GitHub sign-in"));
+  if (!signedIn.ok) {
+    return { stop: `${describeFailure(system, signedIn.failure)}\nThe repo's setup needs it, so nothing in the repo was changed.` };
+  }
+  const dirty = dirtyPaths(system, root);
   const current = git(system, root, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
-  const base = flags.base || profileBase(system, root).base || current;
+  const chosen = await chooseBase(system, flags, root, repo);
+  const base = chosen.base || current;
   const branch = flags.branch || `bht/agent-team-setup-${version}`;
-  const github = system.capture("gh", ["auth", "status"]).status === 0;
-  let stop = null;
-  if (dirty.length > 0) {
+  let stop = chosen.stop ? `${chosen.stop} Nothing in the repo was changed.` : null;
+  if (stop) {
+    // The base could not be chosen.
+  } else if (dirty.length > 0) {
     stop = `${dirty.join(", ")} ${dirty.length > 1 ? "have" : "has"} uncommitted changes, and the refresh writes there, so its pull request would mix your changes with its own. Nothing in the repo was changed. Commit or stash them, then run this again.`;
   } else if (!current) {
     stop = "git could not tell which branch you're on. Nothing in the repo was changed.";
   } else if (current !== base) {
     stop = `You're on ${current}, and the refresh's pull request goes into ${base}. Nothing in the repo was changed. Switch first (\`git switch ${base} && git pull\`), then run this again.`;
-  } else if (git(system, root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).status === 0) {
-    stop = `The branch ${branch} already exists here. Nothing in the repo was changed. Merge or delete it, or pick another name with --branch <name>.`;
+  } else if (hasBranch(system, root, branch)) {
+    stop = `The branch ${branch} already exists here or on GitHub. Nothing in the repo was changed. Merge or delete it, or pick another name with --branch <name>.`;
   }
-  return stop ? { stop } : { found: { root, gitDir: git(system, root, ["rev-parse", "--absolute-git-dir"]).stdout.trim() || join(root, ".git"), repo, github, branch, base } };
+  if (chosen.note && !stop) {
+    system.log(`Note: ${chosen.note}`);
+  }
+  return stop ? { stop } : { found: { root, gitDir: git(system, root, ["rev-parse", "--absolute-git-dir"]).stdout.trim() || join(root, ".git"), repo, github: true, branch, base } };
 };
 
 const confirmed = async (system, flags, found) => {
@@ -137,26 +166,34 @@ const confirmed = async (system, flags, found) => {
   return answer === "yes" || answer === "y";
 };
 
-/** The refresh failed or changed nothing: say where its files are, and go back to the base branch when none are. */
-const finishWithout = (system, found, files) => {
+/** Commands that throw the given changes away: restore the tracked ones, delete the new ones. */
+const discardCommands = (files) => {
+  const list = (picked) => picked.map(({ path }) => path).join(" ");
+  const tracked = files.filter(({ state }) => state !== "??");
+  const fresh = files.filter(({ state }) => state === "??");
+  return [tracked.length > 0 ? `\`git restore --staged --worktree -- ${list(tracked)}\`` : null, fresh.length > 0 ? `\`git clean -f -- ${list(fresh)}\`` : null].filter(Boolean).join(" and ");
+};
+
+/** The refresh failed or changed nothing. With no files changed, go back and drop the branch; otherwise say where the files are. */
+const finishWithout = (system, found, files, failed) => {
   const { root, branch, base } = found;
   if (files.length === 0) {
     git(system, root, ["switch", "-q", base]);
     git(system, root, ["branch", "-q", "-D", branch]);
-    system.log("The repo's setup is already up to date: no files changed, so there's no pull request.");
+    system.log(failed ? `The refresh stopped before changing anything (its message is above). You're on ${base} again.` : "The repo's setup is already up to date: no files changed, so there's no pull request.");
     return;
   }
-  system.error(`The refresh stopped partway (its message is above), and nothing was committed. You're on ${branch} with these changed files: ${files.join(", ")}. To keep them, commit them; to throw them away, run \`git restore --staged --worktree -- ${REFRESH_PATHS.join(" ")}\` and \`git clean -fd -- ${REFRESH_PATHS.join(" ")}\`, then \`git switch ${base}\`.`);
+  system.error(`The refresh stopped partway (its message is above), and nothing was committed. You're on ${branch} with these changed files: ${files.map(({ path }) => path).join(", ")}. To keep them, commit them; to throw them away, run ${discardCommands(files)}, then \`git switch ${base}\`.`);
 };
 
 /**
- * Refresh the repo's setup on a branch of its own, the way init puts the team there: ask first, one commit
- * of only the refresh's files, a push and one pull request, then back to the base branch. A refresh that
- * changes nothing leaves no branch behind.
+ * Refresh the repo's setup on a branch of its own, the way init puts the team there: ask once, one commit
+ * of exactly the files the refresh changed, a push and one pull request, then back to the base branch. A
+ * refresh that changes nothing leaves no branch behind.
  */
 const updateRepo = async (system, flags, repoFound, version) => {
   const { log } = system;
-  const planned = planRefresh(system, flags, repoFound, version);
+  const planned = await planRefresh(system, flags, repoFound, version);
   if (planned.stop) {
     system.error(`agent-team stopped: ${planned.stop}\n\n${CONTACT}`);
     return 1;
@@ -166,19 +203,21 @@ const updateRepo = async (system, flags, repoFound, version) => {
     log(system.interactive ? "The repo's setup was left as it is. Run update again when you're ready." : "The repo's setup was left as it is: update needs a yes. Run it in a terminal, or add --yes.");
     return system.interactive ? 0 : 1;
   }
+  const before = snapshot(system, found.root);
   if (git(system, found.root, ["switch", "-c", found.branch]).status !== 0) {
     system.error(`agent-team stopped: could not create the branch ${found.branch}.\n\n${CONTACT}`);
     return 1;
   }
   const code = refreshFiles(system, repoFound);
-  const files = changedPaths(system, found.root);
+  const files = changedSince(before, snapshot(system, found.root));
   if (code !== 0 || files.length === 0) {
-    finishWithout(system, found, files);
+    finishWithout(system, found, files, code !== 0);
     return code;
   }
-  const committed = git(system, found.root, ["add", "-A", "--", ...REFRESH_PATHS]).status === 0 && git(system, found.root, ["commit", "-m", refreshTitle(version), "--", ...REFRESH_PATHS]).status === 0;
+  const paths = files.map(({ path }) => path);
+  const committed = git(system, found.root, ["add", "-A", "--", ...paths]).status === 0 && git(system, found.root, ["commit", "-m", refreshTitle(version), "--", ...paths]).status === 0;
   if (!committed) {
-    system.error(`agent-team stopped: the commit failed. The refreshed files are in your working tree on ${found.branch}: ${files.join(", ")}. Commit them yourself (\`git add -A ${REFRESH_PATHS.join(" ")} && git commit\`), or discard them.\n\n${CONTACT}`);
+    system.error(`agent-team stopped: the commit failed. The refreshed files are in your working tree on ${found.branch}: ${paths.join(", ")}. Commit them yourself (\`git add -A -- ${paths.join(" ")} && git commit\`), or discard them with ${discardCommands(files)}.\n\n${CONTACT}`);
     return 1;
   }
   const opened = openPullRequest(system, found, { title: refreshTitle(version), body: refreshBody(version, files) });
@@ -194,6 +233,7 @@ export const update = async (flags, system) => {
   const version = packageVersion(system);
   const have = checks.ok ? installedVersion(system, found.ok ? found.root : null) : null;
   let code = 0;
+  let moved = false;
   const copy = checks.ok && found.ok ? readManifest(system, found.root) : null;
   if (!checks.ok) {
     system.error(describeFailure(system, checks.failure));
@@ -235,12 +275,16 @@ export const update = async (flags, system) => {
         code = 1;
       }
     }
+    moved = hasPlugin && code === 0;
     if (code === 0 && found.ok) {
       code = await updateRepo(system, flags, found, version);
     } else if (code === 0) {
       log("\nThis folder isn't a GitHub repository, so only the plugin was updated. Run this again inside each repo that uses the team.");
     }
-    if (code === 0) {
+    if (code !== 0 && moved) {
+      log("\nThe plugin was updated, but the repo's refresh did not finish (see above).");
+    }
+    if (code === 0 || moved) {
       writeMarker(system, version);
       log(`\nDone. You're on ${version}. Restart Claude Code, or run /reload-plugins in an open session, to load it.`);
       log(`\n${CONTACT}`);

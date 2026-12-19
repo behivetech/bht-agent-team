@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { describeFailure, githubRepo, inspectStack, runChecks, CHECKS } from "./preflight.mjs";
 import { changes, buildPlan, readManifest } from "./plan.mjs";
 import { prBody } from "./packet.mjs";
-import { git, openPullRequest, profileBase } from "./pr.mjs";
+import { chooseBase, git, openPullRequest } from "./pr.mjs";
 import { CONTACT } from "./run.mjs";
 import { AGENTS_DIR, MANIFEST, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
 import { packageVersion } from "./update.mjs";
@@ -28,38 +28,6 @@ const packageManager = (system, root) => {
   const locks = [["pnpm-lock.yaml", "pnpm"], ["package-lock.json", "npm"], ["npm-shrinkwrap.json", "npm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"]];
   const lock = locks.find(([file]) => system.exists(join(root, file)));
   return declared ? declared[1] : lock ? lock[1] : pkg ? "npm" : null;
-};
-
-const hasBranch = (system, root, name) =>
-  [`refs/heads/${name}`, `refs/remotes/origin/${name}`].some((ref) => git(system, root, ["rev-parse", "--verify", "--quiet", ref]).status === 0);
-
-/**
- * The branch the pull request goes into: --base, else branches.base from the profile, else (with no
- * profile and a dev branch in the repo) the owner's answer, else GitHub's default branch, said out loud.
- * Returns { base, note } or { stop }.
- */
-const chooseBase = async (system, flags, root, repo) => {
-  if (flags.base) {
-    return { base: flags.base, note: null };
-  }
-  const fromProfile = profileBase(system, root);
-  if (fromProfile.base) {
-    return { base: fromProfile.base, note: null };
-  }
-  const fallback = system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim();
-  const named = `${fallback ? `GitHub's default branch, ${fallback}` : "the current branch"}`;
-  if (!fromProfile.profile && fallback && fallback !== "dev" && hasBranch(system, root, "dev")) {
-    const how = `run this again with --base dev or --base ${fallback}, or set branches.base in .claude/bht-profile.json`;
-    if (!system.interactive || flags.yes) {
-      return { stop: `This repo has a dev branch, and nothing says whether the team's pull request goes into dev or ${fallback}. To choose, ${how}.` };
-    }
-    const answer = (await system.ask(`This repo has a dev branch. Open the team's pull request into dev or ${fallback}? Type dev or ${fallback}: `)).trim();
-    return answer === "dev" || answer === fallback ? { base: answer, note: null } : { stop: `No branch was chosen for the pull request. To choose, ${how}.` };
-  }
-  return {
-    base: fallback || null,
-    note: `The pull request goes into ${named}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
-  };
 };
 
 /** Where the bht-team plugins are turned on: { names, places }, both empty when they aren't. */

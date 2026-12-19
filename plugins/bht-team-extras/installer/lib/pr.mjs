@@ -18,6 +18,38 @@ export const profileBase = (system, root) => {
   }
 };
 
+export const hasBranch = (system, root, name) =>
+  [`refs/heads/${name}`, `refs/remotes/origin/${name}`].some((ref) => git(system, root, ["rev-parse", "--verify", "--quiet", ref]).status === 0);
+
+/**
+ * The branch the pull request goes into: --base, else branches.base from the profile, else (with no
+ * profile and a dev branch in the repo) the owner's answer, else GitHub's default branch, said out loud.
+ * Returns { base, note } or { stop }.
+ */
+export const chooseBase = async (system, flags, root, repo) => {
+  if (flags.base) {
+    return { base: flags.base, note: null };
+  }
+  const fromProfile = profileBase(system, root);
+  if (fromProfile.base) {
+    return { base: fromProfile.base, note: null };
+  }
+  const fallback = system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim();
+  const named = `${fallback ? `GitHub's default branch, ${fallback}` : "the current branch"}`;
+  if (!fromProfile.profile && fallback && fallback !== "dev" && hasBranch(system, root, "dev")) {
+    const how = `run this again with --base dev or --base ${fallback}, or set branches.base in .claude/bht-profile.json`;
+    if (!system.interactive || flags.yes) {
+      return { stop: `This repo has a dev branch, and nothing says whether the team's pull request goes into dev or ${fallback}. To choose, ${how}.` };
+    }
+    const answer = (await system.ask(`This repo has a dev branch. Open the team's pull request into dev or ${fallback}? Type dev or ${fallback}: `)).trim();
+    return answer === "dev" || answer === fallback ? { base: answer, note: null } : { stop: `No branch was chosen for the pull request. To choose, ${how}.` };
+  }
+  return {
+    base: fallback || null,
+    note: `The pull request goes into ${named}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
+  };
+};
+
 /**
  * Push `found.branch` and open its pull request into `found.base`, or say how to when the repo isn't on
  * GitHub or gh isn't signed in. The body is written beside the git folder. Returns { code, url }.

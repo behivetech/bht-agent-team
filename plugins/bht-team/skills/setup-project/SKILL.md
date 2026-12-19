@@ -52,6 +52,8 @@ A key you cannot read stays out of the list and out of the profile: an absent ke
 
 A new repo with no app yet: before anything else, `questions.md` ("A new repo's stack") has a suggestion to make. It is a suggestion; the person chooses.
 
+Before anything is written, also record where the person is: the branch the session is on (`git branch --show-current`) and the files git already shows as changed (`git status --porcelain`). Section 8 needs both. With no git or no repository, record that instead.
+
 ## 2. Show what you read
 
 One message: each value with where it came from, then the commands that were not found, then one question. What you read that is not a key (what the repo styles with, the vendors you found) waits for the question it belongs to.
@@ -143,15 +145,15 @@ Add every file this section and `repo-setup.md` write or change to the list (its
 
 ## 8. Put the files on a branch, with a pull request
 
-Setup changes files in the person's repo, so it does not stop with them lying in the working tree. Each file already had its own yes before it was written, so this step asks nothing more. If setup wrote nothing, say so in one line: no branch, no pull request. Otherwise, once the last file is written, in this order. Use plain git for the branch, commit and push; the code host's operations (the seams skill) do the rest.
+Setup changes files in the person's repo, so it does not stop with them lying in the working tree. Each file already had its own yes before it was written, so this step asks nothing more. Every file setup wrote or changed, `package.json` included, goes on the list. If setup wrote nothing, say so in one line: no branch, no pull request. With no git, or a folder that is not a git repository, say that the files were written and nothing was committed, and stop. Otherwise, once the last file is written, in this order. Use plain git for the branch, commit and push; the code host's operations (the seams skill) do the rest.
 
-1. Show the list of every file setup wrote or changed (path, and new or changed). A file the person had already edited before setup began is marked as such, because committing it would include their edits.
+1. Compare the list with the status recorded in section 1. A file that already had the person's own uncommitted edits is not committed silently: name it, leave it out of the commit, and say so, with the commands to commit it themselves. Show the rest of the list (path, and new or changed).
 2. The base is `branches.base` from the profile; with none, use `read-default-branch`. Create a new branch from the base and switch to it: `bht/agent-team-setup`, and with `-2`, `-3` and so on when `find-branch` says that name is taken. If git refuses because a listed file conflicts, stop, change nothing more, and name each uncommitted file with the commands to commit it (`git switch -c <branch>`, `git add <paths>`, `git commit`, `git push -u origin <branch>`, then open the pull request).
-3. Commit only the files on the list (`git add -- <those paths>`, never `git add -A` or `.`), with the message `chore: set up the BEhive Tech agent team`. Other changes in the person's working tree stay untouched and uncommitted. If the commit fails (git has no name or email, see section 1), say what to fix and give the commands from step 2.
+3. Commit only the files on the list that are not left out (`git add -- <those paths>`, never `git add -A` or `.`), with the message `chore: set up the BEhive Tech agent team`. Other changes in the person's working tree stay untouched and uncommitted. If the commit fails (git has no name or email, see section 1), say what to fix and give the commands from step 2.
 4. Push the branch. Then `list-pull-requests` for that head, and when none is open, `open-pull-request` into the base with a short description listing the files and saying what each is for. Never merge it.
-5. Switch back to the base branch. Tell the person the pull request's address and that merging it is their step.
+5. Switch back to the branch the person started on (recorded in section 1). Tell the person the pull request's address and that merging it is their step.
 
-With no code host or no sign-in (the repo has no `origin` on a host, `open-pull-request` is not supported, or the push fails), still make the commit on the branch and switch back to the base, then say in plain words how to push the branch and open the pull request when they can (`git push -u origin <branch>`, then the code host's page for the branch).
+With no code host or no sign-in (the repo has no `origin` on a host, `open-pull-request` is not supported, or the push fails), still make the commit on the branch and switch back, then say in plain words how to push the branch and open the pull request when they can (`git push -u origin <branch>`, then the code host's page for the branch).
 
 ## Running it again
 

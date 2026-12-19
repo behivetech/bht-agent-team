@@ -17,7 +17,7 @@ const BOTH_LISTED = { stdout: JSON.stringify([{ id: "bht-team@bht-agent-team", v
 const CORE_LISTED = { stdout: JSON.stringify([{ id: "bht-team@bht-agent-team", version: "0.9.0" }]) };
 // A refresh that changes a file: setup-project.sh adds a workflow, which git status then lists until it is committed.
 const REFRESHED = ".github/workflows/bht-project-sync.yml";
-const gitStatus = (args, store) => ({ stdout: store.__committed || !store[`/repo/${REFRESHED}`] ? (store.__dirty ?? "") : `?? ${REFRESHED}\n` });
+const gitStatus = (args, store) => ({ stdout: args.includes("--untracked-files=no") ? (store.__dirty ?? "") : store.__committed || !store[`/repo/${REFRESHED}`] ? "" : `?? ${REFRESHED}\0` });
 const refreshing = (args, store) => {
   if (args[0].endsWith("setup-project.sh")) {
     store["/repo/CLAUDE.md"] ??= TEMPLATE;
@@ -25,7 +25,7 @@ const refreshing = (args, store) => {
   }
   return {};
 };
-const GIT = { "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "main\n" }, "git -C /repo rev-parse --absolute-git-dir": { stdout: "/repo/.git\n" }, "git -C /repo rev-parse --verify --quiet": { status: 1 }, "git -C /repo status": gitStatus, "git -C /repo switch": {}, "git -C /repo branch": {}, "git -C /repo commit": (args, store) => { store.__committed = true; return {}; }, "git -C /repo push": {}, "gh pr create": { stdout: "https://github.com/acme/app/pull/9\n" } };
+const GIT = { "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "main\n" }, "git -C /repo rev-parse --absolute-git-dir": { stdout: "/repo/.git\n" }, "git -C /repo rev-parse --verify --quiet": { status: 1 }, "git -C /repo status": gitStatus, "gh api repos/acme/app": { stdout: "main\n" }, "git -C /repo switch": {}, "git -C /repo branch": {}, "git -C /repo commit": (args, store) => { store.__committed = true; return {}; }, "git -C /repo push": {}, "gh pr create": { stdout: "https://github.com/acme/app/pull/9\n" } };
 const PROGRAMS = { ...READY, ...GIT, bash: refreshing, "claude plugin marketplace list --json": PINNED_OLD, "claude plugin list --json": BOTH_LISTED, "claude plugin marketplace remove": {}, "claude plugin marketplace add": {}, "claude plugin install": {} };
 const run = async ({ argv, ...options } = {}) => {
   const system = fakeSystem({ programs: PROGRAMS, ...options });
@@ -218,7 +218,7 @@ const index = (system, prefix) => system.calls.findIndex((call) => call.startsWi
 test("the refresh goes on its own branch from the base: one commit of only its paths, a push, one pull request, then back to the base", async () => {
   const { code, system, text } = await run({ files: { [MARKER]: "0.9.0\n", "/repo/CLAUDE.md": TEMPLATE } });
   assert.equal(code, 0);
-  const steps = [`git -C /repo switch -c bht/agent-team-setup-${VERSION}`, `bash ${EXTRAS_ROOT}/scripts/setup-project.sh`, "git -C /repo add -A -- .claude .github CLAUDE.md .mcp.json", "git -C /repo commit -m", "git -C /repo push -u origin", "gh pr create", "git -C /repo switch -q main"].map((step) => index(system, step));
+  const steps = [`git -C /repo switch -c bht/agent-team-setup-${VERSION}`, `bash ${EXTRAS_ROOT}/scripts/setup-project.sh`, "git -C /repo add -A -- .github/workflows/bht-project-sync.yml", "git -C /repo commit -m", "git -C /repo push -u origin", "gh pr create", "git -C /repo switch -q main"].map((step) => index(system, step));
   assert.ok(steps.every((at) => at !== -1), system.calls.join("\n"));
   assert.deepEqual([...steps].sort((a, b) => a - b), steps);
   assert.ok(system.calls.some((call) => call.includes("--base main --head bht/agent-team-setup-") && call.includes("--repo acme/app")));
@@ -250,7 +250,7 @@ test("without a terminal and without --yes, the repo is left alone and update sa
 });
 
 test("uncommitted changes where the refresh writes stop it before anything is written", async () => {
-  const { code, system, errors } = await run({ files: { "/repo/CLAUDE.md": TEMPLATE, __dirty: " M CLAUDE.md\n" } });
+  const { code, system, errors } = await run({ files: { "/repo/CLAUDE.md": TEMPLATE, __dirty: " M CLAUDE.md\0" } });
   assert.equal(code, 1);
   assert.match(errors, /CLAUDE\.md has uncommitted changes.*Commit or stash/s);
   assert.equal(system.calls.some((call) => call.includes("setup-project.sh") || call.startsWith("git -C /repo switch")), false);
@@ -264,10 +264,10 @@ test("being on a branch other than the base stops with how to switch", async () 
 });
 
 test("a branch name already taken stops, and --branch picks another", async () => {
-  const taken = { ...PROGRAMS, "git -C /repo rev-parse --verify --quiet": { status: 0 } };
+  const taken = { ...PROGRAMS, [`git -C /repo rev-parse --verify --quiet refs/heads/bht/agent-team-setup-${VERSION}`]: { status: 0 } };
   const stopped = await run({ programs: taken });
   assert.equal(stopped.code, 1);
-  assert.match(stopped.errors, /already exists here.*--branch/s);
+  assert.match(stopped.errors, /already exists here or on GitHub.*--branch/s);
   const named = await run({ argv: ["--yes", "--branch", "my/refresh"], files: { "/repo/CLAUDE.md": TEMPLATE } });
   assert.ok(index(named.system, "git -C /repo switch -c my/refresh") !== -1);
 });
@@ -282,13 +282,35 @@ test("a refresh that changes nothing leaves no branch and no pull request", asyn
   assert.equal(index(system, "git -C /repo commit"), -1);
 });
 
-test("with gh not signed in, the refresh is committed on its branch and the person is told how to push", async () => {
+test("with gh not signed in, update stops before creating a branch or running the script", async () => {
   const noGh = { ...PROGRAMS, "gh auth status": { status: 1 } };
-  const { code, system, text } = await run({ programs: noGh, files: { "/repo/CLAUDE.md": TEMPLATE } });
-  assert.equal(code, 0);
-  assert.ok(index(system, "git -C /repo commit") !== -1);
-  assert.equal(index(system, "git -C /repo push"), -1);
-  assert.match(text, /Committed on bht\/agent-team-setup-.*push the branch and open a pull request/);
+  const { code, system, errors } = await run({ programs: noGh, files: { "/repo/CLAUDE.md": TEMPLATE } });
+  assert.equal(code, 1);
+  assert.match(errors, /nothing in the repo was changed/);
+  assert.equal(index(system, "git -C /repo switch -c"), -1);
+  assert.equal(system.calls.some((call) => call.includes("setup-project.sh")), false);
+});
+
+test("a stop after the plugin moved still records the release and says to restart", async () => {
+  const { code, text } = await run({ files: { "/repo/CLAUDE.md": TEMPLATE, __dirty: " M CLAUDE.md\0" } });
+  assert.equal(code, 1);
+  assert.match(text, /plugin was updated, but the repo's refresh did not finish/);
+  assert.match(text, /Restart Claude Code/);
+});
+
+test("with no profile, the base is GitHub's default branch, not the branch the person is on", async () => {
+  const feature = { ...PROGRAMS, "git -C /repo rev-parse --abbrev-ref HEAD": { stdout: "feature/login\n" } };
+  const { code, system, errors } = await run({ programs: feature });
+  assert.equal(code, 1);
+  assert.match(errors, /You're on feature\/login.*goes into main.*git switch main/s);
+  assert.equal(system.calls.some((call) => call.includes("setup-project.sh")), false);
+});
+
+test("a branch that exists only on GitHub counts as taken", async () => {
+  const remote = { ...PROGRAMS, [`git -C /repo rev-parse --verify --quiet refs/remotes/origin/bht/agent-team-setup-${VERSION}`]: { status: 0 } };
+  const { code, errors } = await run({ programs: remote });
+  assert.equal(code, 1);
+  assert.match(errors, /already exists here or on GitHub/);
 });
 
 test("a failed push is reported with the command to push, and still goes back to the base branch", async () => {
@@ -302,6 +324,6 @@ test("a setup script that fails leaves nothing committed and tells the person wh
   const failing = { ...PROGRAMS, bash: (args, store) => { store[`/repo/${REFRESHED}`] = "partial"; return { status: 1 }; } };
   const { code, system, errors } = await run({ programs: failing, files: { "/repo/CLAUDE.md": TEMPLATE } });
   assert.equal(code, 1);
-  assert.match(errors, /nothing was committed.*bht-project-sync\.yml.*git restore/s);
+  assert.match(errors, /nothing was committed.*bht-project-sync\.yml.*git clean -f/s);
   assert.equal(index(system, "git -C /repo commit"), -1);
 });
