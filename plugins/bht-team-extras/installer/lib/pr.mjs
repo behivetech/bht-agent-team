@@ -35,7 +35,9 @@ export const chooseBase = async (system, flags, root, repo) => {
     return { base: fromProfile.base, note: null };
   }
   const fallback = system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim();
-  const named = `${fallback ? `GitHub's default branch, ${fallback}` : "the current branch"}`;
+  if (!fallback) {
+    return { stop: "GitHub's default branch could not be read (a network problem, or the repo can't be reached). To choose the branch yourself, run this again with --base <branch>, or set branches.base in .claude/bht-profile.json." };
+  }
   if (!fromProfile.profile && fallback && fallback !== "dev" && hasBranch(system, root, "dev")) {
     const how = `run this again with --base dev or --base ${fallback}, or set branches.base in .claude/bht-profile.json`;
     if (!system.interactive || flags.yes) {
@@ -45,8 +47,8 @@ export const chooseBase = async (system, flags, root, repo) => {
     return answer === "dev" || answer === fallback ? { base: answer, note: null } : { stop: `No branch was chosen for the pull request. To choose, ${how}.` };
   }
   return {
-    base: fallback || null,
-    note: `The pull request goes into ${named}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
+    base: fallback,
+    note: `The pull request goes into GitHub's default branch, ${fallback}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
   };
 };
 
