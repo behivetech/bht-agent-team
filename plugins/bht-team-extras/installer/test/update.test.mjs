@@ -327,3 +327,13 @@ test("a setup script that fails leaves nothing committed and tells the person wh
   assert.match(errors, /nothing was committed.*bht-project-sync\.yml.*git clean -f/s);
   assert.equal(index(system, "git -C /repo commit"), -1);
 });
+
+test("update stops on Windows like init, and a bare --branch or --base stops before anything runs", async () => {
+  const windows = await run({ platform: "win32" });
+  assert.equal(windows.code, 1);
+  assert.match(windows.errors, /macOS, Linux, or Windows inside WSL/);
+  const bare = await run({ argv: ["--yes", "--base"] });
+  assert.equal(bare.code, 1);
+  assert.match(bare.errors, /--base needs a name/);
+  assert.equal(bare.system.calls.some((call) => call.startsWith("claude plugin")), false);
+});
