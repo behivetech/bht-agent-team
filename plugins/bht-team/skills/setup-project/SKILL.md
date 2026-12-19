@@ -146,6 +146,7 @@ On a version 2 profile, read the repo as in section 1 and compare:
 
 - **Missing keys:** propose what the repo shows, and ask the question of section 3 for a key that cannot be read. A step that says `none` was answered: do not ask it again unless the person brings it up. Two exceptions, because nobody was asked: when the flow is now the release train and `qa` is `none`, ask the QA question; when the extras plugin is now installed and `secondOpinion` is `none`, ask that one.
 - **Drift:** a stored value that no longer matches the repo (a renamed script, a new lockfile, a new host). Show each with both values and change only the ones the person confirms. The person's answers win.
+- **A key the schema no longer accepts:** `e2e.label` (plugin 3.1 removed the label path). Drop it and say so in one line; it is not asked about.
 - **A missing tool:** git, Node or the package manager that did not answer in section 1. Name it and offer its walkthrough, as section 2 says.
 - **Nothing to do:** say so in one line.
 

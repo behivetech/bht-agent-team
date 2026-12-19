@@ -219,7 +219,7 @@ class DefaultProfile(unittest.TestCase):
             self.assertTrue(raised(group, set()), check)
         # What the reviewer raised before this change is still in its list, under a group or under the flow.
         for phrase, group in {"a job with no `timeout-minutes`": "ciBudget", "a workflow with no `concurrency` group that cancels in progress": "ciBudget",
-                              "a trigger that runs on every push": "ciBudget", "e2e started by anything but `workflow_dispatch`": "ciBudget",
+                              "a trigger that runs on every push": "ciBudget", "e2e on a PR into the base branch started by anything but `workflow_dispatch`": "ciBudget",
                               "a new workflow or schedule with no owner's yes": "ciBudget", "a cheap check": "ciBudget",
                               "turns automatic deploys back on": "manualDeploys", "a new hosting project": "manualDeploys",
                               "a deploy on a merge into the base branch": "manualDeploys", "a hardcoded `node-version`": "toolchainPins",

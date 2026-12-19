@@ -86,7 +86,7 @@ Added (13)
   tracker, codeHost  github               the origin remote
   design             by: agent            CLAUDE.md, ## Design
   ...
-Kept as they are (15), and version becomes 2: branches, commands, e2e, compliance.data, compliance.regimes, compliance.vendors
+Kept as they are (14), and version becomes 2: branches, commands, e2e, compliance.data, compliance.regimes, compliance.vendors
 Removed from CLAUDE.md, because the profile now holds them:
   ## Commands          - Install: `pnpm install`
                        - Unit tests: `pnpm test`

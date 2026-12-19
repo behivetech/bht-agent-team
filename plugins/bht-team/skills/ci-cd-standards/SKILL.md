@@ -45,7 +45,7 @@ Each section names what its rules belong to, and gives the reason:
 
 - **Nothing runs on every push unless it's required.** A `push` trigger is limited to the release and production branches. A `pull_request` workflow skips drafts: `ready_for_review` in its `types`, and `if: github.event.pull_request.draft == false` on its jobs (a required check skipped this way still passes). With `ciBudget` off, a workflow that runs on push is accepted.
 - **One CI run per PR.** The team opens every PR as a draft and marks it ready only once its private review is clean (work-issue), so the review rounds and their fixes land before CI runs at all. Drafts get no CI, so a fix round costs none, and a PR is marked ready once. Every push to a ready PR runs CI again.
-- **e2e runs only on `workflow_dispatch` or locally.** Never on a push, never on a draft.
+- **e2e on a PR into the base branch runs only on `workflow_dispatch` or locally.** Never on a push, never on a draft. The release PR and the nightly run follow "e2e" below.
 - **Every job has `timeout-minutes`,** set to what it can really need, not left at GitHub's six-hour default.
 - **Every workflow has a cancelling `concurrency` group** (`cancel-in-progress: true`), so a newer run replaces an older one. A release or publish job that would leave things half done uses `false`, and a workflow whose queued runs must all finish (the project sync) has no group; either says why in a comment. **In every repo:** a release or publish job uses `cancel-in-progress: false`, because a cancelled publish leaves some packages released and others not.
 - **Local hooks are the gate.** Lint, types and unit tests run in the pre-commit and pre-push hooks first. CI is the backstop on the PR, not the first place a mistake is found.

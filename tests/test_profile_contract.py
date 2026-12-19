@@ -599,6 +599,10 @@ class Upgrade(unittest.TestCase):
         old["e2e"]["label"] = "run-e2e"
         self.assertTrue(problems(SCHEMA, old), "a profile that still names the label is refused")
         self.assertIn("e2e.label", UPGRADE)
+        # A version 2 profile never reaches upgrade.md: "Running it again" drops the key itself.
+        again = section("Running it again", SETUP)
+        self.assertIn("A key the schema no longer accepts:** `e2e.label`", again)
+        self.assertIn("say so in one line", again)
 
     def test_what_detection_alone_wrote_and_an_empty_profile_upgrade_too(self):
         detected = {"version": 1, "branches": {"base": "main", "production": "main"},
