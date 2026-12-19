@@ -337,3 +337,11 @@ test("update stops on Windows like init, and a bare --branch or --base stops bef
   assert.match(bare.errors, /--base needs a name/);
   assert.equal(bare.system.calls.some((call) => call.startsWith("claude plugin")), false);
 });
+
+test("when GitHub's default branch can't be read and nothing names a base, update stops instead of using the current branch", async () => {
+  const unreadable = { ...PROGRAMS, "gh api repos/acme/app": { status: 1 } };
+  const { code, system, errors } = await run({ programs: unreadable });
+  assert.equal(code, 1);
+  assert.match(errors, /default branch could not be read.*--base <branch>/s);
+  assert.equal(index(system, "git -C /repo switch -c"), -1);
+});

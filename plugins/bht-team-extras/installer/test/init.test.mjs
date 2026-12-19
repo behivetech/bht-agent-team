@@ -373,3 +373,12 @@ test("the security packet describes every hook, and says how to uninstall", () =
   assert.match(body, /No hook needs a secret/);
   assert.ok(labels().length > 0);
 });
+
+test("on GitHub, init stops when the default branch can't be read; with no GitHub remote it still uses the current branch", async () => {
+  const unreadable = await run(["--yes"], { programs: { ...REPO, "gh api repos/acme/app --jq .default_branch": { status: 1 } } });
+  assert.equal(unreadable.code, 1);
+  assert.match(unreadable.errors, /default branch could not be read.*--base <branch>/s);
+  assert.deepEqual(wrote(unreadable.system), []);
+  const noGithub = await run(["--yes"], { programs: { ...REPO, "git -C /repo remote get-url origin": { status: 1 } } });
+  assert.equal(noGithub.code, 0, noGithub.errors);
+});
