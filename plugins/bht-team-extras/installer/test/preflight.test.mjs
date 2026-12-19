@@ -59,6 +59,7 @@ test("a token that lists no scopes passes with a note, and the token itself is n
 test("Node 18 is enough, but behind a proxy it must be 22.21 or newer", () => {
   assert.equal(runChecks(fakeSystem({ programs: READY, nodeVersion: "18.0.0" })).ok, true);
   assert.equal(runChecks(fakeSystem({ programs: READY, nodeVersion: "16.20.0" })).failure.name, "Node");
+  assert.match(runChecks(fakeSystem({ programs: READY, nodeVersion: "16.20.0" })).failure.fix, /Install Node 26 \(the current LTS\)/);
   const proxied = runChecks(fakeSystem({ programs: READY, nodeVersion: "22.20.0", env: { HTTPS_PROXY: "http://proxy:8080" } }));
   assert.match(proxied.failure.message, /22\.21 or newer behind a proxy/);
   assert.equal(runChecks(fakeSystem({ programs: READY, nodeVersion: "24.1.0", env: { HTTPS_PROXY: "http://proxy:8080" } })).ok, true);

@@ -68,7 +68,7 @@ Checks that need no build of their dependencies (type checks, lint) should run i
 
 ci-cd-standards ("One pin for the toolchain") says where Node and the package manager are pinned. These notes are what pnpm does with those pins, and where it trips turbo.
 
-- `pnpm runtime set node <version>` writes the Node pin (`package.json#devEngines.runtime`). pnpm downloads that version, runs every script on it and records it in the lockfile.
+- `pnpm runtime set node <version>` writes the Node pin (`package.json#devEngines.runtime`). The team's Node is the one `ci-cd-standards` names, so the example is `pnpm runtime set node 26`. pnpm downloads that version, runs every script on it and records it in the lockfile.
 - pnpm switches itself to the version `packageManager` pins.
 - Wherever turbo runs, pnpm 12 or later must be a native install (the install script, `npm i -g`, or `pnpm/action-setup`). A pnpm 12 reached by self-switching or Corepack is a shebang-less placeholder that turbo cannot start (`ENOEXEC`, "Exec format error").
 - pnpm 11's native package has no Intel-Mac (darwin-x64) build. An Intel Mac runs a pnpm-11-pinned repo through the JS package, and moves to native only when the pin moves to 12.

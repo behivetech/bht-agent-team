@@ -42,7 +42,7 @@ export const CHECKS = [
         : fail(
             `Node ${nodeVersion} is too old. The agent team needs Node ${needs.join(".")} or newer${behindProxy(env) ? " behind a proxy" : ""}.`,
             null,
-            "Install a current Node from https://nodejs.org, open a new terminal and run this command again.",
+            "Install Node 26 (the current LTS) from https://nodejs.org, open a new terminal and run this command again.",
           );
     },
   },

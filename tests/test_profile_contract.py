@@ -792,6 +792,41 @@ class Setup(unittest.TestCase):
             self.assertIn(phrase, ending)
         self.assertNotIn("that is the person's step", SETUP)
 
+    def test_setup_sets_repos_up_for_node_26(self):
+        read = section("1. Read the repo", SETUP)
+        for pin in ["`devEngines.runtime`", "`engines.node`", "`.nvmrc`", "`.node-version`"]:
+            self.assertIn(pin, read, pin)
+        # Detection order, and the rule for comparing a range or an alias with the team's Node.
+        self.assertIn("then `engines.node` of the root `package.json`, then `.nvmrc`, then `.node-version`", read)
+        for phrase in ["`>=26`, `^26`, `26.x` and `27` pass", "`lts/*` and `node` count as current", "a `bun` or `deno` entry is not a Node pin",
+                       "A published package's `engines.node` minimum (such as `>=18`)", "leave it alone"]:
+            self.assertIn(phrase, read, phrase)
+        self.assertIn("only when the repo has a `package.json`", read)
+        shown = section("2. Show what you read", SETUP)
+        self.assertIn("the Node named in `ci-cd-standards`", shown)
+        proposal = section("6. Show the profile, and write on a yes", SETUP)
+        self.assertIn("Never show it for a repo without a `package.json`", proposal)
+        for phrase in ['"devEngines": { "runtime": { "name": "node", "version": "26" } }', "updated in place", "`26.x`", "remove `.nvmrc`",
+                       "run the repo's own install", "setup runs no install itself", "never when the person declines it"]:
+            self.assertIn(phrase, proposal, phrase)
+        self.assertIn("`package.json` (and remove `.nvmrc` or `.node-version`)", proposal)
+        # Repos that are already set up see the pin too.
+        self.assertIn("**The Node pin:**", section("Running it again", SETUP))
+        self.assertIn("only when the Node pin is also in order", section("Running it again", SETUP))
+        self.assertIn("Node pin line", (ROOT / "skills" / "setup-project" / "upgrade.md").read_text())
+        # The version is named once, in ci-cd-standards.
+        ci = (ROOT / "skills" / "ci-cd-standards" / "SKILL.md").read_text()
+        self.assertIn("**The team's Node is 26, the current LTS**", ci)
+        guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
+        for phrase in ["**Node 26**", "nvm install 26", "older than what the team sets repos up for"]:
+            self.assertIn(phrase, guide, phrase)
+        self.assertNotIn("nvm install --lts", guide)
+        turbo = (ROOT / "skills" / "turborepo" / "SKILL.md").read_text()
+        self.assertIn("so the example is `pnpm runtime set node 26`", turbo)
+        preflight = (ROOT.parent / "bht-team-extras" / "installer" / "lib" / "preflight.mjs").read_text()
+        self.assertIn("Install Node 26 (the current LTS)", preflight)
+        self.assertIn("const MIN_NODE = [18, 0];", preflight)
+
     def test_a_no_to_the_proposed_profile_writes_nothing(self):
         proposal = section("6. Show the profile, and write on a yes", SETUP)
         self.assertIn("Show the whole profile you would write", proposal)
