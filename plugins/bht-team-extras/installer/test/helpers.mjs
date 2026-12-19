@@ -8,7 +8,7 @@ const key = (command, args) => [command, ...args].join(" ");
  * `programs` maps a command prefix ("gh auth status") to { status, stdout, stderr }, or to a function
  * of the args. Anything not listed is a missing program. Files under the package itself read from disk.
  */
-export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo", links = {}, modes = {} } = {}) => {
+export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [], env = { HOME: "/home/me" }, nodeVersion = "22.21.0", interactive = true, cwd = "/repo", links = {}, modes = {}, platform } = {}) => {
   const calls = [];
   const out = [];
   const err = [];
@@ -51,6 +51,7 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
     nodeVersion,
     interactive,
     cwd,
+    platform,
     log: (line = "") => out.push(line),
     error: (line = "") => err.push(line),
     ask: async (prompt) => {

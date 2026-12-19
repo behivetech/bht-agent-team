@@ -9,6 +9,7 @@ Read the repo first, as section 1 of `SKILL.md` says. Then, in this order:
 3. Propose from the repo, as section 1 of `SKILL.md` does, any other key the old profile lacks and the repo shows: a command with a script of its own, `branches.releasePrefix`, a generator.
 4. Ask what is still open: a question of section 3 only for a new key that neither the old profile, the repo nor `CLAUDE.md` answers (this rule replaces each question's own "asked when"), and the house style question of section 4.
 5. Show the upgrade and ask for one yes, as "Show it, then ask for one yes" says. This message stands in for sections 2 and 6 of `SKILL.md`.
+6. Add the profile, and every file the upgrade changes in `CLAUDE.md` or elsewhere, to the list of files setup wrote, and end with section 8 of `SKILL.md`: a branch, a commit of only those files and a pull request.
 
 ## Every version 1 key
 

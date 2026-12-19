@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { describeFailure, githubRepo, inspectStack, runChecks, CHECKS } from "./preflight.mjs";
 import { changes, buildPlan, readManifest } from "./plan.mjs";
 import { prBody } from "./packet.mjs";
+import { chooseBase, git, openPullRequest } from "./pr.mjs";
 import { CONTACT } from "./run.mjs";
 import { AGENTS_DIR, MANIFEST, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
 import { packageVersion } from "./update.mjs";
@@ -15,8 +16,6 @@ const ACTION_WORDS = { create: "add", update: "update", merge: "add to", remove:
 
 const WHY_PNPM =
   "pnpm is suggested, not required: the agents run the commands your repo's profile names, whatever its package manager, but Turborepo and workspaces work best with pnpm, and npm has caused install and workspace problems in repos set up like this. To switch later: `pnpm import`, delete the old lockfile, set \"packageManager\" in package.json, `pnpm install`.";
-
-const git = (system, root, args) => system.capture("git", ["-C", root, ...args]);
 
 const packageManager = (system, root) => {
   let pkg = null;
@@ -29,52 +28,6 @@ const packageManager = (system, root) => {
   const locks = [["pnpm-lock.yaml", "pnpm"], ["package-lock.json", "npm"], ["npm-shrinkwrap.json", "npm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"]];
   const lock = locks.find(([file]) => system.exists(join(root, file)));
   return declared ? declared[1] : lock ? lock[1] : pkg ? "npm" : null;
-};
-
-/** branches.base from the repo's .claude/bht-profile.json: { profile: whether the file is there, base: the branch or null }. */
-const profileBase = (system, root) => {
-  const path = join(root, ".claude", "bht-profile.json");
-  if (!system.exists(path)) {
-    return { profile: false, base: null };
-  }
-  try {
-    const base = JSON.parse(system.read(path))?.branches?.base;
-    return { profile: true, base: typeof base === "string" && base.trim() ? base.trim() : null };
-  } catch {
-    return { profile: true, base: null };
-  }
-};
-
-const hasBranch = (system, root, name) =>
-  [`refs/heads/${name}`, `refs/remotes/origin/${name}`].some((ref) => git(system, root, ["rev-parse", "--verify", "--quiet", ref]).status === 0);
-
-/**
- * The branch the pull request goes into: --base, else branches.base from the profile, else (with no
- * profile and a dev branch in the repo) the owner's answer, else GitHub's default branch, said out loud.
- * Returns { base, note } or { stop }.
- */
-const chooseBase = async (system, flags, root, repo) => {
-  if (flags.base) {
-    return { base: flags.base, note: null };
-  }
-  const fromProfile = profileBase(system, root);
-  if (fromProfile.base) {
-    return { base: fromProfile.base, note: null };
-  }
-  const fallback = system.capture("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]).stdout.trim();
-  const named = `${fallback ? `GitHub's default branch, ${fallback}` : "the current branch"}`;
-  if (!fromProfile.profile && fallback && fallback !== "dev" && hasBranch(system, root, "dev")) {
-    const how = `run this again with --base dev or --base ${fallback}, or set branches.base in .claude/bht-profile.json`;
-    if (!system.interactive || flags.yes) {
-      return { stop: `This repo has a dev branch, and nothing says whether the team's pull request goes into dev or ${fallback}. To choose, ${how}.` };
-    }
-    const answer = (await system.ask(`This repo has a dev branch. Open the team's pull request into dev or ${fallback}? Type dev or ${fallback}: `)).trim();
-    return answer === "dev" || answer === fallback ? { base: answer, note: null } : { stop: `No branch was chosen for the pull request. To choose, ${how}.` };
-  }
-  return {
-    base: fallback || null,
-    note: `The pull request goes into ${named}, because ${fromProfile.profile ? ".claude/bht-profile.json has no branches.base" : "this repo has no .claude/bht-profile.json"}. To send it elsewhere, run this again with --base <branch>.`,
-  };
 };
 
 /** Where the bht-team plugins are turned on: { names, places }, both empty when they aren't. */
@@ -109,8 +62,8 @@ export const detect = async (system, flags) => {
   if (git(system, root, ["check-ref-format", "--branch", branch]).status !== 0) {
     return { stop: `"${branch}" isn't a valid branch name. Pick another with --branch <name>.` };
   }
-  if (git(system, root, ["status", "--porcelain", "--", ".claude", ".github"]).stdout.trim()) {
-    return { stop: "There are uncommitted changes under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
+  if (git(system, root, ["status", "--porcelain", "--untracked-files=no", "--", ".claude", ".github"]).stdout.trim()) {
+    return { stop: "There are uncommitted changes to tracked files under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
   }
   const plugins = enabledPlugins(system, root);
   const which = plugins.names.length > 1 ? `The ${plugins.names.join(" and ")} plugins are` : `The ${plugins.names[0]} plugin is`;
@@ -406,29 +359,15 @@ export const init = async (flags, system) => {
     }
   }
   const body = prBody({ plan, labelsCreated: made.created, labelsReused: labelPlan?.reuse ?? [] });
-  const bodyPath = join(found.gitDir, "BHT_PR_BODY.md");
   let code = 0;
   if (pending.length === 0) {
     log("The files were already in place; only labels changed, so there's no pull request.");
-  } else if (found.github) {
-    system.write(bodyPath, `${body}\n`);
-    const pushed = system.passthrough("git", ["-C", found.root, "push", "-u", "origin", found.branch]).status === 0;
-    const pr = pushed
-      ? system.capture("gh", ["pr", "create", "--repo", found.repo, "--base", found.base, "--head", found.branch, "--title", title(flags, version), "--body-file", bodyPath])
-      : null;
-    if (!pushed) {
-      system.error(`The commit is on ${found.branch}, but the push failed (its message is above). Push it with \`git push -u origin ${found.branch}\`, then open the PR with \`gh pr create --body-file ${bodyPath}\`.`);
-      code = 1;
-    } else if (pr.status !== 0) {
-      system.error(`The branch is pushed, but the pull request didn't open: ${(pr.stderr || pr.stdout).trim()}\nOpen it with \`gh pr create --base ${found.base} --head ${found.branch} --body-file ${bodyPath}\`.`);
-      code = 1;
-    } else {
-      log(`Opened the pull request: ${pr.stdout.trim()}`);
+  } else {
+    const opened = openPullRequest(system, found, { title: title(flags, version), body });
+    code = opened.code;
+    if (opened.url) {
       log("Its description is the security review: every hook, what it reads and writes, network use, secrets, and how to uninstall.");
     }
-  } else {
-    system.write(bodyPath, `${body}\n`);
-    log(`Committed on ${found.branch}. When the repo is on GitHub, push the branch and open a pull request with the description in ${bodyPath}.`);
   }
   if (pending.length > 0) {
     log(`\nYou're on the branch ${found.branch} now; \`git switch ${found.base}\` takes you back.`);
