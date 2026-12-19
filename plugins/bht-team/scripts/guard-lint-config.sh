@@ -68,6 +68,9 @@ case $FILE in
 esac
 bht_normalize "$FILE" || undecided "it could not resolve the file path"
 
+PKG_INPUT_MAX=250000
+TOOBIG=
+TOOBIG_REASON='the edit to package.json is too large for the guard to judge in its time limit, and a guard that times out lets the edit through, so it blocks. Split the edit into smaller ones, or ask the person.'
 REASON='the file being edited is lint or formatter configuration, and an agent fixes the code, not the rule. Fix the code so that it passes, or tell the person which rule should change and why.'
 
 # Lint configuration file names, for the file-identity test: a name of this list in the file's own
@@ -132,6 +135,7 @@ text_path() {
 # not, 2 when it cannot tell. Only the changed lines count; a changed line also counts when it sits
 # inside a lint key of the file on disk, even though it does not name the key.
 BHT_AWK_PKG='
+BEGIN { MAXDISK = 120000 }
 function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
 function odd(s) { return match(s, /\\+$/) && RLENGTH % 2 == 1 }
 
@@ -180,11 +184,12 @@ function lintchange(t,    s, m) {
   return 0
 }
 
-# Is position a (1-based) of the JSON text inside the value of a lint key (an object or an array)?
-function inregion(text, a,    i, n, c, d, cnt, pend, j, key, k, stk, hit, ch) {
-  n = length(text); d = 0; cnt = 0; pend = 0; hit = 0
+# One pass over the JSON text on disk: RGS[r] and RGE[r] are the first and last position of each
+# region that is the value (an object or an array) of a lint key, in order, outermost only. Linear in
+# the text, so judging any number of changed lines against it stays linear.
+function buildmap(text,    i, n, c, d, cnt, pend, j, key, k, stk, ch) {
+  n = length(text); d = 0; cnt = 0; pend = 0; NREG = 0
   for (i = 1; i <= n; i++) {
-    if (i == a) return cnt > 0
     c = substr(text, i, 1)
     if (c == "\"") {
       j = i + 1; key = ""
@@ -194,37 +199,49 @@ function inregion(text, a,    i, n, c, d, cnt, pend, j, key, k, stk, hit, ch) {
         if (ch == "\"") break
         key = key ch; j++
       }
-      if (a > i && a <= j) return cnt > 0
       k = j + 1
       while (k <= n && substr(text, k, 1) ~ /[ \t\r\n]/) k++
       pend = (substr(text, k, 1) == ":") ? (lintkey(key) || key ~ /\\u/) : 0
       i = j
       continue
     }
-    if (c == "{" || c == "[") { d++; stk[d] = pend; if (pend) cnt++; pend = 0 }
-    else if (c == "}" || c == "]") { if (d > 0) { if (stk[d]) cnt--; d-- } }
+    if (c == "{" || c == "[") { d++; stk[d] = pend; if (pend) { if (cnt == 0) RGS[++NREG] = i; cnt++ } pend = 0 }
+    else if (c == "}" || c == "]") { if (d > 0) { if (stk[d]) { cnt--; if (cnt == 0) RGE[NREG] = i } d-- } }
     else if (c != ":" && c != "," && c !~ /[ \t\r\n]/) pend = 0
   }
-  return 0
+  if (cnt > 0) RGE[NREG] = n
+  MAPPED = 1
+}
+
+# Is position a (1-based) inside a lint key region of the text mapped by buildmap? Binary search.
+function inregion(a,    lo, hi, mid) {
+  lo = 1; hi = NREG
+  while (lo < hi) {
+    mid = int((lo + hi + 1) / 2)
+    if (RGS[mid] < a) lo = mid; else hi = mid - 1
+  }
+  return NREG > 0 && RGS[lo] < a && a <= RGE[lo]
 }
 
 # The lines of old that are not in new, and the lines of new that are not in old, one per line.
-function changedlines(old, new,    no, nn, OL, NL, OS, NS, i, out) {
+function changedlines(old, new,    no, nn, OL, NL, OS, NS, i, k, CH) {
   no = split(old, OL, "\n"); nn = split(new, NL, "\n")
   for (i = 1; i <= no; i++) OS[trim(OL[i])] = 1
   for (i = 1; i <= nn; i++) NS[trim(NL[i])] = 1
-  out = ""
-  for (i = 1; i <= no; i++) if (!(trim(OL[i]) in NS)) out = out OL[i] "\n"
-  for (i = 1; i <= nn; i++) if (!(trim(NL[i]) in OS)) out = out NL[i] "\n"
-  return out
+  k = 0
+  for (i = 1; i <= no; i++) if (!(trim(OL[i]) in NS)) CH[++k] = OL[i]
+  for (i = 1; i <= nn; i++) if (!(trim(NL[i]) in OS)) CH[++k] = NL[i]
+  if (k == 0) return ""
+  return joinparts(CH, k, "\n") "\n"
 }
 
 # One edit: do its changed lines hold lint config, or does a changed line sit inside a lint key on disk?
 function pair(old, new,    no, nn, OL, NL, OS, NS, OF, LI, i, off, a, p, prev, t) {
   if (lintchange(changedlines(old, new))) return 1
-  if (!DISKOK || old == "" || length(DISK) > 500000) return 0
+  if (!DISKOK || old == "") return 0
   a = index(DISK, old)
   if (a == 0) return 0
+  if (!MAPPED) buildmap(DISK)
   no = split(old, OL, "\n"); nn = split(new, NL, "\n")
   off = 1
   for (i = 1; i <= no; i++) { t = trim(OL[i]); OS[t] = 1; if (!(t in LI)) LI[t] = i; OF[i] = off; off += length(OL[i]) + 1 }
@@ -232,13 +249,13 @@ function pair(old, new,    no, nn, OL, NL, OS, NS, OF, LI, i, off, a, p, prev, t
   for (i = 1; i <= no; i++) {
     if (trim(OL[i]) in NS) continue
     p = a + OF[i] - 1 + match(OL[i], /[^ \t]/) - 1
-    if (inregion(DISK, p)) return 1
+    if (inregion(p)) return 1
   }
   prev = a
   for (i = 1; i <= nn; i++) {
     t = trim(NL[i])
     if (t in OS) prev = a + OF[LI[t]] - 1 + length(OL[LI[t]])
-    else if (inregion(DISK, prev + 1)) return 1
+    else if (inregion(prev + 1)) return 1
   }
   return 0
 }
@@ -249,9 +266,10 @@ END {
   if (np % 2 == 0) exit 2
   i = 2; k = 0
   while (i <= np) {
-    s = P[i]
-    while (i < np && odd(s)) { i++; s = s "\"" P[i] }
-    k++; STR[k] = s; OUT[k] = P[i + 1]; i += 2
+    m = 1; SP[1] = P[i]
+    while (i < np && odd(P[i])) { i++; SP[++m] = P[i] }
+    k++; STR[k] = joinparts(SP, m, "\""); OUT[k] = P[i + 1]; i += 2
+    delete SP
   }
   last = ""
   for (i = 1; i <= k; i++) {
@@ -264,9 +282,11 @@ END {
   DISK = ""; DISKOK = 0
   f = ENVIRON["BHT_DISK"]
   if (f != "") {
-    first = 1
-    while ((getline line < f) > 0) { DISK = first ? line : DISK "\n" line; first = 0; DISKOK = 1 }
+    nd = 0
+    while ((getline line < f) > 0) DL[++nd] = line
     close(f)
+    if (nd > 0) { DISK = joinparts(DL, nd, "\n"); DISKOK = 1 }
+    if (length(DISK) > MAXDISK) exit 3
   }
   if (no == 0 && ncont == 0) exit 2
   if (ncont > 0) {
@@ -289,8 +309,13 @@ END {
 
 # package_json_changes_lint DISKFILE: true unless the edit provably leaves lint config alone.
 package_json_changes_lint() {
+  # Over the cap the hook would take longer than its time limit allows, and a hook that times out
+  # lets the edit through, so it blocks instead (measured: 3000 changed lines in about a second).
+  if [ "${#BHT_INPUT}" -gt "$PKG_INPUT_MAX" ]; then TOOBIG=1; return 0; fi
   printf '%s' "$BHT_INPUT" | BHT_DISK=$1 awk "$BHT_AWK_LIB$BHT_AWK_PKG" 2>/dev/null
-  [ $? -ne 1 ]
+  pkg_status=$?
+  [ "$pkg_status" -eq 3 ] && TOOBIG=1
+  [ "$pkg_status" -ne 1 ]
 }
 
 # is_lint_name TEXTPATH: true when the last name of the text path is a lint or git-hook config, or the
@@ -431,6 +456,7 @@ SETUP=
 [ -f "$BHT_PROJECT/.claude/bht-profile.json" ] && SETUP=1
 for CANDIDATE in "$ORIGINAL" "$RESOLVED"; do
   judge "$CANDIDATE" "$RESOLVED" || continue
+  [ -z "$TOOBIG" ] || REASON=$TOOBIG_REASON
   [ -n "$SETUP" ] && block "$REASON"
   # Not in a set-up project folder: the repo the file itself sits in may still be one.
   [ "${#CANDIDATE}" -le "$BHT_PATH_MAX" ] || continue

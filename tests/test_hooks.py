@@ -422,6 +422,51 @@ class Guard(HookCase):
         # Edits that do not pair up are judged as wholly changed.
         self.assertBlocked(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": [{"old_string": "a"}, {"old_string": '"lint-staged": {', "new_string": "x"}]}))
 
+    def big_package(self, repo, deps, bump=False):
+        data = {"name": "big", "lint-staged": {"*.js": "eslint --fix"},
+                "dependencies": {f"dep-{i:05d}": ("^2.0.0" if bump else "^1.0.0") for i in range(deps)}}
+        return json.dumps(data, indent=2)
+
+    def test_a_large_package_json_write_is_judged_in_a_few_seconds_and_never_by_the_timeout(self):
+        repo = Repo(self, {"version": 2})
+        path = repo.file("package.json", self.big_package(repo, 2000))
+        # 2000 changed dependency lines: allowed.
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": self.big_package(repo, 2000, bump=True)})
+        self.assertSilent(r)
+        self.assertLess(time.monotonic() - started, 5)
+        # The same, plus one change inside lint-staged: blocked.
+        changed = self.big_package(repo, 2000, bump=True).replace('"*.js": "eslint --fix"', '"*.js": "true"')
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": changed})
+        self.assertBlocked(r)
+        self.assertLess(time.monotonic() - started, 5)
+        # The same through one MultiEdit of 1000 pairs, and an Edit that changes every dependency at once.
+        edits = [{"old_string": f'"dep-{i:05d}": "^1.0.0"', "new_string": f'"dep-{i:05d}": "^3.0.0"'} for i in range(1000)]
+        started = time.monotonic()
+        self.assertSilent(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": edits}))
+        self.assertLess(time.monotonic() - started, 5)
+        edits.append({"old_string": '"*.js": "eslint --fix"', "new_string": '"*.js": "true"'})
+        self.assertBlocked(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": edits}))
+
+    def test_an_edit_too_large_to_judge_is_blocked_with_its_own_reason_not_left_to_the_timeout(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        huge = self.big_package(repo, 12000)
+        path = repo.file("package.json", huge)
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": huge.replace("^1.0.0", "^2.0.0")})
+        self.assertEqual(r.returncode, 2, r.err)
+        self.assertIn("too large for the guard to judge", r.err)
+        self.assertIn(OVERRIDE, r.err)
+        self.assertLess(time.monotonic() - started, 5)
+        # A large file with a small edit is still judged by what it changes.
+        small = self.guard(repo, "Edit", {"file_path": str(path), "old_string": '"name": "big"', "new_string": '"name": "bigger"'})
+        self.assertEqual(small.returncode, 2, small.err)
+        self.assertIn("too large", small.err)
+        # No profile: nothing is guarded, however big.
+        other = plain.file("package.json", huge)
+        self.assertSilent(self.guard(plain, "Write", {"file_path": str(other), "content": huge}))
+
     def test_package_json_key_spellings_do_not_get_past(self):
         repo = Repo(self, {"version": 2})
         path = repo.file("package.json", '{"name": "app"}')

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { github } from "./github.js";
 import { checkLabels } from "./guards.js";
+import { issueLabels } from "./tools/issues.js";
 import { repoSlug } from "./repo.js";
 import { checkProjectOwner } from "./tools/projects.js";
 
@@ -113,5 +114,30 @@ describe("redirects", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(github("GET", "repos/o/r/issues/1")).rejects.toThrow(/redirected \(301\)/);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
+  });
+});
+
+describe("issueLabels removal", () => {
+  function api(deleteReply: Response): void {
+    process.env.GH_TOKEN = "t";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { method?: string }) =>
+        init?.method === "DELETE" ? deleteReply : new Response(JSON.stringify({ labels: [{ name: "bug" }] }), { status: 200 }),
+      ),
+    );
+    checkoutWithOrigin("https://github.com/acme/widgets.git");
+  }
+  const notFound = (message: string) => new Response(JSON.stringify({ message }), { status: 404 });
+
+  it("treats only a missing label as fine", async () => {
+    api(notFound("Label does not exist"));
+    await expect(issueLabels(1, [], ["gone"])).resolves.toBeDefined();
+  });
+  it("fails on any other 404, such as a missing issue or repo", async () => {
+    api(notFound("Not Found"));
+    await expect(issueLabels(1, [], ["gone"])).rejects.toThrow(/returned 404/);
+    api(notFound("Issue not found"));
+    await expect(issueLabels(1, [], ["gone"])).rejects.toThrow(/returned 404/);
   });
 });

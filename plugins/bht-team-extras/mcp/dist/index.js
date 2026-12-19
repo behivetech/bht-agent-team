@@ -36911,7 +36911,7 @@ async function issueLabels(issue3, add = [], remove = [], repo2) {
   const slug = repoSlug(repo2);
   for (const label of remove) {
     await github("DELETE", `repos/${slug}/issues/${issue3}/labels/${encodeURIComponent(label)}`).catch((e) => {
-      if (!/returned 404/.test(String(e))) {
+      if (!/returned 404:.*Label does not exist/s.test(String(e))) {
         throw e;
       }
       return null;
