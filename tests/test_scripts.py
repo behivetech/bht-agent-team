@@ -2584,7 +2584,7 @@ class VercelDeploy(unittest.TestCase):
     def test_ci_cd_standards_has_the_usage_budget_and_the_reviewer_enforces_it(self):
         ci = self.text("skills/ci-cd-standards/SKILL.md")
         budget = ci[ci.index("## Usage budget"):ci.index("## Each check runs once")]
-        for phrase in ["every push", "draft", "`run-e2e`", "`workflow_dispatch`", "`timeout-minutes`",
+        for phrase in ["every push", "draft", "`workflow_dispatch`", "`timeout-minutes`",
                        "`cancel-in-progress: true`", "Local hooks are the gate", "No automatic deploys", "owner's yes", "Usage"]:
             self.assertIn(phrase, budget, phrase)
         rv = self.text("agents/reviewer.md")

@@ -588,6 +588,22 @@ class Upgrade(unittest.TestCase):
                                                    "pausedUntil": "2026-12-31", "copilotFallback": False}})
         self.assertEqual(set(new["compliance"]), {"data", "regimes", "vendors", "doc"})
 
+    def test_the_old_e2e_label_is_dropped_and_no_longer_accepted(self):
+        self.assertEqual(self.rule("e2e.label"), ("dropped", "-"))
+        self.assertNotIn("label", SCHEMA["properties"]["e2e"]["oneOf"][1]["properties"])
+        self.assertNotIn("e2e.label", keys())
+        new = self.upgrade(self.V1_FULL)
+        self.assertNotIn("label", new["e2e"])
+        self.assertEqual(problems(SCHEMA, new), [])
+        old = copy.deepcopy(new)
+        old["e2e"]["label"] = "run-e2e"
+        self.assertTrue(problems(SCHEMA, old), "a profile that still names the label is refused")
+        self.assertIn("e2e.label", UPGRADE)
+        # A version 2 profile never reaches upgrade.md: "Running it again" drops the key itself.
+        again = section("Running it again", SETUP)
+        self.assertIn("A key the schema no longer accepts:** `e2e.label`", again)
+        self.assertIn("say so in one line", again)
+
     def test_what_detection_alone_wrote_and_an_empty_profile_upgrade_too(self):
         detected = {"version": 1, "branches": {"base": "main", "production": "main"},
                     "commands": {"install": "npm install", "test": "npm run test"}}

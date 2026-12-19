@@ -45,7 +45,7 @@ Each section names what its rules belong to, and gives the reason:
 
 - **Nothing runs on every push unless it's required.** A `push` trigger is limited to the release and production branches. A `pull_request` workflow skips drafts: `ready_for_review` in its `types`, and `if: github.event.pull_request.draft == false` on its jobs (a required check skipped this way still passes). With `ciBudget` off, a workflow that runs on push is accepted.
 - **One CI run per PR.** The team opens every PR as a draft and marks it ready only once its private review is clean (work-issue), so the review rounds and their fixes land before CI runs at all. Drafts get no CI, so a fix round costs none, and a PR is marked ready once. Every push to a ready PR runs CI again.
-- **e2e runs only on its label (`run-e2e`) or on `workflow_dispatch`.** Never on a push, never on a draft.
+- **e2e on a PR into the base branch runs only on `workflow_dispatch` or locally.** Never on a push, never on a draft. The release PR and the nightly run follow "e2e" below.
 - **Every job has `timeout-minutes`,** set to what it can really need, not left at GitHub's six-hour default.
 - **Every workflow has a cancelling `concurrency` group** (`cancel-in-progress: true`), so a newer run replaces an older one. A release or publish job that would leave things half done uses `false`, and a workflow whose queued runs must all finish (the project sync) has no group; either says why in a comment. **In every repo:** a release or publish job uses `cancel-in-progress: false`, because a cancelled publish leaves some packages released and others not.
 - **Local hooks are the gate.** Lint, types and unit tests run in the pre-commit and pre-push hooks first. CI is the backstop on the PR, not the first place a mistake is found.
@@ -60,7 +60,7 @@ The flow is the repo's choice, and the profile is the one place that records it.
 
 - **Branches:** feature branches start from `dev` and are squash-merged into `dev`. When it's time to ship, a release branch `release/<version>` is cut from `dev` and opened as a PR into `staging`. Then `staging` is merged into `main`. `main` is production and only takes releases (and a hotfix cut from it).
 - **What runs where:**
-  - PRs into `dev`: the local hooks are the gate. CI is optional and runs only on affected packages, on PRs that aren't drafts. e2e runs only from the `run-e2e` label, and only for affected apps.
+  - PRs into `dev`: the local hooks are the gate. CI is optional and runs only on affected packages, on PRs that aren't drafts. e2e runs locally or by hand (`workflow_dispatch`), and only for affected apps.
   - The release PR into `staging`: the full e2e suite, once per release head ("e2e" below).
   - `staging` into `main`: the QA agent, when it's on (`/bht-team:qa-release`). Then the owner merges.
   - `dev`, nightly (optional): only what changed since its last passing run.
@@ -85,8 +85,8 @@ The flow is the repo's choice, and the profile is the one place that records it.
 **Group:** `ciBudget`. **Reason:** cost. Labels change many times on one pull request in this workflow, so a label that starts CI re-runs it each time.
 
 - A label never starts lint, tests or builds. The CI workflow has no `labeled`/`unlabeled` trigger.
-- A workflow that does listen to labels acts only on its own label, through a job-level `if` on `github.event.label.name` (`run-e2e` for PR e2e, the QA labels for a QA status). GitHub cannot filter by label name in `on:`, so any other label leaves a skipped run and starts no runner. That is the floor; nothing more is acceptable.
-- A label that marks a state (`run-e2e` removed by the run that read it) must be removed with the workflow's own token, so the removal starts nothing.
+- A workflow that does listen to labels acts only on its own label, through a job-level `if` on `github.event.label.name` (the QA labels for a QA status). GitHub cannot filter by label name in `on:`, so any other label leaves a skipped run and starts no runner. That is the floor; nothing more is acceptable.
+- A label that marks a state and is removed by the run that read it must be removed with the workflow's own token, so the removal starts nothing.
 - Issue labels trigger nothing: no workflow listens to `issues` events unless that is its whole job.
 - A PR under the changeset paths that releases nothing commits an empty changeset (`changeset --empty`, run through the repo's package manager). It does not carry a skip label: a label the CI must read is a label that re-runs the CI.
 
@@ -125,13 +125,13 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 ## e2e
 
-**Group:** `ciBudget`. **Reason:** cost. End-to-end is the slowest and costliest check, so it runs where it can gate something and nowhere else. The label is the one `e2e.label` in the profile names (`run-e2e` in the wording below). The rules for the release PR and for production follow the flow (`branches.flow`). With `e2e: none` the repo has no end-to-end step, and nothing here is raised. The rules marked as holding in every repo are not about cost and belong to no group ("What no group turns off").
+**Group:** `ciBudget`. **Reason:** cost. End-to-end is the slowest and costliest check, so it runs where it can gate something and nowhere else. The rules for the release PR and for production follow the flow (`branches.flow`). With `e2e: none` the repo has no end-to-end step, and nothing here is raised. The rules marked as holding in every repo are not about cost and belong to no group ("What no group turns off").
 
-- **PRs into the base branch:** e2e starts only from the `run-e2e` label, added once the review is clean and its fixes are pushed, on the head that will merge.
+- **PRs into the base branch:** e2e runs locally (e2e-runner), or against a preview the owner deployed and gave the address of, once the review is clean and its fixes are pushed, on the head that will merge. A repo whose own CI also runs it starts that run by hand (`workflow_dispatch`), not from a label.
   - It runs only the suites of the apps turbo reports affected.
   - It never runs on drafts, never on every push, and never beside an open review.
   - It is never the full suite: the full suite is too slow for a PR, and the affected run is what gates a merge into the base branch.
-  - After a fix that changes what e2e covers, remove and re-add the label once. After any other push, do not.
+  - After a fix that changes what e2e covers, run it once more. After any other push, do not.
 - **The release PR into `staging`:** the full suite against the real deployment and the release's own migrations, every release, once per release head.
   - It is never skipped or narrowed because the PRs ran e2e. **In every repo:** where the flow has a release PR, its full suite runs, because it is the only test that runs the way production does.
   - Avoiding a duplicate start (a bot's version commit landing on the release PR) is fine; skipping the suite is not.
@@ -147,7 +147,7 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 - Every push to an open PR restarts its CI and makes its e2e result stale.
 - Write all the fixes for a round, verify them locally once (the hooks run the affected checks), then push once.
 - Do not push while CI or e2e is running on the head unless the push fixes that run.
-- Add `run-e2e` after the last push of the round, never before.
+- Run e2e after the last push of the round, never before.
 - Prefer one PR per piece of work. A change that must land in another repo first (a vendored plugin, a shared package) is the only reason to split. Vendor it from that repo's default branch after it merges, never from a branch. **In every repo:** vendored code comes from the default branch after it merges, never from a branch, because a branch can still change or be thrown away, so the copy would be of code nobody reviewed.
 
 ## One pin for the toolchain
