@@ -154,7 +154,7 @@ These rules are for a repo that uses Turborepo; the turborepo skill, loaded ther
 
 **Group:** `toolchainPins`. **Reason:** cost. With one pin a CI run fails for the code and not for a version that differs between machines, so no run is spent finding that out. With the group off, the pins are not asked for and a hardcoded version is not raised. Pinning the actions a workflow uses is a security check and stays.
 
-- Node is pinned once, in `package.json#devEngines.runtime`.
+- Node is pinned once, in `package.json#devEngines.runtime`. **The team's Node is 26, the current LTS**: this is the one place that names the version, and setup, the tools guide and the installer's advice follow it.
   - Workflows read it with `actions/setup-node` (v6.3.0 or later) and `node-version-file: package.json`. A hardcoded `node-version` is a must-fix while the group is on.
   - Vercel takes only a major: each deployed app's `engines.node` names it (for example `26.x`), and it overrides the dashboard setting.
   - There is no `.nvmrc`. `check:versions` (or the repo's equivalent) compares the pin with every `engines.node`.

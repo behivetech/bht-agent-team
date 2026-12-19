@@ -8,7 +8,7 @@ Read the repo first, as section 1 of `SKILL.md` says. Then, in this order:
 2. Find a value for every new key as the second table says, and read the settings plugin 2.x kept in `CLAUDE.md` as the third table says.
 3. Propose from the repo, as section 1 of `SKILL.md` does, any other key the old profile lacks and the repo shows: a command with a script of its own, `branches.releasePrefix`, a generator.
 4. Ask what is still open: a question of section 3 only for a new key that neither the old profile, the repo nor `CLAUDE.md` answers (this rule replaces each question's own "asked when"), and the house style question of section 4.
-5. Show the upgrade and ask for one yes, as "Show it, then ask for one yes" says. This message stands in for sections 2 and 6 of `SKILL.md`.
+5. Show the upgrade and ask for one yes, as "Show it, then ask for one yes" says. This message stands in for sections 2 and 6 of `SKILL.md`. It also carries section 6's Node pin line when the repo has a `package.json` and no pin, or one below the team's Node, and the pin is written on the same yes.
 
 ## Every version 1 key
 
