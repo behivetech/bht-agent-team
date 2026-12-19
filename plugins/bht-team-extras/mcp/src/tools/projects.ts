@@ -1,4 +1,5 @@
-import { repoSlug } from "../repo.js";
+import { github } from "../github.js";
+import { allowedProjectOwners, repoSlug } from "../repo.js";
 import { runScript } from "../run.js";
 
 // The script resolves every issue and field before its first write, then writes in batches of 25;
@@ -18,6 +19,24 @@ export interface ProjectRequest {
 }
 
 /**
+ * The Project's owner must be the repo's owner, the signed-in user, or listed in
+ * BHT_CLI_ALLOWED_PROJECT_OWNERS: the call writes with the person's token, so it may not reach a
+ * Project of someone else. `viewer` is only asked when the first two do not match.
+ */
+export async function checkProjectOwner(project: string, slug: string, viewer: () => Promise<string>): Promise<void> {
+  const owner = (project.split("/")[0] ?? "").toLowerCase();
+  const sameAsRepo = owner === (slug.split("/")[0] ?? "").toLowerCase();
+  if (!sameAsRepo && !allowedProjectOwners().includes(owner) && (await viewer().catch(() => "")).toLowerCase() !== owner) {
+    throw new Error(
+      `The Project's owner (${owner}) is neither the repo's owner nor the signed-in user. ` +
+        "The owner can allow it by listing it in BHT_CLI_ALLOWED_PROJECT_OWNERS (see the extras README).",
+    );
+  }
+}
+
+const signedInLogin = async (): Promise<string> => (await github<{ login: string }>("GET", "user")).login;
+
+/**
  * Add issues to a GitHub Project and set fields on them (scripts/project-sync.py). Locally this is
  * GraphQL with the session's `gh` sign-in; where the proxy refuses GraphQL (cloud sessions) the
  * script dispatches the repo's bht-project-sync.yml once for the batch, waits for the run and
@@ -30,7 +49,9 @@ export async function projectSync({ project, issues, fields = {}, repo }: Projec
   if (Object.keys(fields).length > MAX_FIELDS) {
     throw new Error(`at most ${MAX_FIELDS} fields per call`);
   }
-  const args = ["--repo", repoSlug(repo), "--project", project];
+  const slug = repoSlug(repo);
+  await checkProjectOwner(project, slug, signedInLogin);
+  const args = ["--repo", slug, "--project", project];
   for (const issue of issues) {
     args.push("--issue", String(issue));
   }

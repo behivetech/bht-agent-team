@@ -146,7 +146,7 @@ def check_payload(p):
     project = p.get("project")
     if not isinstance(project, dict) or set(project) != {"owner", "number"}:
         raise Failure("payload.project must be {owner, number}", "payload")
-    if not isinstance(project["owner"], str) or not OWNER.match(project["owner"]):
+    if not isinstance(project["owner"], str) or not OWNER.fullmatch(project["owner"]):
         raise Failure("payload.project.owner is not a GitHub login", "payload")
     if type(project["number"]) is not int or not 0 < project["number"] < 10**7:
         raise Failure("payload.project.number must be a positive integer", "payload")
@@ -362,7 +362,7 @@ def build_payload(args):
             return check_payload(json.loads(raw))
         except ValueError:
             raise Failure(f"${args.payload_env} is not valid JSON", "payload")
-    m = re.match(r"^([^/]+)/(\d+)$", args.project or "")
+    m = re.fullmatch(r"([^/]+)/(\d+)", args.project or "")
     if not m:
         raise Failure("--project must be OWNER/NUMBER, e.g. acme/3 (the number is in the Project's address)", "payload")
     fields = {}
@@ -377,7 +377,7 @@ def build_payload(args):
 def main(argv=None):
     args = parse_args(argv)
     try:
-        if not SLUG.match(args.repo):
+        if not SLUG.fullmatch(args.repo):
             raise Failure(f"--repo must be owner/name, not {args.repo!r}", "payload")
         payload = build_payload(args)
         if args.payload_env and not os.environ.get("GH_TOKEN"):

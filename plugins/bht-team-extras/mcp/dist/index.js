@@ -36694,8 +36694,15 @@ async function github(method, path, { body: body2, accept = JSON_ACCEPT } = {}) 
     method,
     headers,
     body: body2 === void 0 ? void 0 : JSON.stringify(body2),
-    signal: AbortSignal.timeout(CALL_TIMEOUT_MS)
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    // A redirect would send the call (and the token) to a path no guard checked, so it is an error.
+    redirect: "manual"
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(
+      `GitHub ${method} ${path} was redirected (${res.status}), usually because the repo was renamed or moved; the server does not follow redirects. Use the repo's current owner/name.`
+    );
+  }
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`GitHub ${method} ${path} returned ${res.status}: ${text.slice(0, 300)}`);
@@ -36743,9 +36750,36 @@ function git(args, cwd) {
 function repoRoot() {
   return git(["rev-parse", "--show-toplevel"], projectDir()) || projectDir();
 }
+var HTTPS_ORIGIN = /^https:\/\/(?:[^@/]+@)?github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i;
+var GITHUB_SSH_ORIGIN = /^(?:git@|ssh:\/\/(?:[^@/]+@)?)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i;
+var SCP_ORIGIN = /^(?:[^@/:\s]+@)?([A-Za-z0-9][A-Za-z0-9._-]*):([^/:]+\/[^/:]+?)(?:\.git)?\/?$/;
+var SSH_URL_ORIGIN = /^ssh:\/\/(?:[^@/]+@)?([A-Za-z0-9][A-Za-z0-9._-]*)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/;
+var SSH_TIMEOUT_MS = 3e3;
+var aliasCache = /* @__PURE__ */ new Map();
+function sshHostIsGithub(host) {
+  let known = aliasCache.get(host);
+  if (known === void 0) {
+    try {
+      const out = execFileSync2("ssh", ["-G", host], { encoding: "utf8", timeout: SSH_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] });
+      const name = out.match(/^hostname\s+(\S+)/im)?.[1]?.toLowerCase() ?? "";
+      known = name === "github.com" || name === "ssh.github.com";
+    } catch {
+      known = false;
+    }
+    aliasCache.set(host, known);
+  }
+  return known;
+}
 function originSlug() {
   const url2 = git(["remote", "get-url", "origin"], projectDir());
-  return url2.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] ?? "";
+  let slug = (HTTPS_ORIGIN.exec(url2) ?? GITHUB_SSH_ORIGIN.exec(url2))?.[1] ?? "";
+  if (!slug) {
+    const [, host, path] = SSH_URL_ORIGIN.exec(url2) ?? (url2.includes("://") ? null : SCP_ORIGIN.exec(url2)) ?? [];
+    if (host && path && sshHostIsGithub(host)) {
+      slug = path;
+    }
+  }
+  return slug;
 }
 function allowedRepos() {
   return (process.env.BHT_CLI_ALLOWED_REPOS ?? "").split(/[\s,]+/).filter(Boolean).map((slug) => slug.toLowerCase());
@@ -36763,6 +36797,9 @@ function repoSlug(given) {
     );
   }
   return slug;
+}
+function allowedProjectOwners() {
+  return (process.env.BHT_CLI_ALLOWED_PROJECT_OWNERS ?? "").split(/[\s,]+/).filter(Boolean).map((owner) => owner.toLowerCase());
 }
 function humanOnlyLabels() {
   let names = FALLBACK_HUMAN_ONLY;
@@ -36830,7 +36867,7 @@ function checkGetPath(slug, path) {
   }
   return clean;
 }
-var labelKey = (label) => label.trim().toLowerCase();
+var labelKey = (label) => label.normalize("NFKC").replace(/[\p{Cf}\p{Cc}]/gu, "").replace(/[\p{Pd}\u2212]/gu, "-").trim().toLowerCase();
 function checkLabels(add, remove, gates = humanOnlyLabels()) {
   const gateKeys = gates.map(labelKey);
   const touched = [...add, ...remove].filter((label) => gateKeys.includes(labelKey(label)));
@@ -36981,6 +37018,16 @@ function runScript(script, args, timeoutMs) {
 var PROJECT_TIMEOUT_MS = 3e5;
 var MAX_FIELDS = 20;
 var PROJECT = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[1-9][0-9]{0,6}$/;
+async function checkProjectOwner(project2, slug, viewer) {
+  const owner = (project2.split("/")[0] ?? "").toLowerCase();
+  const sameAsRepo = owner === (slug.split("/")[0] ?? "").toLowerCase();
+  if (!sameAsRepo && !allowedProjectOwners().includes(owner) && (await viewer().catch(() => "")).toLowerCase() !== owner) {
+    throw new Error(
+      `The Project's owner (${owner}) is neither the repo's owner nor the signed-in user. The owner can allow it by listing it in BHT_CLI_ALLOWED_PROJECT_OWNERS (see the extras README).`
+    );
+  }
+}
+var signedInLogin = async () => (await github("GET", "user")).login;
 async function projectSync({ project: project2, issues: issues2, fields = {}, repo: repo2 }) {
   if (!PROJECT.test(project2)) {
     throw new Error(`project must be OWNER/NUMBER, e.g. acme/3, not "${project2}"`);
@@ -36988,7 +37035,9 @@ async function projectSync({ project: project2, issues: issues2, fields = {}, re
   if (Object.keys(fields).length > MAX_FIELDS) {
     throw new Error(`at most ${MAX_FIELDS} fields per call`);
   }
-  const args = ["--repo", repoSlug(repo2), "--project", project2];
+  const slug = repoSlug(repo2);
+  await checkProjectOwner(project2, slug, signedInLogin);
+  const args = ["--repo", slug, "--project", project2];
   for (const issue3 of issues2) {
     args.push("--issue", String(issue3));
   }

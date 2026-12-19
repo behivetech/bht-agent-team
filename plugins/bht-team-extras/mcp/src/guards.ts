@@ -100,7 +100,18 @@ export function checkGetPath(slug: string, path: string): string {
   return clean;
 }
 
-const labelKey = (label: string): string => label.trim().toLowerCase();
+/**
+ * A label's comparison key: NFKC-folded (so a full-width or compatibility form folds to its plain
+ * one), without format and control characters (zero-width space, joiners, soft hyphen), with every
+ * dash look-alike as "-", trimmed, lower case. A look-alike of a gate label has the gate's key.
+ */
+const labelKey = (label: string): string =>
+  label
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\p{Cc}]/gu, "")
+    .replace(/[\p{Pd}\u2212]/gu, "-")
+    .trim()
+    .toLowerCase();
 
 /**
  * Refuse the human-only gate labels, in either direction. GitHub label names are case-insensitive.
