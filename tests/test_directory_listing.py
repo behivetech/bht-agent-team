@@ -190,26 +190,49 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
         for host in manifest()["network"]["hosts"]:
             self.assertIn(f"`{host}`", self.core, host)
 
-    def test_every_host_the_core_s_text_names_for_a_call_is_listed(self):
-        # The URLs a core skill or agent tells a session to call, read or install from (a curl or a fetch, "the official
-        # docs", an install, a page opened in the browser) must be in the table.
-        trigger = re.compile(r"\b(curl|wget|fetch)\b|read the (official )?docs|written from the official docs|written from lingui's documentation"
-                             r"|\binstall\b|playwright install|claude in chrome", re.I)
-        called = set()
+    # Hosts that shipped text mentions without anyone calling them: an identifier inside a file, or a placeholder.
+    NOT_A_CALL = {
+        "json-schema.org": "the `$schema` identifier of a JSON file",
+        "openapi.vercel.sh": "the `$schema` identifier of vercel.json",
+        "staging.example.com": "a placeholder in the QA notes template",
+        "app-git-": "the start of a preview address pattern in the profile template",
+    }
+    # A host the statement names by its service, not by its address.
+    NAMED_BY_SERVICE = {"www.figma.com": "Figma", "claude.ai": "claude.ai"}
+
+    def shipped_text(self):
         # The setup guides are steps a person takes in their own browser or terminal (install gh, install Claude Code);
         # no agent follows those links. PRIVACY.md says so, and the test checks that sentence.
         guides = CORE / "skills" / "setup-guides" / "guides"
         self.assertIn("The setup guides link to sites", self.privacy)
-        for path in CORE.rglob("*.md"):
-            if guides in path.parents:
-                continue
-            for line in path.read_text().splitlines():
-                if trigger.search(line):
-                    called |= {host for host in re.findall(r"https?://([a-z0-9.-]+)", line) if not host.endswith("example.com")}
+        for path in sorted(CORE.rglob("*")):
+            if path.is_file() and guides not in path.parents and path.suffix in {".md", ".template", ".json", ".sh", ".py", ".yml"}:
+                yield path, path.read_text()
+
+    def test_every_host_in_the_core_s_shipped_text_is_listed(self):
+        # Every address, wherever it sits (a curl line, a prose instruction, a template), not only the ones beside a
+        # trigger word: a host is listed in PRIVACY.md, is a service the statement names, or is on NOT_A_CALL.
+        found = set()
+        for path, text in self.shipped_text():
+            found |= {host for host in re.findall(r"https?://([a-z0-9.-]+)", text)}
         for expected in ["registry.npmjs.org", "nextjs.org", "turborepo.dev", "lingui.dev", "www.npmjs.com"]:
-            self.assertIn(expected, called, expected)
-        for host in called:
-            self.assertIn(host, self.privacy, host)
+            self.assertIn(expected, found, expected)
+        for host in sorted(found):
+            if host in self.NOT_A_CALL:
+                continue
+            self.assertTrue(host in self.privacy or self.NAMED_BY_SERVICE.get(host, "\0") in self.privacy, host)
+
+    def test_every_install_the_core_s_text_gives_is_listed(self):
+        # The commands shipped text gives a session or a person to fetch and install something: each package, plugin or
+        # tool it names is in the table. Found by command, so a bare instruction with no URL on the line is seen too.
+        command = re.compile(r"\b(?:npx(?! plugins add)|pnpm dlx|yarn dlx|bunx|npm install -g|npm i -g|claude plugin marketplace add|npx plugins add)\s+(?:-\S+\s+)*([@\w][\w@./-]*)")
+        found = set()
+        for path, text in self.shipped_text():
+            found |= {m.rstrip(".") for m in command.findall(text)}
+        for expected in ["create-bht-app", "create-bht-component-registry", "vercel/vercel-plugin", "create-turbo@latest"]:
+            self.assertIn(expected, found, expected)
+        for name in sorted(found):
+            self.assertIn(name, self.core, name)
 
     def test_the_installs_and_documentation_reads_are_listed(self):
         for phrase in ["`playwright install chromium`", "`@playwright/test`", "`npm install -g npm@latest`", "Claude in Chrome",

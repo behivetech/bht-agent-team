@@ -25,7 +25,7 @@ Everything stays on your computer or in your own repository:
 
 ## Every network call the core plugin makes
 
-The hooks make no network call. Every call below is made by an agent or a skill, inside your session, with the access named:
+The hooks make no network call. Every call below is made by an agent or a skill, inside your session, with the access named (except the starters row, which you run yourself):
 
 | When | Call | Goes to | With |
 | --- | --- | --- | --- |
@@ -41,9 +41,10 @@ The hooks make no network call. Every call below is made by an agent or a skill,
 | You ask for one deploy and give permission for it | The deploy command the profile names | Your host | Your host's own sign-in |
 | You ask to publish packages (the npm-publishing skill) | `npm publish` and `npm view`; when npm is too old for `npm trust`, `npm install -g npm@latest` | `registry.npmjs.org` | Your npm sign-in |
 | You set up trusted publishing on the npmjs website (the npm-publishing skill) | Claude in Chrome opens each package's settings page in your signed-in Chrome | `www.npmjs.com` | Your npm sign-in in your browser |
-| A skill or an agent checks a library's behaviour | Reads public documentation: the Next.js, Turborepo and Lingui docs the nextjs, turborepo and frontend-standards skills are written from, and a `@behivetech` package's docs page (its `homepage`) | `nextjs.org`, `turborepo.dev`, `lingui.dev`, the package's homepage | No sign-in; the request carries the page's URL only, no repository data |
+| A skill or an agent checks a library's behaviour | Reads public documentation: the Next.js, Turborepo and Lingui docs the nextjs, turborepo and frontend-standards skills are written from, and a `@behivetech` package's docs page (its `homepage`) | `nextjs.org`, `turborepo.dev`, `lingui.dev`, `platform.behivetech.com` (the component guide the frontend-standards skill links), the package's homepage | No sign-in; the request carries the page's URL only, no repository data |
 | `components` is `behivetech` and you say yes | Installs the `@behivetech` component packages and base packages (`@behivetech/styles`, `@behivetech/tokens`) with the repo's own package manager | `registry.npmjs.org` | No sign-in; package names only |
 | The QA agent runs and the app lacks its browser tooling | Installs `@playwright/test` into a scratch folder (`npm --prefix`) and the Chromium build (`playwright install chromium`) | `registry.npmjs.org`; Playwright's browser download host | No sign-in; package and browser names only |
+| Setup suggests a starter or a plugin, and you choose to run it | `npx create-bht-app`, `npx create-bht-component-registry`, `pnpm dlx create-turbo@latest`, or `npx plugins add vercel/vercel-plugin`, typed by you in your own terminal; the agents never run them | `registry.npmjs.org` for the package the command fetches and what that package then installs; `github.com` for the Vercel plugin's source | No sign-in; package names only |
 
 The core plugin's manifest declares `api.github.com` and `registry.npmjs.org` in `network.hosts`: the two hosts it works with as part of the job. The other rows are services your repo's profile names, reached through access you set up, public documentation reads, and package or tool installs the agents run on your computer.
 
