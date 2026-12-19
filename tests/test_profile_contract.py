@@ -796,12 +796,27 @@ class Setup(unittest.TestCase):
         read = section("1. Read the repo", SETUP)
         for pin in ["`devEngines.runtime`", "`engines.node`", "`.nvmrc`", "`.node-version`"]:
             self.assertIn(pin, read, pin)
-        self.assertIn("pin to 26", read)
+        # Detection order, and the rule for comparing a range or an alias with the team's Node.
+        self.assertIn("then `engines.node` of the root `package.json`, then `.nvmrc`, then `.node-version`", read)
+        for phrase in ["`>=26`, `^26`, `26.x` and `27` pass", "`lts/*` and `node` count as current", "a `bun` or `deno` entry is not a Node pin",
+                       "A published package's `engines.node` minimum (such as `>=18`)", "leave it alone"]:
+            self.assertIn(phrase, read, phrase)
+        self.assertIn("only when the repo has a `package.json`", read)
         shown = section("2. Show what you read", SETUP)
-        self.assertIn("Node 26, the current LTS", shown)
+        self.assertIn("the Node named in `ci-cd-standards`", shown)
         proposal = section("6. Show the profile, and write on a yes", SETUP)
-        self.assertIn("Node is not pinned to 26", proposal)
-        self.assertIn("only on the same yes", proposal)
+        self.assertIn("Never show it for a repo without a `package.json`", proposal)
+        for phrase in ['"devEngines": { "runtime": { "name": "node", "version": "26" } }', "updated in place", "`26.x`", "remove `.nvmrc`",
+                       "run the repo's own install", "setup runs no install itself", "never when the person declines it"]:
+            self.assertIn(phrase, proposal, phrase)
+        self.assertIn("`package.json` (and remove `.nvmrc` or `.node-version`)", proposal)
+        # Repos that are already set up see the pin too.
+        self.assertIn("**The Node pin:**", section("Running it again", SETUP))
+        self.assertIn("only when the Node pin is also in order", section("Running it again", SETUP))
+        self.assertIn("Node pin line", (ROOT / "skills" / "setup-project" / "upgrade.md").read_text())
+        # The version is named once, in ci-cd-standards.
+        ci = (ROOT / "skills" / "ci-cd-standards" / "SKILL.md").read_text()
+        self.assertIn("**The team's Node is 26, the current LTS**", ci)
         guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
         for phrase in ["**Node 26**", "nvm install 26", "older than what the team sets repos up for"]:
             self.assertIn(phrase, guide, phrase)
