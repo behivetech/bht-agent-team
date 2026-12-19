@@ -198,7 +198,11 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
         "app-git-": "the start of a preview address pattern in the profile template",
     }
     # A host the statement names by its service, not by its address.
-    NAMED_BY_SERVICE = {"www.figma.com": "Figma", "claude.ai": "claude.ai"}
+    NAMED_BY_SERVICE = {"www.figma.com": "Figma"}
+
+    def listed_hosts(self):
+        # Exact hosts: each backticked name in the core table or address in the statement, not a substring of some longer host or sentence.
+        return set(re.findall(r"`([a-z0-9][a-z0-9.-]*\.[a-z]{2,})`", self.core)) | set(re.findall(r"https?://([a-z0-9.-]+)", self.privacy))
 
     def shipped_text(self):
         # The setup guides are steps a person takes in their own browser or terminal (install gh, install Claude Code);
@@ -214,16 +218,23 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
         # trigger word: a host is listed in PRIVACY.md, is a service the statement names, or is on NOT_A_CALL.
         found = set()
         for path, text in self.shipped_text():
-            found |= {host for host in re.findall(r"https?://([a-z0-9.-]+)", text)}
+            found |= {host.lower() for host in re.findall(r"https?://([a-z0-9.-]+)", text, re.I)}
         for expected in ["registry.npmjs.org", "nextjs.org", "turborepo.dev", "lingui.dev", "www.npmjs.com"]:
             self.assertIn(expected, found, expected)
         for host in sorted(found):
             if host in self.NOT_A_CALL:
                 continue
-            self.assertTrue(host in self.privacy or self.NAMED_BY_SERVICE.get(host, "\0") in self.privacy, host)
+            self.assertTrue(host in self.listed_hosts() or self.NAMED_BY_SERVICE.get(host, "\0") in self.privacy, host)
+
+    def test_the_starters_row_names_each_host_and_each_telemetry_switch(self):
+        row = next(line for line in self.core.splitlines() if "Setup suggests a starter" in line)
+        for phrase in ["registry.npmjs.org", "github.com", "api.github.com", "codeload.github.com", "telemetry.vercel.com",
+                       "plugins-telemetry.labs.vercel.dev", "DO_NOT_TRACK", "TURBO_TELEMETRY_DISABLED", "DISABLE_TELEMETRY"]:
+            self.assertIn(phrase, row, phrase)
+        self.assertIn("and the starters you run yourself", self.core)
 
     def test_every_install_the_core_s_text_gives_is_listed(self):
-        # The commands shipped text gives a session or a person to fetch and install something: each package, plugin or
+        # The package-runner and global-install commands (npx, dlx, bunx, npm install -g, plugins add) shipped text gives: each package, plugin or
         # tool it names is in the table. Found by command, so a bare instruction with no URL on the line is seen too.
         command = re.compile(r"\b(?:npx(?! plugins add)|pnpm dlx|yarn dlx|bunx|npm install -g|npm i -g|claude plugin marketplace add|npx plugins add)\s+(?:-\S+\s+)*([@\w][\w@./-]*)")
         found = set()
@@ -232,7 +243,7 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
         for expected in ["create-bht-app", "create-bht-component-registry", "vercel/vercel-plugin", "create-turbo@latest"]:
             self.assertIn(expected, found, expected)
         for name in sorted(found):
-            self.assertIn(name, self.core, name)
+            self.assertRegex(self.core, r"(?<![\w@./-])" + re.escape(name) + r"(?![\w@./-])", name)
 
     def test_the_installs_and_documentation_reads_are_listed(self):
         for phrase in ["`playwright install chromium`", "`@playwright/test`", "`npm install -g npm@latest`", "Claude in Chrome",
