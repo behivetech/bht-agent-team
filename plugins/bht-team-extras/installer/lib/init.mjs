@@ -62,8 +62,8 @@ export const detect = async (system, flags) => {
   if (git(system, root, ["check-ref-format", "--branch", branch]).status !== 0) {
     return { stop: `"${branch}" isn't a valid branch name. Pick another with --branch <name>.` };
   }
-  if (git(system, root, ["status", "--porcelain", "--", ".claude", ".github"]).stdout.trim()) {
-    return { stop: "There are uncommitted changes under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
+  if (git(system, root, ["status", "--porcelain", "--untracked-files=no", "--", ".claude", ".github"]).stdout.trim()) {
+    return { stop: "There are uncommitted changes to tracked files under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
   }
   const plugins = enabledPlugins(system, root);
   const which = plugins.names.length > 1 ? `The ${plugins.names.join(" and ")} plugins are` : `The ${plugins.names[0]} plugin is`;

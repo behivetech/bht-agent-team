@@ -88,7 +88,7 @@ const windowsGuard = (command) => async (flags, system) =>
 const COMMANDS = {
   init: windowsGuard(init),
   verify: windowsGuard(verify),
-  update,
+  update: windowsGuard(update),
   help: async (_flags, system) => {
     system.log(HELP);
     return 0;

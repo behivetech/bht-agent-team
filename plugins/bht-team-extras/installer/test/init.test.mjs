@@ -41,6 +41,21 @@ test("outside a git repository, init stops and says how to start one", async () 
   assert.match(errors, /gh repo create/);
 });
 
+// Claude Code's own untracked worktrees live under .claude/worktrees/: they are not a change init would mix in.
+const dirtyOnly = (dirty) => ({ ...REPO, "git -C /repo status --porcelain": (args) => ({ stdout: args.includes("--untracked-files=no") ? dirty : "?? .claude/worktrees/\n" }) });
+
+test("untracked .claude/worktrees/ does not stop init", async () => {
+  const { code, errors } = await run(["--dry-run"], { programs: dirtyOnly("") });
+  assert.equal(code, 0, errors);
+});
+
+test("a real uncommitted change to a tracked file under .claude/ still stops init", async () => {
+  const { code, errors, system } = await run(["--yes"], { programs: dirtyOnly(" M .claude/settings.json\n") });
+  assert.equal(code, 1);
+  assert.match(errors, /uncommitted changes to tracked files under \.claude\/ or \.github\//);
+  assert.deepEqual(wrote(system), []);
+});
+
 test("--dry-run prints the whole manifest and changes nothing", async () => {
   const { code, system, text } = await run(["--dry-run"]);
   assert.equal(code, 0);
