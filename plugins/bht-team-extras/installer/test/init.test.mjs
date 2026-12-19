@@ -41,6 +41,21 @@ test("outside a git repository, init stops and says how to start one", async () 
   assert.match(errors, /gh repo create/);
 });
 
+// Claude Code's own untracked worktrees live under .claude/worktrees/: they are not a change init would mix in.
+const dirtyOnly = (dirty) => ({ ...REPO, "git -C /repo status --porcelain": (args) => ({ stdout: args.includes("--untracked-files=no") ? dirty : "?? .claude/worktrees/\n" }) });
+
+test("untracked .claude/worktrees/ does not stop init", async () => {
+  const { code, errors } = await run(["--dry-run"], { programs: dirtyOnly("") });
+  assert.equal(code, 0, errors);
+});
+
+test("a real uncommitted change to a tracked file under .claude/ still stops init", async () => {
+  const { code, errors, system } = await run(["--yes"], { programs: dirtyOnly(" M .claude/settings.json\n") });
+  assert.equal(code, 1);
+  assert.match(errors, /uncommitted changes to tracked files under \.claude\/ or \.github\//);
+  assert.deepEqual(wrote(system), []);
+});
+
 test("--dry-run prints the whole manifest and changes nothing", async () => {
   const { code, system, text } = await run(["--dry-run"]);
   assert.equal(code, 0);
@@ -357,4 +372,13 @@ test("the security packet describes every hook, and says how to uninstall", () =
   assert.match(body, /reverting it won't remove them\. Created by init: `in-progress`\. Already there and reused: `ready`\./);
   assert.match(body, /No hook needs a secret/);
   assert.ok(labels().length > 0);
+});
+
+test("on GitHub, init stops when the default branch can't be read; with no GitHub remote it still uses the current branch", async () => {
+  const unreadable = await run(["--yes"], { programs: { ...REPO, "gh api repos/acme/app --jq .default_branch": { status: 1 } } });
+  assert.equal(unreadable.code, 1);
+  assert.match(unreadable.errors, /default branch could not be read.*--base <branch>/s);
+  assert.deepEqual(wrote(unreadable.system), []);
+  const noGithub = await run(["--yes"], { programs: { ...REPO, "git -C /repo remote get-url origin": { status: 1 } } });
+  assert.equal(noGithub.code, 0, noGithub.errors);
 });

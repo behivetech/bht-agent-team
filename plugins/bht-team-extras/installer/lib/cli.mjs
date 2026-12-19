@@ -11,7 +11,7 @@ const HELP = `The BEhive Tech agent team: a team of AI agents for Claude Code th
 Usage:
   npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--base <name>] [--vendor-anyway] [--yes]
   npx @behivetech/agent-team verify [--live]
-  npx @behivetech/agent-team@latest update
+  npx @behivetech/agent-team@latest update [--yes] [--branch <name>] [--base <name>]
   npx @behivetech/agent-team --version
 
 init      Run inside your repo. Shows every file and line it would add, then, on your yes, copies the
@@ -32,8 +32,10 @@ verify    Checks a repo's copy of the team: the files, each hook doing its job i
   --live      Walk a real sample issue in GitHub; it opens one and closes it again.
 
 update    For the bht-team plugin installed in Claude Code: shows what's new, then updates the plugin
-          (and bht-team-extras, only when it is already installed) and the repo's setup. A repo that
-          carries its own copy uses init --update instead.
+          (and bht-team-extras, only when it is already installed) and the repo's setup. The repo's
+          changes go on a new branch (bht/agent-team-setup-<version>) as one commit and one pull
+          request into the base branch; it asks first, and stops if those files have uncommitted
+          changes or gh isn't signed in. A repo that carries its own copy uses init --update instead.
 
 ${CONTACT}`;
 
@@ -86,7 +88,7 @@ const windowsGuard = (command) => async (flags, system) =>
 const COMMANDS = {
   init: windowsGuard(init),
   verify: windowsGuard(verify),
-  update,
+  update: windowsGuard(update),
   help: async (_flags, system) => {
     system.log(HELP);
     return 0;

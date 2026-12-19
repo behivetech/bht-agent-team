@@ -455,7 +455,7 @@ class Guide(unittest.TestCase):
         self.assertEqual(re.findall(r"^## (.+)$", SETUP, re.M),
                          ["1. Read the repo", "2. Show what you read", "3. Ask what you could not read", "4. The house style",
                           "5. What you refuse to turn off", "6. Show the profile, and write on a yes",
-                          "7. Then the rest of the setup", "Running it again"])
+                          "7. Then the rest of the setup", "8. Put the files on a branch, with a pull request", "Running it again"])
 
     def test_an_old_format_profile_is_read_at_safe_defaults_with_one_line(self):
         old = section("A profile in the old format")
@@ -784,13 +784,21 @@ class Setup(unittest.TestCase):
         for step in ["git --version", "node --version", "npm install -g pnpm", "https://nodejs.org/en/download"]:
             self.assertIn(step, guide, step)
 
+    def test_setup_ends_by_opening_a_branch_and_a_pull_request_for_every_file_it_wrote(self):
+        ending = section("8. Put the files on a branch, with a pull request", SETUP)
+        for phrase in ["Every file setup wrote or changed", "this step asks nothing more", "no branch, no pull request", "`open-pull-request`", "`list-pull-requests`",
+                       "`read-default-branch`", "Never merge it", "never `git add -A`", "Switch back to the branch the person started on",
+                       "merging it is their step", "how to push the branch and open the pull request"]:
+            self.assertIn(phrase, ending)
+        self.assertNotIn("that is the person's step", SETUP)
+
     def test_a_no_to_the_proposed_profile_writes_nothing(self):
         proposal = section("6. Show the profile, and write on a yes", SETUP)
         self.assertIn("Show the whole profile you would write", proposal)
         self.assertIn("one line for each step that is `none`", proposal)
         self.assertIn("**No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed", proposal)
         self.assertIn("two-space indent and one key per line", proposal)
-        self.assertIn("do not commit", proposal)
+        self.assertIn("do not commit yet", proposal)
         # A free-text value that looks like it holds a secret is not written: setup asks for a variable's name.
         for phrase in ["Look at every free-text value too", "`hosting.previewCommand`", "`e2e.previewUrl`",
                        "do not write it", "without repeating the value", "ask for the name of an environment variable"]:
