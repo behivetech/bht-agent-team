@@ -66,7 +66,6 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `e2e.tool` | a tool by name (`playwright`, `cypress`) | e2e-runner | `playwright`: the tool the e2e-runner knows best |
 | `e2e.baseUrlEnv` | the name of an environment variable | e2e-runner | `PLAYWRIGHT_BASE_URL`: the name Playwright configs use most |
 | `e2e.previewUrl` | the address of a preview the owner deployed, with `{branch}` where the branch name goes | e2e-runner | none: runs are local unless an address is given, because a deploy per push spends build minutes |
-| `e2e.label` | a pull request label | `work-issue`, reviewer | none: not every repo starts its end-to-end run from a label |
 | `qa` | `none`, or an object | `qa-release`, qa, `work-issue` | `none`: QA needs a staging site and an account of its own |
 | `qa.app`, `qa.notes` | the app under test by name; the path of the QA notes file | qa | required in the object: QA cannot run with one missing |
 | `qa.baseUrlEnv`, `qa.emailEnv`, `qa.passwordEnv` | the names of the environment variables that hold the staging address and the QA account | qa | required in the object: QA cannot run with one missing |
@@ -144,7 +143,7 @@ The style is on by default. A group that is on is must-fix, and each finding giv
 | `backendLayout` | style | A service is split by business component, then into three layers that depend one way. With it go the conventions the layout carries: one error type handled in one place, one validated config module, structured logs with a correlation id, and tests by layer. | A rule change then touches one component, and the business rules can be tested without a web framework or a database. |
 | `darkFirst` | style | Dark is the default scheme in design and in code, and brand and scheme are switched by a mode or a token, never by a copy. | One version of each screen is drawn and built, and the others follow from the theme. |
 | `performance` | default | A page loads only what it renders, each app keeps a budget that CI checks, and a phone browser is the bar. | A page can pass every desktop check and still be closed by a phone for the memory it takes. |
-| `ciBudget` | default | The CI usage budget: nothing runs on every push, a draft skips CI, end-to-end tests start from their label or by hand, and every job has a time limit and gives way to a newer run. With it go the rules that keep runs few: each check runs once and only on what changed, a label starts only the work it is for, expensive setup runs only for a job that needs it, and a round of fixes is pushed once. | Cost: CI minutes are paid for, and a run nobody reads spends them. |
+| `ciBudget` | default | The CI usage budget: nothing runs on every push, a draft skips CI, end-to-end tests start by hand, and every job has a time limit and gives way to a newer run. With it go the rules that keep runs few: each check runs once and only on what changed, a label starts only the work it is for, expensive setup runs only for a job that needs it, and a round of fixes is pushed once. | Cost: CI minutes are paid for, and a run nobody reads spends them. |
 | `manualDeploys` | default | Nothing deploys on a push or a merge; each deploy is started by hand. | Cost: a build of every branch on every push spends the host's build minutes. |
 | `toolchainPins` | default | The runtime and the package manager are each pinned once, in `package.json`. | Cost: with one pin a CI run fails for the code and not for a version that differs between machines. |
 
@@ -162,7 +161,7 @@ Nine rules have no switch: human gates, rules read from the base branch, issue a
 
 A profile with `"version": 1`, or with no `version`, was written by plugin 2.x. It never blocks work. An agent, skill or hook that meets one:
 
-- reads the keys that kept their name and meaning: `branches.*`, `commands.*`, `e2e.*`, `generators[].*`, `prRules.*`, `compliance.data`, `compliance.regimes`, `compliance.vendors` and `compliance.doc`;
+- reads the keys that kept their name and meaning: `branches.*`, `commands.*`, `e2e.baseUrlEnv`, `e2e.previewUrl`, `generators[].*`, `prRules.*`, `compliance.data`, `compliance.regimes`, `compliance.vendors` and `compliance.doc`;
 - reads `compliance.a11y` as the accessibility level, which is `standards.a11y` now;
 - takes every other key at its default from the tables above. The defaults are the safe side: design, QA and hosting are skipped, no diff leaves for a second opinion, and the house style is on. End-to-end tests are the one optional step an old profile can name: with an `e2e` object they stay on, with Playwright; without one they are skipped like the others;
 - says once, in one line, that the profile is in the old format and that `/bht-team:setup-project` upgrades it.
@@ -298,8 +297,7 @@ A repo that uses every step:
   "e2e": {
     "tool": "playwright",
     "baseUrlEnv": "PLAYWRIGHT_BASE_URL",
-    "previewUrl": "https://app-git-{branch}.example.com",
-    "label": "run-e2e"
+    "previewUrl": "https://app-git-{branch}.example.com"
   },
   "qa": {
     "app": "web",

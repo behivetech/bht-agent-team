@@ -6,9 +6,11 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 
 ## 3.1.0
 
+- **The `run-e2e` label and the profile key `e2e.label` are gone.** No workflow the plugin ships reacted to the label and setup never asked for it, so the agents, the skills and the profile no longer describe it, and new repos no longer get the label. End-to-end runs locally, or against a preview you deployed and gave the address of. A repo whose own CI starts e2e from a label can still say so in its `CLAUDE.md`.
+
 - **Setup checks for git, Node and your package manager.** The plugin runs without them, but the agents need them to branch, install, test and build. When one is missing, `/bht-team:setup-project` says what stops without it and offers to walk you through installing it, with a new setup guide, `dev-tools.md`. The guide also sets git's name and email, which a new computer needs before its first commit. Setup still installs nothing itself, and never waits on them.
 
-**After updating:** nothing to do. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
+**After updating:** nothing to do, except that setup removes `e2e.label` from an older profile when you run it again (it says so in one line); the `run-e2e` label already in a repo can be deleted by hand. Running `/bht-team:setup-project` again checks the tools in a repo that is already set up.
 
 ## 3.0.1
 

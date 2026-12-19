@@ -166,7 +166,7 @@ The profile is written once per repo. The access belongs to the session: a compu
 
 ## An agent that cannot reach the implementation
 
-Some agents run with a fixed list of tools (the reviewer, the security reviewer, QA, the end-to-end runner). When that list holds none of the forms the session has, as in a session whose only way to GitHub is a connector, the agent cannot call an operation itself. Then:
+Some agents run with a fixed list of tools (the reviewer, the security reviewer, QA). When that list holds none of the forms the session has, as in a session whose only way to GitHub is a connector, the agent cannot call an operation itself. Then:
 
 - **What it must read comes in its brief.** The caller runs the read operations (`read-issue`, `read-pull-request`, `read-checks`) and passes the results on. The agent reads the code itself, with git.
 - **What it would write, it returns.** The review, the comment or the label change comes back to the caller, each named with its operation and its inputs. The caller is the main session: it makes the call, under the same rules, because the refusals belong to the operation and not to who calls it.

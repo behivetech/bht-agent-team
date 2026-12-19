@@ -396,7 +396,7 @@ class Rules(unittest.TestCase):
         statuses = named(re.search(r"The names are the status flow of the issue-spec skill: (.+?)\. GitHub", DOC).group(1))
         self.assertEqual(len(statuses), 10)
         self.assertLessEqual(set(statuses), labels)
-        on_pull_requests = {"run-e2e", "qa-review", "qa-passed", "qa-failed"}
+        on_pull_requests = {"qa-review", "qa-passed", "qa-failed"}
         self.assertLessEqual(on_pull_requests, labels)
         self.assertLessEqual(on_pull_requests, set(named(detail("label-pull-request"))))
         self.assertEqual(labels - set(statuses) - on_pull_requests, {"epic"})
