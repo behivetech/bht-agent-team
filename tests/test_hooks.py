@@ -292,6 +292,75 @@ class Guard(HookCase):
                      "package.json", "src/", "biome.json.d/", "src/biome.json/.."]:
             self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
 
+    def test_a_package_json_edit_that_names_a_lint_config_key_is_blocked(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        path = repo.root / "package.json"
+        configs = ['"eslintConfig": {"rules": {}}', '"eslintConfig":{"extends":"x"}', '"prettier": {"semi": false}', '"prettier":"./cfg.js"',
+                   '"prettier": "@acme/prettier-config"', '"lint-staged": {"*.js": "eslint"}', '"stylelint": {"rules": {}}',
+                   '"husky": {"hooks": {}}', '"simple-git-hooks": {"pre-commit": "x"}', '"lint-staged": ["a"]']
+        for tool, field in (("Edit", "new_string"), ("Edit", "old_string"), ("Write", "content"), ("MultiEdit", "edits")):
+            for config in configs:
+                tool_input = {"file_path": str(path), field: [{"old_string": "a", "new_string": config}] if field == "edits" else config}
+                self.assertBlocked(run("guard-lint-config.sh", event(tool, tool_input), project=repo.root), f"{tool} {field} {config}")
+        self.assertBlocked(run("guard-lint-config.sh", event("Write", {"file_path": str(path), "content": '{\n  "name": "x",\n  "eslintConfig": {\n  }\n}'}),
+                               project=repo.root))
+        # Not in a set-up folder, but the repo the file sits in is one.
+        self.assertBlocked(run("guard-lint-config.sh", event("Edit", {"file_path": str(path), "new_string": configs[0]}), project=plain.root))
+        # Dependencies, scripts and other keys of package.json stay editable, and a repo with no profile is left alone.
+        for text in ['"prettier": "^3.2.0"', '"lint-staged": "^15.0.0"', '"husky": "~9.0.0"', '"stylelint": "16.1.0"', '"eslint": "^9"',
+                     '"scripts": {"lint": "eslint ."}', '"name": "prettier-demo"', '"devDependencies": {"prettier": "^3", "husky": "^9"}']:
+            tool_input = {"file_path": str(path), "old_string": "a", "new_string": text}
+            self.assertSilent(run("guard-lint-config.sh", event("Edit", tool_input), project=repo.root), text)
+        self.assertSilent(run("guard-lint-config.sh", event("Edit", {"file_path": str(plain.root / "package.json"), "new_string": configs[0]}),
+                              project=plain.root))
+
+    def test_anything_under_husky_is_blocked(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        for rel in [".husky/pre-commit", ".husky/_/husky.sh", "packages/app/.husky/commit-msg", ".HUSKY/pre-push", ".husky//pre-commit",
+                    "src/../.husky/pre-commit", ".husky\\pre-commit"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{plain.root}/.husky/pre-commit"), project=plain.root))
+        for rel in ["husky/pre-commit", "src/.huskyrc.md", "docs/husky.md"]:
+            self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+
+    def test_the_windows_trailing_dot_and_stream_tricks_name_the_same_file(self):
+        repo = Repo(self, {"version": 2})
+        root = str(repo.root)
+        for path in [f"{root}/eslint.config.js\\.", f"{root}/eslint.config.js.", f"{root}/eslint.config.js...", f"{root}/eslint.config.js. ",
+                     f"{root}/eslint.config.js\\", f"{root}/.prettierrc\\.\\.", f"{root}/.eslintrc.json:stream", f"{root}/.eslintrc::$DATA",
+                     "C:\\work\\app\\eslint.config.js\\.", "C:\\work\\app\\biome.json.", f"{root}/.husky/pre-commit.", f"{root}/.husky\\pre-commit"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(path), project=repo.root), path)
+        for path in [f"{root}/src/a.ts.", f"{root}/notes.", f"{root}/myeslint.config.js."]:
+            self.assertSilent(run("guard-lint-config.sh", edit(path), project=repo.root), path)
+
+    def test_a_symlink_to_a_lint_config_is_that_config(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        config = repo.file("configs/eslint.config.js")
+        notes = repo.file("notes.md")
+        (repo.root / "docs").mkdir()
+        os.symlink(config, repo.root / "docs" / "innocent.txt")
+        os.symlink("../configs/eslint.config.js", repo.root / "docs" / "relative.txt")
+        os.symlink(repo.root / "docs" / "innocent.txt", repo.root / "chain.txt")
+        os.symlink(repo.root / "configs", repo.root / "folder-link")
+        os.symlink("loop-b", repo.root / "loop-a")
+        os.symlink("loop-a", repo.root / "loop-b")
+        os.symlink(notes, repo.root / "eslint.config.mjs")
+        for rel in ["docs/innocent.txt", "docs/relative.txt", "chain.txt", "folder-link/eslint.config.js", "docs/../docs/innocent.txt"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+        # A link outside the repo that points at a config inside it, with the session started elsewhere.
+        outside = pathlib.Path(plain.base, "outside.txt")
+        os.symlink(config, outside)
+        self.assertBlocked(run("guard-lint-config.sh", edit(outside), project=plain.root))
+        # The name alone still decides, whatever the link points at; a loop is judged as typed and does not hang.
+        self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/eslint.config.mjs"), project=repo.root))
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/loop-a"), project=repo.root))
+        # A link to an ordinary file is an ordinary file, and a repo with no profile is left alone.
+        os.symlink(notes, repo.root / "docs" / "to-notes.txt")
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/docs/to-notes.txt"), project=repo.root))
+        plain_config = plain.file("eslint.config.js")
+        os.symlink(plain_config, plain.root / "link.txt")
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{plain.root}/link.txt"), project=plain.root))
+
     def test_a_repo_with_no_profile_is_left_alone(self):
         plain = Repo(self)
         for name in LINT_CONFIGS:

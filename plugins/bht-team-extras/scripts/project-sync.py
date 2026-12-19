@@ -30,7 +30,9 @@ MAX_ISSUES = 100
 MAX_FIELDS = 20
 BATCH = 25  # aliased mutations per GraphQL request
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
-SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# Each component needs a non-dot character: `..` or `.` would be normalised out of the API path
+# (the same rule as the server's mcp/src/repo.ts).
+SLUG = re.compile(r"^(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+/(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+$")
 # Global node ids look like I_kwDOAbc123, PVT_kwHO..., PVTI_lADO...; never echo one.
 NODE_ID = re.compile(r"\b[A-Z]{1,6}_[a-z][A-Za-z0-9_-]{5,}")
 BLOCKED = re.compile(r"GraphQL is not available", re.I)
@@ -303,7 +305,7 @@ def dispatch(repo, payload, wait_seconds=180, poll=5):
              {"ref": base, "inputs": {"request_id": request_id, "payload": json.dumps(payload, separators=(",", ":"))}})
     except Failure as e:
         if e.status == 404:
-            raise Failure(f".github/workflows/{WORKFLOW} is not on {base} in {repo}: run setup-project to add it, then add the BHT_PROJECT_TOKEN secret ({GUIDE}, part E)", "github", 404)
+            raise Failure(f".github/workflows/{WORKFLOW} is not on {base} in {repo}. Whether to add the sync workflow is the owner's decision, so do not add it yourself: tell the owner and ask. If the owner agrees, they add it (and the BHT_PROJECT_TOKEN secret) by following {GUIDE}, part E", "github", 404)
         raise
     project = f'{payload["project"]["owner"]}/{payload["project"]["number"]}'
     result = {"via": "workflow", "project": project, "issues": len(payload["issues"]), "requestId": request_id,

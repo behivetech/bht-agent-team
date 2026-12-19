@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { githubGet, issueComment, issueLabels, issueList, issueRead } from "./tools/issues.js";
+import { postReview, prContext, prDiff } from "./tools/pull-requests.js";
+import { projectSync } from "./tools/projects.js";
+import { codexReview } from "./tools/scripts.js";
 import { checkGetPath, checkLabels, markerLast, reviewerMarkers, unresolvedRequest } from "./guards.js";
 import { humanOnlyLabels, repoSlug } from "./repo.js";
 
@@ -16,6 +24,20 @@ describe("checkLabels", () => {
     expect(() => checkLabels(["in-review"], ["in-progress"])).not.toThrow();
   });
 
+  it("names no command that adds or removes a gate, so a subagent is not handed a bypass", () => {
+    for (const gates of [["design-approved"], ["contract-approved", "design-approved"]]) {
+      let message = "";
+      try {
+        checkLabels(gates, []);
+      } catch (e) {
+        message = String(e);
+      }
+      expect(message).toMatch(/Only a human/);
+      expect(message).toMatch(/owner's to set/);
+      expect(message).not.toMatch(/gh issue edit|gh api|\/labels|-X (POST|DELETE)|without this tool/);
+    }
+  });
+
   it.each(["Design-Approved", "CONTRACT-APPROVED", "design-approved ", " contract-approved"])(
     "refuses the gate spelled %j, since GitHub label names are case-insensitive",
     (label) => {
@@ -25,11 +47,66 @@ describe("checkLabels", () => {
 });
 
 describe("repoSlug", () => {
-  it("accepts owner/name and refuses dot-only components that the URL parser would collapse", () => {
+  const saved = { dir: process.env.CLAUDE_PROJECT_DIR, allow: process.env.BHT_CLI_ALLOWED_REPOS };
+  beforeEach(() => {
+    const dir = mkdtempSync(join(tmpdir(), "bht-origin-"));
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/Acme/Widgets.git"], { cwd: dir });
+    process.env.CLAUDE_PROJECT_DIR = dir;
+    delete process.env.BHT_CLI_ALLOWED_REPOS;
+  });
+  afterEach(() => {
+    for (const [key, value] of [["CLAUDE_PROJECT_DIR", saved.dir], ["BHT_CLI_ALLOWED_REPOS", saved.allow]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it("defaults to origin, and accepts the same repo in any case", () => {
+    expect(repoSlug()).toBe("Acme/Widgets");
     expect(repoSlug("acme/widgets")).toBe("acme/widgets");
+    expect(repoSlug("ACME/WIDGETS")).toBe("ACME/WIDGETS");
+  });
+
+  it("refuses a repo other than origin unless the allow list names it, in any case", () => {
+    expect(() => repoSlug("acme/other")).toThrow(/only on the checkout's own repo \(Acme\/Widgets\)/);
+    expect(() => repoSlug("evil/widgets")).toThrow(/BHT_CLI_ALLOWED_REPOS/);
+    process.env.BHT_CLI_ALLOWED_REPOS = "Acme/Other, third/repo";
+    expect(repoSlug("acme/other")).toBe("acme/other");
+    expect(repoSlug("THIRD/Repo")).toBe("THIRD/Repo");
+    expect(() => repoSlug("acme/fourth")).toThrow(/only on the checkout's own repo/);
+  });
+
+  it("refuses a given repo when the checkout has no origin and nothing is allowed", () => {
+    process.env.CLAUDE_PROJECT_DIR = mkdtempSync(join(tmpdir(), "bht-noorigin-"));
+    expect(() => repoSlug("acme/widgets")).toThrow(/only on the checkout's own repo/);
+    expect(() => repoSlug()).toThrow(/Not a GitHub repo slug/);
+  });
+
+  it("refuses dot-only components that the URL parser would collapse", () => {
+    process.env.BHT_CLI_ALLOWED_REPOS = "o.rg/re.po";
     expect(repoSlug("o.rg/re.po")).toBe("o.rg/re.po");
-    for (const bad of ["../user", "o/..", "./r", "o/.", "o/r/x", "o"]) {
+    for (const bad of ["../user", "o/..", "./r", "o/.", "o/r/x", "o", "../.."]) {
       expect(() => repoSlug(bad)).toThrow(/Not a GitHub repo slug/);
+    }
+  });
+
+  it("is applied by every tool that takes repo, before any network call", async () => {
+    const other = "evil/elsewhere";
+    const calls: Array<() => Promise<unknown>> = [
+      () => prContext(1, other),
+      () => prDiff(1, undefined, other),
+      () => postReview(1, "b", other),
+      () => issueRead(1, other),
+      () => issueList([], "open", other),
+      () => issueComment(1, "b", other),
+      () => issueLabels(1, ["bug"], [], other),
+      () => githubGet(`repos/${other}/pulls`, other),
+      () => projectSync({ project: "acme/3", issues: [1], repo: other }),
+      () => codexReview(1, "normal", false, other),
+    ];
+    for (const call of calls) {
+      await expect(call()).rejects.toThrow(/only on the checkout's own repo/);
     }
   });
 });

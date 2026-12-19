@@ -39,15 +39,41 @@ export function repoRoot(): string {
   return git(["rev-parse", "--show-toplevel"], projectDir()) || projectDir();
 }
 
-/** `owner/name` for the repo: the explicit argument when given, else parsed from `origin`. */
+/** The `owner/name` of the checkout's `origin` remote, or "" when it has none on GitHub. */
+function originSlug(): string {
+  const url = git(["remote", "get-url", "origin"], projectDir());
+  return url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] ?? "";
+}
+
+/**
+ * The repos besides `origin` the server may act on: the comma- or space-separated `owner/name` list
+ * in BHT_CLI_ALLOWED_REPOS, set by the person in the environment Claude Code starts from. Lower case,
+ * since GitHub owner and repo names are case-insensitive.
+ */
+export function allowedRepos(): string[] {
+  return (process.env.BHT_CLI_ALLOWED_REPOS ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((slug) => slug.toLowerCase());
+}
+
+/**
+ * `owner/name` for the repo: parsed from `origin`, or the explicit argument. An argument that names
+ * another repo than `origin` is refused unless BHT_CLI_ALLOWED_REPOS lists it, so a tool call cannot
+ * reach any repo the signed-in person can. Every tool that takes `repo` goes through here.
+ */
 export function repoSlug(given?: string): string {
-  let slug = given ?? "";
-  if (!slug) {
-    const url = git(["remote", "get-url", "origin"], projectDir());
-    slug = url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1] ?? "";
-  }
+  const origin = originSlug();
+  const slug = given || origin;
   if (!SLUG.test(slug)) {
     throw new Error(`Not a GitHub repo slug: "${slug}". Pass repo as owner/name, or run inside a GitHub checkout.`);
+  }
+  const key = slug.toLowerCase();
+  if (given && key !== origin.toLowerCase() && !allowedRepos().includes(key)) {
+    throw new Error(
+      `This server acts only on the checkout's own repo${origin ? ` (${origin})` : ""}, not on ${slug}. ` +
+        "The owner can allow another repo by listing it in BHT_CLI_ALLOWED_REPOS (see the extras README).",
+    );
   }
   return slug;
 }
