@@ -187,6 +187,18 @@ describe("reviewerMarkers", () => {
     }
   });
 
+  it("skips a review that is pending or has no submit time, and still reads a comment", () => {
+    const body = "<!-- bht-reviewer head=" + "c".repeat(40) + " codex=ran -->";
+    const owner = { author_association: "OWNER", body };
+    expect(reviewerMarkers([{ ...owner, state: "PENDING", submitted_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, state: "pending", submitted_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, state: "COMMENTED" }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, state: "COMMENTED", submitted_at: null, created_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, submitted_at: null }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, state: "COMMENTED", submitted_at: "2026-11-04T10:00:00Z" }]).length).toBe(1);
+    expect(reviewerMarkers([{ ...owner, created_at: "2026-11-04T10:00:00Z" }]).length).toBe(1);
+  });
+
   it("ignores a marker that is not the body's last line, such as a quoted review", () => {
     expect(
       reviewerMarkers([{ author_association: "OWNER", body: "> <!-- bht-reviewer head=cccccccccccccccccccccccccccccccccccccccc codex=ran -->\nfixed it", created_at: "x" }]),

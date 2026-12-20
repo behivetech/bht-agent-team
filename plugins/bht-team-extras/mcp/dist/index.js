@@ -36824,6 +36824,9 @@ function reviewerMarkers(items) {
     if (!item.author_association || !TRUSTED.has(item.author_association)) {
       continue;
     }
+    if (isUnsubmittedReview(item)) {
+      continue;
+    }
     const [, head, codex] = MARKER.exec(lastLine(withoutFooter(item.body ?? ""))) ?? [];
     if (head && codex) {
       markers.push({
@@ -36836,6 +36839,7 @@ function reviewerMarkers(items) {
   }
   return markers.sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
 }
+var isUnsubmittedReview = (item) => (item.state !== void 0 || item.submitted_at !== void 0) && (item.state?.toUpperCase() === "PENDING" || !item.submitted_at);
 var withoutFooter = (body2) => body2.replace(/\r\n/g, "\n").replace(FOOTER, "");
 var lastLine = (body2) => (body2.trim().split("\n").at(-1) ?? "").trim();
 function markerLast(body2) {

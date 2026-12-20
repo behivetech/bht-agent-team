@@ -210,9 +210,27 @@ def read_bunfig(path):
     except ImportError:
         fail("%s exists, and this computer's Python is older than 3.11, which cannot read it safely. Nothing was published: use Python 3.11 or newer." % path)
     try:
-        return tomllib.loads(text)
+        data = tomllib.loads(text)
     except ValueError:
         fail("%s is not valid TOML, so the registry bun would use could not be read. Nothing was published." % path)
+    refuse_dollar_keys(data, path)
+    return data
+
+
+def refuse_dollar_keys(node, path):
+    """bun replaces `$NAME` with an environment variable in a key or a table name as well as a value, so a `$` in any key of any
+    bunfig.toml this script reads (a table name is a key too) means it cannot know which setting the key names. A `$` in a value
+    (`token = "$NPM_TOKEN"`) is ordinary and passes."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if "$" in key:
+                fail("%s has `$` in a key or a table name. bun replaces `$NAME` with an environment variable there, so the script "
+                     "cannot be sure which settings the file names, and nothing was published: write the key without `$`, or publish "
+                     "by hand." % path)
+            refuse_dollar_keys(value, path)
+    elif isinstance(node, list):
+        for item in node:
+            refuse_dollar_keys(item, path)
 
 
 def bunfig(root, scope):

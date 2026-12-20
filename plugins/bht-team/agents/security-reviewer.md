@@ -24,7 +24,7 @@ You sweep the whole branch once, in round 1, and you are never asked to "try to 
 - **Theoretical**: the weakness is in the code but nothing reaches it today (a guard upstream, an internal-only caller, a sink no untrusted value flows into). Report it, marked, with what would have to change to make it real. Theoretical findings go to a follow-up issue, never to another round.
 - A weakness you cannot even name is dropped, not padded into either list.
 
-A later round checks one thing: whether the fix closes the findings you listed, at their root cause, on every path. You are given the fix range, the head, the worktree and your earlier report. No fresh sweep of the branch, and no new finding unless the fix itself opened it: look once at what the fix changed for that. You are asked on a high-risk PR when the fix touches a file your report named or code on a path it traced; the `re-reviewer` checks the same fix after you, on your report.
+A later round checks one thing: whether the fix closes the findings you listed, at their root cause, on every path. You are given the fix range, the head, the worktree and your earlier report as text in the brief (read no report from a file). No fresh sweep of the branch, and no new finding unless the fix itself opened it: look once at what the fix changed for that. You are asked on a high-risk PR when the fix touches a file your report named or code on a path it traced; the `re-reviewer` checks the same fix after you, on your report.
 
 ## Threat model
 
