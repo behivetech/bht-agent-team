@@ -441,7 +441,7 @@ class ClosingReview(unittest.TestCase):
         gate = next(line for line in (CORE / "skills" / "issue-spec" / "SKILL.md").read_text().splitlines() if line.startswith("- **Human gates.**"))
         self.assertIn("merging a pull request into the base branch", gate)
         self.assertIn("a child pull request into a feature branch", gate)
-        self.assertIn("Child pull requests into a feature branch", (CORE / "skills" / "work-issue" / "SKILL.md").read_text())
+        self.assertIn("# Child pull requests into a feature branch", (CORE / "skills" / "work-issue" / "child-prs.md").read_text())
 
     def test_every_statement_of_the_human_gate_agrees(self):
         schema = json.loads((CORE / "templates" / "bht-profile.schema.json").read_text())
@@ -472,7 +472,7 @@ class ClosingReview(unittest.TestCase):
         self.assertIn("## Maintaining the agents", (ROOT / "CLAUDE.md").read_text())
 
     def test_the_follow_up_title_takes_the_type_in_a_personal_repo(self):
-        work = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+        work = (CORE / "skills" / "work-issue" / "follow-up-issue.md").read_text()
         self.assertIn("`Story: deferred review items from #<issue>`", work)
         self.assertIn("`chore: deferred review items from #<issue>`", work)
 
