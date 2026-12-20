@@ -29,7 +29,7 @@ CAP = item("**Two fix rounds, then stop.**", "**No new scope during review.**")
 
 class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
     def test_work_issue_runs_the_security_reviewer_beside_the_re_reviewer(self):
-        for needed in ("high-risk PR", "a file the newest security report named (round 1's, or the last re-check's)", "code on a path it traced",
+        for needed in ("high-risk PR", "a file a security report on this pull request named (round 1's, or a re-check's)", "code on a path it traced",
                        "`bht-team:security-reviewer`", "before the re-reviewer", "its own report",
                        "on every path", "looks once for what the fix opened"):
             self.assertIn(needed, RECHECK)
@@ -52,7 +52,7 @@ class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
         self.assertIn("security-reviewer re-checks a fix round that touches what it reported", GUIDE)
         for rel in ("docs/review-and-compliance.md", "plugins/bht-team-extras/cloud/README.md"):
             self.assertIn("security-reviewer", (ROOT / rel).read_text())
-        self.assertIn("it runs again beside the re-reviewer", REVIEWER)
+        self.assertIn("it runs again before the re-reviewer", REVIEWER)
 
 
 class TheCapSaysWhoActsNext(unittest.TestCase):
@@ -85,7 +85,8 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         self.assertIn("`bht-team:security-reviewer`", ROUTING)
         self.assertIn("security re-check", ROUTING)
         self.assertLess(ROUTING.index("`bht-team:security-reviewer`"), ROUTING.index("`bht-team:re-reviewer`"))
-        self.assertIn("before the re-reviewer, unless its report for this head is already written", RECHECK)
+        self.assertIn("before the re-reviewer, every time (a report file already in the scratchpad never stands in for the run", RECHECK)
+        self.assertNotIn("unless its report", RECHECK)
         self.assertIn("give the re-reviewer its path", RECHECK)
 
     def test_the_round_has_two_reports_and_is_clean_only_when_both_are(self):

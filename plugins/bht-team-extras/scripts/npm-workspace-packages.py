@@ -279,12 +279,18 @@ def check_folder_config(root, folder):
             except OSError:
                 continue
             # YAML decodes many escapes inside double quotes (a backslash before a line break joins two lines into one key), and where
-            # a key may start is the whole YAML grammar. So no scanner guesses: a backslash anywhere in the file is refused. TOML and
-            # the .npmrc forms have only the escapes `unescaped` decodes that can spell a letter, and their keys sit on one line.
-            if name.endswith(".yml") and "\\" in text:
-                fail("%s has a backslash in it. YAML decodes a backslash inside quotes, so the script cannot be sure which settings the "
-                     "file names, and nothing was published: write the file without a backslash, move the setting to the repo root, or "
-                     "publish this package by hand." % path)
+            # a key may start is the whole YAML grammar; which escapes bun's own TOML reader decodes is not something this script can
+            # ask. So no scanner guesses: a backslash anywhere in a YAML or TOML file is refused. The .npmrc and .yarnrc forms have only
+            # the escapes `unescaped` decodes that can spell a letter.
+            if name.endswith((".yml", ".toml")) and "\\" in text:
+                fail("%s has a backslash in it. YAML and TOML decode a backslash inside quotes, so the script cannot be sure which "
+                     "settings the file names, and nothing was published: write the file without a backslash, move the setting to the "
+                     "repo root, or publish this package by hand." % path)
+            # npm, pnpm and yarn 1 put an environment variable's value where a key says ${NAME}, so a key can be spelled by one.
+            if "${" in text:
+                fail("%s has `${` in it. A package manager replaces that with an environment variable, in a key as well as a value, so "
+                     "the script cannot be sure which settings the file names, and nothing was published: move the setting to the repo "
+                     "root, or publish this package by hand." % path)
             if re.search(r"registry|scopes", unescaped(text), re.I):
                 fail("%s names a registry (or scopes). A package's own config file is not read by this script's check the way the "
                      "publish may read it, so nothing was published: move the setting to the repo root, or publish this package by hand." % path)
