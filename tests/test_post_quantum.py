@@ -42,9 +42,25 @@ class TheStandardsSection(unittest.TestCase):
         self.assertNotIn("not this section", SECTION)
 
     def test_a_larger_key_is_not_an_answer_and_the_firmware_reason_is_nsa_s_own_words(self):
-        self.assertIn("A larger RSA modulus or a bigger curve is not an answer", SECTION)
+        self.assertIn("A larger RSA modulus or a bigger curve is not an answer to the quantum threat", SECTION)
         self.assertIn("the validation algorithm is not easily updated", SECTION)
         self.assertIn("this skill's own extension, not NSA's words", SECTION)
+
+    def test_the_december_advisory_is_read_and_its_stricter_rule_is_named_not_adopted(self):
+        self.assertIn('"Immediate Actions to Push Toward Post-Quantum" (PP-26-4956, December 2026), the prompt for this section, read in full', SECTION)
+        self.assertIn("leave no default that is not post-quantum", SECTION)
+        self.assertIn("This section does not ask a public service to refuse classical clients", SECTION)
+        self.assertIn("were not read: nothing here is taken from them", SECTION)
+        self.assertNotIn("their text was not checked when it was written", SECTION)
+
+    def test_hardening_drops_weak_groups_and_keeps_the_hybrid_group(self):
+        self.assertIn("the fix is a list that drops those and keeps the hybrid group, never a return to the old list", SECTION)
+        self.assertIn("RFC 10024", SECTION)
+
+    def test_a_new_classical_root_has_a_floor_and_an_inventory_row_has_an_owner(self):
+        self.assertIn("RSA 3072 or P-384 as the base size for roots", SECTION)
+        self.assertIn("is not an answer to the quantum threat", SECTION)
+        self.assertIn("Name the owner of each item in its row", SECTION)
 
     def test_the_sources_say_what_was_read_and_what_was_not(self):
         self.assertIn("Executive Order 14412", SECTION)
