@@ -227,7 +227,7 @@ class SecondOpinionNone(unittest.TestCase):
         return line(self.REVIEWER, "- **`none`**, and also a missing key, no profile on the base, and a profile in the old format:")
 
     def test_the_reviewer_reads_the_key_before_it_weighs_the_risk(self):
-        section = between(self.REVIEWER, "## 6. Second opinion from Codex (once per PR, at the start of round 1)", "## 7. Output")
+        section = between(self.REVIEWER, "## 6. Second opinion (once per PR, at the start of round 1)", "## 7. Output")
         self.assertLess(section.index("Read it before anything else in this section"), section.index("It is **high-risk** when"))
         self.assertIn("`secondOpinion` in the base branch's profile", section)
         self.assertIn("- The profile names the tool, as above.", section)
@@ -243,10 +243,10 @@ class SecondOpinionNone(unittest.TestCase):
         self.assertIn("do not call `codex_review` or `codex-review.sh`, post no `@codex` comment and request no Copilot review", self.none())
         allowed = line(self.REVIEWER, "- Read-only. Allowed:")
         self.assertIn("only when the base branch's profile names a second-opinion tool, the two `@codex` request comments, "
-                      "the Copilot review request of the fallback and `codex-review.sh`", allowed)
+                      "the Copilot review request (the chosen tool, or Codex's fallback) and `codex-review.sh`", allowed)
         # The script refuses for itself, from the base branch, whatever an agent was told.
         script = text("scripts/codex-review.py")
-        self.assertLess(script.index("if not second_opinion_tool(profile):"), script.index('github_get(f"repos/{repo}/pulls/{a.pr}", "application/vnd.github.diff")'))
+        self.assertLess(script.index("tool = second_opinion_tool(profile)"), script.index('github_get(f"repos/{repo}/pulls/{a.pr}", "application/vnd.github.diff")'))
         self.assertIn("with `secondOpinion: none` it asks nobody", text("skills/work-issue/SKILL.md"))
 
     def test_the_permission_is_read_from_nowhere_else(self):
@@ -271,7 +271,7 @@ class SecondOpinionNone(unittest.TestCase):
         app = line(self.REVIEWER, "**The Codex GitHub App**")
         self.assertIn("a repo or an issue with health data never takes this path, and the script's `--scan` refuses it for itself", app)
         script = text("scripts/codex-review.py")
-        self.assertIn("if phi and a.scan:", script)
+        self.assertIn("if phi and a.scan and tool == \"codex\":", script)
         self.assertIn('bool(settings.get("copilotFallback")) and not phi', script)
 
     def test_the_branch_flow_is_read_from_the_profile_alone(self):

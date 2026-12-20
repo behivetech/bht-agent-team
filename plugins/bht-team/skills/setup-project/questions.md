@@ -65,11 +65,18 @@ Then ask: `agent`, `supplied` or `none`?
 
 ## Second opinion
 
-Records `secondOpinion`: `none` or `{ "tool": "codex" }`. Asked only when the extras plugin is installed.
+Records `secondOpinion`: `none`, or an object that names the tool (`codex`, `copilot` or `command`). Always asked. The owner picks from the list; never choose for them, and never write a tool they did not name.
 
-Say what it is: on the changes that warrant it, the reviewer asks a second tool for an outside review, which means the diff is sent to another company. Naming the tool is the permission to send it; `none` means no diff leaves. When the repo declares health data, say that a diff can hold it, that naming the tool is then not enough, and that the HIPAA rules still require an agreement covering the tool, recorded in its row of the compliance doc, before any diff leaves. Propose `none`.
+Say what it is: on the changes that warrant it, the reviewer asks a second tool for an outside review, which means the diff goes to another company. Naming the tool is the permission to send it. Before any tool is asked, a secret scan, a refusal of sensitive paths (`.env*`, keys, SQL dumps, seeds, fixtures) and a size limit run. Then list every choice, with what it sends where:
 
-The Codex budget settings (how many requests a week, a pause date) are the extras plugin's own and live under `extras.codex`. Setup does not ask for them.
+- **`none`** (the default): nothing leaves. The reviewer gives its verdict alone.
+- **`codex`** (needs the extras plugin and the Codex CLI): the diff, without lockfiles, build output, binaries and sensitive paths, goes to OpenAI, with the PR's files at its head (also without those) for context. Setup warns, in these words: Codex's `--sandbox read-only` stops writes, not reads. Codex can read any file the account that runs it can read, not just the exported diff. Then offer the container: Codex runs in Docker and sees only the export and its own sign-in file. It needs Docker installed and running; without Docker, with the container chosen, nothing is sent and the Second opinion line says Docker is needed; without the container, Codex runs with the read access above. Record the answer as `secondOpinion.container` (`true` or `false`). Before the image is built, show the exact command and what it fetches (setup-guides `second-opinion.md`, step 6), and run it only on a yes.
+- **`copilot`** (GitHub only, no program): the reviewer asks GitHub to review the pull request with Copilot. The diff is already on GitHub, so nothing new leaves your repo's host; the checks decide only whether Copilot is asked. It needs Copilot code review enabled for the repo or account.
+- **a command the repo names** (needs the extras plugin): a program on the owner's computer, run with the exported diff folder, with a time limit; what it prints is the review. What it sends where is whatever that program does: ask for the command (the program and its arguments, as a list), say that it is written into the profile and run on every computer that asks for a second opinion, only where `SECOND_OPINION_COMMAND_ALLOWED=1` is set there, and that the diff goes to wherever the program sends it. Record it as `secondOpinion.command`.
+
+When the repo declares health data, say that a diff can hold it, that naming the tool is then not enough, and that the HIPAA rules still require an agreement covering the tool, recorded in its row of the compliance doc, before any diff leaves; and that the Codex GitHub App is never used. Propose `none`. If the owner names a tool, record it.
+
+The Codex budget settings (how many requests a week, a pause date) are the extras plugin's own and live under `extras.codex`. Setup does not ask for them. The walkthrough for each choice is setup-guides `second-opinion.md`.
 
 ## QA
 

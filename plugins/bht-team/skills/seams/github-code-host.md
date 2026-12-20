@@ -43,4 +43,6 @@ The second-opinion step exists only where its tool does, and its tool lives on G
 | Ask Copilot for a review | `gh api -X POST repos/{owner}/{repo}/pulls/N/requested_reviewers -f 'reviewers[]=copilot-pull-request-reviewer[bot]'` | `request_copilot_review` with `pullNumber` | **Cannot.** The server has no tool that asks for a review. |
 | A bot's inline findings on a pull request | `gh api --paginate repos/{owner}/{repo}/pulls/N/comments` | `pull_request_read` with `method` `get_review_comments`, `perPage` 100 and `after` | `github_get` with `repos/<owner>/<repo>/pulls/N/comments?per_page=100&page=<page>` |
 
+The request to Copilot is GitHub's documented REST call for it (a review requested from the user `copilot-pull-request-reviewer[bot]`); GitHub refuses it when Copilot code review is not enabled for the repo or account, and the second-opinion step then says so and tries nothing else. It serves the chosen tool `copilot` and Codex's fallback alike.
+
 The bot's summary comment and the request comments are ordinary comments: `read-pull-request` returns them, and `comment-on-pull-request` posts a request.
