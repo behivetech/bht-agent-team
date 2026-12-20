@@ -57,7 +57,7 @@ The four types work in any tracker; only the way an issue carries its type diffe
 
 The default is that each Story branch starts from the base branch and its PR merges straight into it. A feature branch is the exception, chosen per Feature or Epic.
 
-A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this as "child pull requests into a feature branch": a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run once, on the final PR into the base.
+A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this (work-issue, `child-prs.md`, "Child pull requests into a feature branch"): a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run once, on the final PR into the base.
 
 Use one for either of two reasons:
 

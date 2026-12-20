@@ -1,9 +1,11 @@
 """Holds issue #54: work-issue's rarely used parts live in files beside it, and each is still reached.
 Run: python3 -I -m unittest discover -s tests
 
-Two checks. Each side file is named in SKILL.md, in the section where its trigger belongs, with the condition
-beside it, so deleting a pointer fails here. And every citation of a work-issue section anywhere in the plugin
-resolves to a heading or a bold lead-in in the file it names."""
+Three checks. Each side file is named in SKILL.md section 2 (and where its trigger also applies), with its
+condition beside it, so deleting a pointer fails here. Every citation of a work-issue section in the plugin
+resolves to a heading or bold lead-in of the right file: a citation that names no file must find the section
+in SKILL.md itself, so a rule that moved to a side file cannot hide behind a stale citation. And the section
+names cited inside work-issue's own files resolve too."""
 import re, unittest
 
 from layout import CORE, EXTRAS
@@ -19,6 +21,21 @@ def part(start, end):
 
 
 SECTION_2 = part("## 2. Pick the step from the labels", "| Labels | Step | Agent |")
+
+
+def names(text):
+    """Every heading and bold lead-in of a file, lower-cased, without a closing dot or colon."""
+    found = set()
+    for line in text.splitlines():
+        heading = re.match(r"#+\s+(.*)", line)
+        if heading:
+            found.add(heading.group(1).strip().lower().rstrip(".:"))
+        for lead in re.findall(r"\*\*([^*]+?)\*\*", line):
+            found.add(lead.strip().lower().rstrip(".:"))
+    return found
+
+
+NAMES = {each.name: names(each.read_text()) for each in WORK.glob("*.md")}
 
 
 class EachSideFileIsReached(unittest.TestCase):
@@ -48,12 +65,14 @@ class EachSideFileIsReached(unittest.TestCase):
         self.assertIn("only by a way the reviewer's, security-reviewer's and re-reviewer's tools do not hold", line)
         self.assertIn("before you launch any of them", line)
 
-    def test_a_deferral_or_a_lessons_line_opens_the_follow_up_file(self):
-        review = part("### The review step", "### The closing review")
-        line = self.bullet(review, "follow-up-issue.md")
+    def test_a_deferral_or_a_lessons_line_opens_the_follow_up_file_before_any_row(self):
+        line = self.bullet(SECTION_2, "follow-up-issue.md")
         self.assertIn("defers anything", line)
         self.assertIn("Lessons lines", line)
+        self.assertIn("read `follow-up-issue.md` first", line)
+        self.assertIn("follow-up-issue.md", part("### The review step", "### The closing review"))
         header = (WORK / "follow-up-issue.md").read_text().splitlines()[2]
+        self.assertIn("(section 2)", header)
         self.assertIn("defers anything or a report carries Lessons lines", header)
 
     def test_the_e2e_row_says_what_e2e_covers_and_when_a_verdict_stands(self):
@@ -67,27 +86,16 @@ class EachSideFileIsReached(unittest.TestCase):
                 self.assertIn(f"`{each.name}`", SKILL, each.name)
 
 
-# A citation: `work-issue`, then (within one clause) an optional `file.md`, then a quoted section name.
-CITE = re.compile(r"work-issue(?:'s)?`?[,]?\s*(?:`([\w.-]+\.md)`,?\s*)?[^\"\n.`]{0,40}\"([^\"\n]{4,70})\"")
-FILE_CITE = re.compile(r"work-issue,\s*`([\w.-]+\.md)`")
-
-
-def names(text):
-    """Every heading and bold lead-in of a file, lower-cased, without the closing dot."""
-    found = set()
-    for line in text.splitlines():
-        heading = re.match(r"#+\s+(.*)", line)
-        if heading:
-            found.add(heading.group(1).strip().lower())
-        for lead in re.findall(r"\*\*([^*]+?)\*\*", line):
-            found.add(lead.strip().rstrip(".:").lower())
-    return found
+# A citation outside work-issue: `work-issue`, then (within one clause) an optional `file.md`, then a quoted name.
+CITE = re.compile(r"work-issue(?:'s)?`?,?\s*(?:`([\w.-]+\.md)`,?\s*)?[^\"\n.`]{0,40}\"([^\"\n]{4,70})\"")
+FILE_CITE = re.compile(r"work-issue`?,\s*`([\w.-]+\.md)`")
+# A section named inside work-issue's own files: ("The design step"), or SKILL.md ("The review step") in a header.
+OWN_QUOTE = re.compile(r'\("([A-Z][^"\n]{3,60})"')
+HEADER_CITE = re.compile(r"`skills/work-issue/SKILL\.md` \(([^)]*)\)")
 
 
 class EveryCitationResolves(unittest.TestCase):
-    def test_a_cited_work_issue_section_exists_in_the_file_it_names(self):
-        everywhere = {each.name: names(each.read_text()) for each in WORK.glob("*.md")}
-        every_name = set().union(*everywhere.values())
+    def test_a_cited_work_issue_section_is_in_the_file_it_names(self):
         checked = 0
         for root in (CORE, EXTRAS):
             for path in root.rglob("*"):
@@ -97,8 +105,34 @@ class EveryCitationResolves(unittest.TestCase):
                 for file, section in CITE.findall(body):
                     checked += 1
                     wanted = section.strip().lower().rstrip(".:")
-                    pool = everywhere[file] if file else every_name
-                    self.assertIn(wanted, {name.rstrip(".:") for name in pool}, (str(path), file, section))
+                    target = file or "SKILL.md"  # no file named: the section must be in SKILL.md itself
+                    self.assertIn(target, NAMES, (str(path), file))
+                    self.assertIn(wanted, NAMES[target], (str(path), target, section))
                 for file in FILE_CITE.findall(body):
-                    self.assertIn(file, everywhere, (str(path), file))
-        self.assertGreaterEqual(checked, 4)
+                    checked += 1
+                    self.assertIn(file, NAMES, (str(path), file))
+        self.assertGreaterEqual(checked, 13)
+
+    def test_the_lessons_lines_citations_name_the_file_that_holds_them(self):
+        found = 0
+        for root in (CORE, EXTRAS):
+            for path in root.rglob("*.md"):
+                if WORK in path.parents:
+                    continue
+                for file in re.findall(r"work-issue, `([\w.-]+\.md)`, Lessons lines", path.read_text()):
+                    found += 1
+                    self.assertEqual(file, "follow-up-issue.md", str(path))
+        self.assertGreaterEqual(found, 3)
+
+    def test_the_sections_work_issues_own_files_cite_exist(self):
+        checked = 0
+        for file, own in NAMES.items():
+            body = (WORK / file).read_text()
+            for section in OWN_QUOTE.findall(body):
+                checked += 1
+                self.assertIn(section.lower().rstrip(".:"), NAMES["SKILL.md"], (file, section))
+            for group in HEADER_CITE.findall(body):
+                for section in re.findall(r'"([^"]+)"', group):
+                    checked += 1
+                    self.assertIn(section.lower().rstrip(".:"), NAMES["SKILL.md"], (file, section))
+        self.assertGreaterEqual(checked, 18)
