@@ -4,7 +4,7 @@
 // script's as left for the person to check. Only files this package would have written are removed.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CORE_ROOT, EXTRAS_ROOT } from "./run.mjs";
+import { CORE_ROOT, EXTRAS_ROOT, GIT_ENV } from "./run.mjs";
 
 export const OLD_DIR = ".claude/bht-team";
 export const OLD_MARKER = `${OLD_DIR}/VENDORED`;
@@ -83,8 +83,7 @@ const tree = (system, dir) =>
     return system.isDir?.(path) ? [{ path, dir: true }, ...tree(system, path)] : [{ path }];
   });
 
-/** The environment git runs in: a GIT_DIR or GIT_WORK_TREE inherited from a hook or a script would point it at some other repository. */
-const GIT_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
+/** The environment git runs in, from the `system` the plan was given (a fake one has its own); `capture` clears the same variables for every git call. */
 const gitOptions = (system) => ({ env: Object.fromEntries(Object.entries(system.env ?? process.env).filter(([name]) => !GIT_ENV.includes(name))) });
 const paths = (result) => (result.status === 0 ? new Set(result.stdout.split("\0").filter(Boolean)) : null);
 

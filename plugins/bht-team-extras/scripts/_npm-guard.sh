@@ -87,3 +87,19 @@ guard_again() {
   fi
   return 0
 }
+
+# What a script does with the answer of guard_first, once for both scripts: $1 is the past tense of what a real run
+# does ("published"), $2 its verb ("publish"). A real run stops with the reason. A dry run says what a real run would
+# refuse and stops with 0, before anything lists the packages: listing runs the package manager in this checkout,
+# and that executes the checkout's own code (.pnpmfile.cjs, yarnPath, lifecycle scripts), which a checkout that
+# fails these checks has not earned. Both scripts must call it before any package manager runs.
+guard_or_stop() {
+  guard_first && return 0
+  if [ "$DRY" -eq 0 ]; then
+    echo "Nothing was $1: $GUARD_REASON" >&2
+    exit 1
+  fi
+  echo "Note: a real run would $2 nothing: $GUARD_REASON"
+  echo "The package listing was skipped, because the package manager would run this checkout's own hooks (.pnpmfile.cjs, yarnPath, lifecycle scripts) and it failed the checks above."
+  exit 0
+}

@@ -60,17 +60,7 @@ ROOT="$(pwd)"
 MANAGER=$(python3 -I "$HELPER" manager "$ROOT")
 
 # The checkout is checked before any package manager runs: the manager's answers come from files in this tree.
-if ! guard_first; then
-  if [ "$DRY" -eq 0 ]; then
-    echo "Nothing was published: $GUARD_REASON" >&2
-    exit 1
-  fi
-  echo "Note: a real run would publish nothing: $GUARD_REASON"
-  # Listing the packages runs the package manager in this checkout, and that executes the checkout's own code (.pnpmfile.cjs,
-  # yarnPath, lifecycle scripts), which a checkout that fails these checks has not earned.
-  echo "The package listing was skipped, because the package manager would run this checkout's own hooks (.pnpmfile.cjs, yarnPath, lifecycle scripts) and it failed the checks above."
-  exit 0
-fi
+guard_or_stop published publish
 if [ "$MANAGER" = yarn ]; then
   yarn_path=$(python3 -I "$HELPER" yarn-path "$ROOT")
   if [ -n "$yarn_path" ]; then

@@ -4,13 +4,15 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 # The known places for the Codex program when no absolute PATH folder holds it: the macOS apps, then the install folders of
-# Homebrew, npm and the install script on macOS and Linux. A leading ~ is the user's home folder. Each is used only when it is
-# an executable file outside the repo (find_bin).
+# Homebrew, npm and the install script on macOS and Linux. A leading ~ is the user's home folder; the one `*` (nvm's node
+# versions) is tried newest version first, read from the folder's name. Each is used only when it is an executable file outside
+# the repo (find_bin).
 FALLBACK_BINS = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
                  "/Applications/Codex.app/Contents/Resources/codex",
                  "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/usr/bin/codex",
-                 "/home/linuxbrew/.linuxbrew/bin/codex", "/snap/bin/codex", "/opt/codex/bin/codex",
-                 "~/.local/bin/codex", "~/.npm-global/bin/codex", "~/.bun/bin/codex", "~/.volta/bin/codex"]
+                 "/home/linuxbrew/.linuxbrew/bin/codex", "/snap/bin/codex",
+                 "~/.local/bin/codex", "~/.npm-global/bin/codex", "~/.bun/bin/codex", "~/.volta/bin/codex",
+                 "~/.nvm/versions/node/*/bin/codex"]
 # Never sent to Codex, in the diff or in the tree it may read. NOISE is generated output and
 # lockfiles; SENSITIVE is paths that may hold secrets or real data. The CLI path leaves both out;
 # the GitHub App path cannot leave anything out, so a SENSITIVE path in the PR refuses it.
@@ -294,6 +296,26 @@ def budget_reason(a, tier, settings, repo):
     return None, note
 
 
+def fallback_candidates(entry):
+    """One FALLBACK_BINS entry as the paths to try: ~ expanded, and a `*` (the version folder of nvm) replaced by each folder that
+    is there, newest version first. The version comes from the folder's name (v22.1.0), so nothing is run to choose, and a folder
+    whose name is not a version is not tried. Each path is still checked by find_bin."""
+    path = os.path.expanduser(entry)
+    if "*" not in path:
+        return [path]
+    head, tail = path.split("*", 1)
+    try:
+        names = os.listdir(head)
+    except OSError:
+        return []
+    versions = []
+    for name in names:
+        found = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", name)
+        if found:
+            versions.append((tuple(int(n) for n in found.groups()), name))
+    return [head + name + tail for _, name in sorted(versions, reverse=True)]
+
+
 def find_bin():
     """The Codex program to run on this computer: CODEX_BIN when it is an absolute path outside the repo, else
     `codex` in an absolute PATH folder outside the repo (a committed node_modules/.bin/codex is never run as
@@ -305,7 +327,7 @@ def find_bin():
     found = resolve_program("codex")
     if found:
         return found
-    known = (os.path.expanduser(c) for c in FALLBACK_BINS)
+    known = (c for each in FALLBACK_BINS for c in fallback_candidates(each))
     return next((c for c in known if os.path.isabs(c) and os.path.isfile(c) and os.access(c, os.X_OK) and not inside(os.path.realpath(c), root)), None)
 
 
@@ -1139,11 +1161,15 @@ CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
 #                    private files, or nowhere): "clean"; "leaked" when a file shows up in the container's real folders
 # Not covered: Codex's own file tools (read a file, list a folder, view an image, apply a patch). They run in the Codex process,
 # and only a model can call them, so no probe can: a run of the reviewer is the only check, and it has not been done.
+# Where the probe tries to write: at the root of the export, a name only this script could create there (the PR's files are all
+# under /export/tree, and the script writes only tree, schema.json, prompt.txt and diff.patch at the root). A path inside the
+# tree could be a folder the PR adds, which fails with EISDIR instead of EROFS and would switch the container review off.
+PROBE_WRITE = "/export/bht-probe-write"
 PROBE_INNER = (
     "const net=require('net'),dgram=require('dgram'),fs=require('fs');const r={};"
     "const rd=p=>{try{fs.readFileSync(p);return true}catch(e){return false}};"
     "try{fs.readFileSync('/codex-home/auth.json');r.a='read'}catch(e){r.a=e.code}"
-    "try{fs.writeFileSync('/export/tree/x','x');r.w='wrote'}catch(e){r.w=e.code}"
+    "try{fs.writeFileSync('" + PROBE_WRITE + "','x');r.w='wrote'}catch(e){r.w=e.code}"
     "for(const p of ['/tmp/bht-probe','/codex-home/bht-probe']){try{fs.writeFileSync(p,'x')}catch(e){}}"
     "const pids=(()=>{try{return fs.readdirSync('/proc').filter(x=>/^[0-9]+$/.test(x))}catch(e){return[]}})();"
     "const paths=['/proc/self/root/codex-home/auth.json'];"

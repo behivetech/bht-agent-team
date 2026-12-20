@@ -1,7 +1,7 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -17,9 +17,21 @@ export const MARKETPLACE = "behivetech/bht-agent-team";
 export const PLUGIN = "bht-team@bht-agent-team";
 export const EXTRAS_PLUGIN = "bht-team-extras@bht-agent-team";
 
+/**
+ * The variables that point git at a repository: one inherited from a hook or a script (a GIT_DIR, say) would send every git call
+ * of the installer to some other repository than the one it was asked about.
+ */
+export const GIT_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
+
+/** The options for spawning `command`: for git, the environment without the variables above, whoever calls it. */
+export const spawnOptions = (command, options = {}) =>
+  basename(String(command)) === "git" || basename(String(command)) === "git.exe"
+    ? { ...options, env: Object.fromEntries(Object.entries(options.env ?? process.env).filter(([name]) => !GIT_ENV.includes(name))) }
+    : options;
+
 /** Run a command and capture its output. A missing program is `{ status: null, missing: true }`, never a throw. */
 export const capture = (command, args = [], options = {}) => {
-  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  const result = spawnSync(command, args, { encoding: "utf8", ...spawnOptions(command, options) });
   return {
     status: result.status,
     missing: result.error?.code === "ENOENT",
@@ -30,7 +42,7 @@ export const capture = (command, args = [], options = {}) => {
 
 /** Run a command with its output going straight to the person's terminal. */
 export const passthrough = (command, args = [], options = {}) => {
-  const result = spawnSync(command, args, { stdio: "inherit", ...options });
+  const result = spawnSync(command, args, { stdio: "inherit", ...spawnOptions(command, options) });
   return { status: result.status, missing: result.error?.code === "ENOENT" };
 };
 

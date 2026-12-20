@@ -1053,6 +1053,29 @@ class ContainerSandbox(Harness):
         # Codex's own file tools cannot be called without a model: the probe says so, and the guide does too
         self.assertIn("Codex's own file tools", pathlib.Path(cr.__file__).read_text())
 
+    def test_the_probe_never_writes_to_a_path_the_pull_request_can_fill(self):
+        """The write test must fail with EROFS whatever the PR adds: a folder named like its target would fail it with EISDIR and switch
+        the container review off. Its target is at the export root, where the PR has no files and the script writes only four names."""
+        import re as _re
+        target = _re.search(r"writeFileSync\('(/export/[^']*)','x'\);r\.w=", cr.PROBE_INNER).group(1)
+        self.assertEqual(target, cr.PROBE_WRITE)
+        self.assertRegex(target, r"^/export/[^/]+$", "directly at the export root, never under the PR's tree")
+        self.assertNotIn(target.rsplit("/", 1)[1], {"tree", "schema.json", "prompt.txt", "diff.patch"})
+        # a tree built from a PR that adds `bht-probe-write/` and `x/` still leaves the target free at the root
+        import io, tarfile, tempfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as t:
+            for name in ("x/f", "bht-probe-write/f", "tree/f"):
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                t.addfile(info, io.BytesIO(b"x"))
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = os.path.join(tmp, "export", "tree")
+            os.makedirs(tree)
+            cr.unpack_tree(buf.getvalue(), tree, set())
+            self.assertTrue(os.path.isdir(os.path.join(tree, "x")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "export", target.rsplit("/", 1)[1])))
+
     def test_the_syscall_filter_is_docker_s_pinned_default_plus_exactly_what_the_sandbox_needs(self):
         """#89: no network. The pin is the profile of one moby release (`seccomp_pin.py` names it and the command that refreshes it);
         the file must equal it with the listed calls taken out and the listed additions put at the end."""
@@ -1165,6 +1188,42 @@ class ContainerSandbox(Harness):
                 cr.FALLBACK_BINS, cr.resolve_program, cr.repo_root = saved[0], saved[2], saved[3]
                 os.environ.clear()
                 os.environ.update(saved[1])
+
+    def test_codex_under_nvm_is_found_newest_version_first_and_never_inside_the_repo(self):
+        self.assertNotIn("/opt/codex/bin/codex", cr.FALLBACK_BINS)  # no install documents that folder
+        self.assertIn("~/.nvm/versions/node/*/bin/codex", cr.FALLBACK_BINS)
+        with tempfile.TemporaryDirectory() as home:
+            def put(version, name="codex"):
+                program = pathlib.Path(home, ".nvm", "versions", "node", version, "bin", name)
+                program.parent.mkdir(parents=True, exist_ok=True)
+                program.write_text("#!/bin/sh\n")
+                program.chmod(0o755)
+                return str(program)
+            old, newest, _ten, _other = put("v9.11.2"), put("v22.1.0"), put("v10.0.0"), put("v24.0.0", "node")
+            put("system")  # a folder that is not a version is not tried
+            saved = (cr.FALLBACK_BINS, dict(os.environ), cr.resolve_program, cr.repo_root)
+            cr.FALLBACK_BINS = ["~/.nvm/versions/node/*/bin/codex"]
+            os.environ.pop("CODEX_BIN", None)
+            os.environ["HOME"] = home
+            cr.resolve_program = lambda name, also_outside=(): None
+            cr.repo_root = lambda start=None: "/not/this/folder"
+            try:
+                tried = cr.fallback_candidates(cr.FALLBACK_BINS[0])
+                self.assertEqual([os.path.basename(os.path.dirname(os.path.dirname(p))) for p in tried], ["v24.0.0", "v22.1.0", "v10.0.0", "v9.11.2"],
+                                 "numeric order, newest first (v10 is newer than v9); a version with no codex in it is skipped by find_bin")
+                self.assertEqual(cr.find_bin(), newest)
+                # a repo that holds the home folder (or this folder) is never run from
+                cr.repo_root = lambda start=None: os.path.realpath(home)
+                self.assertIsNone(cr.find_bin())
+            finally:
+                cr.FALLBACK_BINS, cr.resolve_program, cr.repo_root = saved[0], saved[2], saved[3]
+                os.environ.clear()
+                os.environ.update(saved[1])
+
+    def test_the_header_of_the_shell_wrapper_states_the_cap_the_code_applies(self):
+        header = (EXTRAS / "scripts" / "codex-review.sh").read_text()
+        self.assertIn("at most %d in the container" % cr.CONTAINER_TIMEOUT_MAX, header)
+        self.assertEqual(cr.CONTAINER_TIMEOUT_MAX, 440)
 
     def test_the_skip_lines_for_a_missing_program_and_a_refused_argument_name_the_next_step(self):
         code, out = self.go(profile("command", command=["reviewer"]), CLEAN, program=None)

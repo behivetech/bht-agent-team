@@ -3270,7 +3270,13 @@ class NpmPublishing(unittest.TestCase):
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"], repo_setup=self.ahead())
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Note: a real run would change nothing", r.stdout)
+        # Same as the batch script: after a failed guard the listing is skipped, with one line saying so, and no package manager or npm ran.
+        self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("The package listing was skipped")]), 1)
+        self.assertNotIn("would run: npm trust", r.stdout)
+        self.assertEqual(log, [], "no package manager and no npm ran")
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"])
         self.assertEqual(r.stdout.count("would run: npm trust"), 2)
+        self.assertNotIn("listing was skipped", r.stdout)
         # A package that goes elsewhere is not an npmjs setting.
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], registry="https://npm.example.test/")
         self.assertEqual(r.returncode, 1)
@@ -3471,10 +3477,21 @@ class NpmPublishing(unittest.TestCase):
             with self.subTest(file=filename, text=text):
                 r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
                 self.assertEqual(r.returncode, 1, r.stderr)
-                self.assertIn("names a registry", r.stderr)
+                # .npmrc and .yarnrc are decoded and searched; a YAML or TOML file with a backslash in a quoted key is refused outright
+                self.assertIn("backslash inside a quoted key" if filename.endswith((".yml", ".toml")) else "names a registry", r.stderr)
                 self.assertFalse(self.real(log))
         helper = load("npm-workspace-packages")
         self.assertIn("regi" "stry", helper.unescaped("regi\\u0073try"))
+        # The kind: any backslash in a quoted key of YAML or TOML, whichever escape it is (an escaped line break, \\n, \\e, a name the
+        # list of decoded escapes does not hold), whatever precedes the key (a flow mapping, a dotted key, a table header, `?`).
+        for text in ('"regi\\\nstry": x\n', '"reg\\istry": x\n', '{"regi\\u0073try": x}\n', "'regi\\u0073try': x\n", '? "regi\\\n  stry"\n: x\n',
+                     '"regi\\u0073try" = "x"\n', '["regi\\u0073try"]\n', '"a".\"regi\\x73try\" = 1\n', 'a:\n  "b\\ec": 1\n'):
+            with self.subTest(refused=text):
+                self.assertTrue(helper.quoted_key_with_backslash(text), text)
+        for text in ('key: "C:\\path\\value"\n', "# a \\u0073 in a comment, and a don't\nkey: x\n", 'a = """multi \\n line"""\n',
+                     '"plain": "v"\nother: \'it\'\'s\'\n', 'name: x\n'):
+            with self.subTest(allowed=text):
+                self.assertFalse(helper.quoted_key_with_backslash(text), text)
         self.assertEqual(helper.unescaped("save-exact=true\n").count("registry"), 0)
         if sys.version_info >= (3, 11):  # the TOML reader decodes the key itself
             with tempfile.TemporaryDirectory() as root:
