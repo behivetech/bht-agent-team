@@ -17,10 +17,13 @@ export const HOOK_RUNNER = `${NS}/scripts/run-hook.sh`;
 export const IMPORT_LINE = "@bht/STANDARDS.md";
 export const GITIGNORE_LINE = "bht/logs/";
 
+/** The bht-cli server's entry in .mcp.json: the launcher the copy carries. */
+export const MCP_SERVER = { command: "bash", args: [`\${CLAUDE_PROJECT_DIR:-.}/${NS}/mcp/bin/bht-cli.sh`], timeout: 660000 };
+/** What Prettier is told to leave alone: everything in the repo that is the team's generated copy. */
+export const PRETTIER_IGNORE = [`${NS}/`, `${AGENTS_DIR}/`, `.claude/skills/${SKILL_PREFIX}*/`];
+
 /** Every skill is copied, setup-project included: the copied team points to it whenever a repo setting is missing. */
 const LEFT_OUT_SKILLS = new Set();
-/** Release tools of this repo, not hooks or agent tools. */
-const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh"]);
 
 /** A path the team may own: relative, inside one of its own folders, with no way out of them. */
 export const isTeamPath = (path) =>
@@ -262,9 +265,16 @@ export const teamFiles = () => {
   // The hook scripts of the core plugin and the scripts of the extras plugin land in one folder, as before the split.
   const scriptsOf = (root, read) =>
     walk(join(root, "scripts"))
-      .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
+      .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file))
       .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(read(`scripts/${file}`)), executable: true }));
   const scripts = [...scriptsOf(CORE_ROOT, own), ...scriptsOf(EXTRAS_ROOT, extra)].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // The bht-cli server: the launcher and the bundle (dist/index.js has every dependency in it, so the copy needs
+  // no install). It lands as mcp/bundle/index.js because nearly every repo gitignores dist/; the launcher looks
+  // there first. The server finds scripts/ and templates/ beside mcp/, which is the layout here.
+  const server = [
+    ...walk(join(EXTRAS_ROOT, "mcp", "bin")).map((rel) => ({ path: `${NS}/mcp/bin/${rel}`, content: extra(`mcp/bin/${rel}`), executable: true })),
+    { path: `${NS}/mcp/bundle/index.js`, content: extra("mcp/dist/index.js") },
+  ];
   // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
   // /bht-setup-project copies these into the repo itself (CLAUDE.md, the profile guide, the issue form), so
   // they get the same new names as the skills that will read them.
@@ -274,5 +284,5 @@ export const teamFiles = () => {
     { path: `${NS}/ISSUE-WORKFLOW.md`, content: issueWorkflow() },
     { path: `${NS}/GETTING-STARTED.md`, content: gettingStarted() },
   ];
-  return [...agents, ...skills, ...scripts, ...templates, ...docs];
+  return [...agents, ...skills, ...scripts, ...server, ...templates, ...docs];
 };

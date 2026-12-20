@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,16 @@ import { humanOnlyLabels, repoSlug } from "./repo.js";
 describe("checkLabels", () => {
   it("reads the human-only gates from the team's labels.json", () => {
     expect(humanOnlyLabels()).toEqual(["design-approved", "contract-approved"]);
+  });
+
+  it("keeps the two gates whatever the labels file says, and adds the ones it marks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "labels-"));
+    const none = join(dir, "none.json");
+    const more = join(dir, "more.json");
+    writeFileSync(none, "[]");
+    writeFileSync(more, JSON.stringify([{ name: "legal-approved", humanOnly: true }, { name: "bug" }]));
+    expect(humanOnlyLabels(none)).toEqual(["design-approved", "contract-approved"]);
+    expect(humanOnlyLabels(more)).toEqual(["design-approved", "contract-approved", "legal-approved"]);
   });
 
   it("refuses a gate label in either direction", () => {

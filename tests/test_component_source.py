@@ -35,7 +35,9 @@ def between(rel, start, end):
 
 def line(rel, start):
     """The one line of a file that starts with `start`."""
-    found = [each for each in text(rel).splitlines() if each.startswith(start)]
+    # A table row is read by its words, whatever padding the table's alignment gives its cells.
+    found = [re.sub(r" {2,}", " ", each) if each.startswith("|") else each for each in text(rel).splitlines()]
+    found = [each for each in found if each.startswith(start)]
     assert len(found) == 1, (rel, start, len(found))
     return found[0]
 

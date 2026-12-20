@@ -28,7 +28,7 @@ The agent team runs inside Claude Code. A local session can do things a cloud se
 
 **Then add the agent team (once per computer)**
 
-Skip steps 8 to 10 in a repo that carries its own copy of the team (it has a `.claude/bht-team/VENDORED` file). There the team is already in the repo, and its commands have no `bht-team:` prefix: `/work-issue`, `/plan-feature`, `/status`.
+Skip steps 8 to 10 in a repo that carries its own copy of the team (it has a `.claude/bht/manifest.json` file; a copy from the old vendor script, with `.claude/bht-team/VENDORED`, moves to `init` first: docs/updating.md has the steps). There the team is already in the repo, and its commands have no `bht-team:` prefix: `/bht-work-issue`, `/bht-plan-feature`, `/bht-status`.
 
 8. In a Claude Code session (any of the three), type these two commands, one at a time. The `#v<version>` part pins the team to one release; replace `<version>` with the newest number in the changelog, such as `#v2.0.0`.
    ```
