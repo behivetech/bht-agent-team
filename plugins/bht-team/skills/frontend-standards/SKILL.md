@@ -80,7 +80,38 @@ export const StatusChip = ({ active = false, className, styles, children, ...res
 
 `rootProps` carries the class string, `StatusChip--active StatusChip` with the caller's `className` in front, and `childProps("label")` carries `StatusChip__label`. `styles` is the caller's override block: take it out of the props and pass it to `useBlock`, so it never reaches the DOM through `...rest`.
 
-- **Install the two packages together.** `@behivetech/blocks.core` is a dependency of the package that holds the component, and `@behivetech/blocks.builder` a development dependency. The builder depends on the exact version of the core it was built against, so update both in one change. It is built and tested on Node 26 and needs an ES module package (`"type": "module"`). Give the commands a script each, over the folder that holds the blocks: `"block:build": "block build src"` and `"block:check": "block check src"`. Keep those names: the generated files and the builder's messages say `block:build`. Reason: with two versions installed, the builder writes files for one core and the app runs another.
+**On React Native** the same block has a native twin of the component, `status-chip.native.tsx`: Metro takes `<name>.native.tsx` before `<name>.tsx`, so one import name serves both platforms. The native twin of the example (written from the README of the installed `@behivetech/blocks.core`, which wins over this one):
+
+```tsx
+// status-chip.native.tsx
+import { useBlock, type StylesFor } from "@behivetech/blocks.core/native";
+import { Text, View, type ViewProps } from "react-native";
+import { statusChip } from "./status-chip.block";
+
+export interface StatusChipProps extends ViewProps {
+  /** Shows the chip in its highlighted colors */
+  active?: boolean;
+  /** An override block made with `defineBlock`, typed to this component's children and variants */
+  styles?: StylesFor<typeof statusChip>;
+}
+
+/** A small rounded label that marks a status. */
+export const StatusChip = ({ active = false, style, styles, children, ...rest }: StatusChipProps) => {
+  const [rootProps, childProps] = useBlock(statusChip, { active }, { style, styles });
+
+  return (
+    <View {...rest} {...rootProps}>
+      <Text {...childProps("label")}>{children}</Text>
+    </View>
+  );
+};
+```
+
+`useBlock` comes from `@behivetech/blocks.core/native`, and the call is the web's: `(block, variants, options)`. The options take `{ style, styles }` where the web takes `{ className, styles }`, and the component takes React Native's `style` prop where the web takes `className`; `styles` is the same override block on both. The root import is the web's, and the web `useBlock` refuses `style`, so a native renderer never imports from it. `rootProps` and `childProps("label")` hold `style`, an array of the StyleSheet entries the builder wrote (the caller's `style` last), plus the accessibility props and the press, hover and focus handlers the block declares, never a class string: spread them on the host element (`View`, `Text`, `Pressable`). It is a real hook that reads the color scheme, so call it on every render.
+
+`block build` writes `<name>.block.native.ts` as it writes the CSS, and Metro resolves the `./status-chip.block` import to it ahead of `<name>.block.ts`; the rules for generated files below hold for it too. Text on native sits inside a `Text`: a string put straight in a `View` throws on a device. Metro must resolve package `exports` subpaths, which it does by default from React Native 0.79.
+
+- **Install the two packages together.** `@behivetech/blocks.core` is a dependency of the package that holds the component, and `@behivetech/blocks.builder` a development dependency. The builder depends on the exact version of the core it was built against, so update both in one change. It is built and tested on Node 26, and it loads each `<name>.block.ts` as an ES module, so the folder that holds the blocks must sit in a package with `"type": "module"`; without it `block build` fails with "could not run the file". A stock Expo app has no `"type"`, and adding it to the app's `package.json` turns its CommonJS configs (`metro.config.js`, `babel.config.js`) into errors. Two ways to meet it, and the first leaves the app's own configs alone: put the blocks in a folder with its own `package.json` of `{ "type": "module" }` and point the two scripts at that folder; or set `"type": "module"` in the app and rename each CommonJS config to `.cjs` (`metro.config.cjs`, `babel.config.cjs`). Give the commands a script each, over the folder that holds the blocks: `"block:build": "block build src"` and `"block:check": "block check src"`. Keep those names: the generated files and the builder's messages say `block:build`. Reason: with two versions installed, the builder writes files for one core and the app runs another.
 - **The builder writes the styles, and you commit them.** `block build` writes `<name>.block.css` and `<name>.block.native.ts` beside every `<name>.block.ts`. A package that never ships React Native (a Next.js app's own components) says so in its `package.json`, `"blocks": { "native": false }`, and gets the CSS only. Commit the block, the component and every generated file in the same commit, and never edit a generated file: change the block and build again. Reason: the builder is a command, not a bundler plugin, so whoever installs or builds the code needs no build step of their own, and the diff shows the CSS that ships.
 - **`block check` is the gate.** It writes nothing, and it fails when a generated file is missing or is not what `block build` would write now. Run it before handing off, and put it in front of the package's build (`"build": "block check && …"`). Never put `block build` in the build script: it would rewrite a stale file, and the check could never fail. Reason: a generated file that is stale ships yesterday's styles, and only a check that writes nothing can find one. **In every repo:** where a repo uses blocks, a generated file that does not match its block is a wrong result, and is raised as one whatever this group says (the reviewer's item 1), because what ships is then not what the diff shows.
 - **The build checks accessibility.** `block build` measures contrast, the focus style and the target size from the tokens, and an error fails it. So does a variant named like a state (`disabled`, `loading`, `selected`) that does not set the matching `a11y` key. Fix the block, never the check. Reason: the build is the one place where every block is measured the same way, before anyone sees it. **In every repo:** contrast, a visible focus style, target size and the state of a control (disabled, loading, selected) exposed to assistive technology are held to the repo's accessibility target whether or not a builder measures them (Markup and accessibility, below), because an interface some people cannot use is broken for them.
@@ -140,6 +171,8 @@ These are for the BEM `.module.scss` of a component that builds its classes with
 - Accessibility rules run in strict mode (`jsx-a11y` strict). Every image has `alt`; every form control has a label; focus order follows reading order; keyboard works everywhere a mouse does; color never carries meaning alone. Reason: each of these is a way a person is locked out: with no `alt` a screen reader says nothing, with no label a field cannot be told from the next, and with no keyboard path the control does not exist.
 - Headings form an outline. Reason: a screen reader user moves through a page by its headings, and a level that is skipped is a section they cannot find.
 - One `h1` per page. **Group:** `codeShape`. Reason: every page then opens the same way, with the one heading that names it, and nobody has to decide which of two titles is the page's.
+- On React Native a press target is a `Pressable` with its role and a name, never a `View` or `Text` made pressable by hand. Declare the role in the block (`a11y: { role: "button" }`), which `useBlock` hands back as `role`; outside a block, set `accessibilityRole="button"` (`link` for a link). There is no HTML there, so nobody asks for a `button` or an `a` element. Reason: it is the native form of `button` over a `div`: the role and the focus are what a screen reader and a switch user act on, and a hand-made press target has neither.
+- On React Native the screen's one title carries the heading role (`a11y: { role: "heading" }` on the title's child in the block, `accessibilityRole="header"` outside one), and the section titles under it carry it too, so the screen reader's heading list is an outline; React Native has no heading levels, and nobody asks for an `h1`. **Group:** `codeShape`. Reason: it is the native form of the one `h1`: every screen opens with the one title that names it, and a screen reader user finds the sections by their headings. `review-lessons`, "React Native is not the web", has the other native differences.
 
 ## Text, styles and tokens
 

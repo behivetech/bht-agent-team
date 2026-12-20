@@ -73,7 +73,7 @@ Then tell the agent you've installed them. Setup checks again and carries on.
   ```
   curl -fsSL https://get.pnpm.io/install.sh | sh -
   ```
-- **node prints v25 or lower:** that Node is older than what the house style's block builder and the team's repo setup need, which is Node 26. Install Node 26 as in step 6. With nvm, run `nvm install 26 && nvm alias default 26`; with a Mac installer, download the Node 26 one and run it over the old one. Then open a new terminal and run `node --version` again.
+- **node prints v25 or lower:** that Node is older than what the team sets repos up for, which is Node 26, the one the house style's block builder needs. Install Node 26 as in step 6. With nvm, run `nvm install 26 && nvm alias default 26`; with a Mac installer, download the Node 26 one and run it over the old one. Then open a new terminal and run `node --version` again.
 - **Please tell me who you are** when something commits: git doesn't know your name yet. Do step 4.
 - **xcode-select: error: command line tools are already installed:** git is already there. Run `git --version` to see it.
 
