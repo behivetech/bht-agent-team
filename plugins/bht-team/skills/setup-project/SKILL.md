@@ -162,7 +162,7 @@ Setup changes files in the person's repo, so it does not stop with them lying in
 
 With no code host or no sign-in (the repo has no `origin` on a host, `open-pull-request` is not supported, or the push fails), still make the commit on the branch and switch back, then say in plain words how to push the branch and open the pull request when they can (`git push -u origin <branch>`, then the code host's page for the branch).
 
-**A post-quantum report is not part of setup.** Setup never runs it. When the owner asks where the repo stands on post-quantum transport, list the hosts the repo calls (read from `.env.example`, config and docs; never guess one) and give them the extras plugin's `pq-handshake.sh host[:port]...` to run: it prints the TLS group each host negotiates and changes nothing (extras-scripts skill). Reading its output against the inventory in security-standards ("Post-quantum") is the next step.
+**A post-quantum report is not part of setup.** Setup never runs it. When the owner asks where the repo stands on post-quantum transport, list the hosts the repo's base branch already names (`.env.example`, config, docs; never guess one, and never a host only a diff adds) and give them the extras plugin's `pq-handshake.sh host[:port]...` to run: it prints, per host, post-quantum or classical key exchange and whether the certificate verifies, and changes nothing (extras-scripts skill). Reading its output against the inventory in security-standards ("Post-quantum") is the next step.
 
 ## Running it again
 

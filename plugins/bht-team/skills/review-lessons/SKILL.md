@@ -110,7 +110,12 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 
 ## A hardening change keeps the defaults it did not mean to remove
 
-- A change that pins a TLS cipher or group list, a `minVersion`, a runtime or a library version must not remove a protection the default gave (the hybrid key exchange `X25519MLKEM768` is the case today); check the result the connection negotiates (`openssl s_client … -brief`), not the config that was set. [security-standards]
+- A change that pins a TLS cipher or group list, a `minVersion`, a runtime or a library version must not remove a protection the default gave (the hybrid key exchange `X25519MLKEM768` is the case today); check the result the connection negotiates (`openssl s_client … -brief`), not the config that was set.
+
+## Say what a test or an exemption really covers
+
+- A parser of a tool's output is tested against output captured from a real run of each outcome, never against output written to match the parser. [pq-handshake.sh]
+- An exemption written for one threat names that threat, not only the algorithm, or it hides misuse an older rule still catches. [security-standards/SKILL.md]
 
 ## What the page actually loads
 

@@ -1,38 +1,63 @@
 """Holds issue #41: the security standards carry a short post-quantum section written as checks against a diff,
-review-lessons carries the hardening lesson, and a report-only script prints the negotiated TLS group of a host.
-Run: python3 -I -m unittest discover -s tests"""
+review-lessons carries the hardening lesson, and a report-only script prints the key exchange a host negotiates.
+The script's tests replay what `openssl s_client -brief` really printed (tests/fixtures/pq-handshake/*.txt, each
+captured from a real run against a local `openssl s_server` limited to one group, or a TLS 1.2-only one, and one
+public host), never output written to match the parser. Run: python3 -I -m unittest discover -s tests"""
 import os, pathlib, re, stat, subprocess, tempfile, unittest
 
-from layout import CORE, EXTRAS, script as find_script
+from layout import CORE, EXTRAS, ROOT, script as find_script
 
 STANDARDS = (CORE / "skills" / "security-standards" / "SKILL.md").read_text()
 LESSONS = (CORE / "skills" / "review-lessons" / "SKILL.md").read_text()
 CI = (CORE / "skills" / "ci-cd-standards" / "SKILL.md").read_text()
 SETUP = (CORE / "skills" / "setup-project" / "SKILL.md").read_text()
+SEC_AGENT = (CORE / "agents" / "security-reviewer.md").read_text()
+CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 EXTRAS_SCRIPTS = (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text()
 SECTION = STANDARDS[STANDARDS.index("## Post-quantum"):]
 SCRIPT = find_script("pq-handshake.sh")
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures" / "pq-handshake"
+EXEMPTION = ("AES-256, SHA-2, HMAC and shared-key tokens need no change for post-quantum reasons; misuse (mode, key strength, "
+             "password storage, comparison, token algorithm checks) is still a finding under Cryptographic failures.")
 
 
 class TheStandardsSection(unittest.TestCase):
     def test_pins_that_drop_the_hybrid_group_are_flagged_with_the_reason(self):
-        for word in ("cipher list", "groups list", "`minVersion`", "`maxVersion`", "X25519MLKEM768", "`ecdhCurve`", "replaces the library's default"):
+        for word in ("cipher list", "groups list", "`minVersion`", "`maxVersion`", "X25519MLKEM768", "SecP256r1MLKEM768", "`ecdhCurve`", "replaces the library's default"):
             self.assertIn(word, SECTION)
+
+    def test_a_runtime_that_cannot_offer_a_hybrid_group_is_a_question_not_must_fix(self):
+        self.assertIn('ask for the reason and the "waits on the vendor" row instead of must-fix', SECTION)
 
     def test_runtime_pins_are_flagged(self):
         self.assertIn("Runtime pins", SECTION)
         self.assertIn("outbound TLS", SECTION)
         self.assertIn("OpenSSL 3.5", SECTION)
 
-    def test_new_rsa_or_ec_keys_ask_for_agility_and_symmetric_crypto_is_left_alone(self):
-        self.assertIn("crypto", SECTION.lower())
+    def test_new_rsa_or_ec_keys_ask_for_agility(self):
         self.assertIn("is replaced", SECTION)
-        self.assertRegex(SECTION, r"AES-256, SHA-384 and SHA-512, HMAC and shared-key tokens")
-        self.assertIn("is wrong", SECTION)
 
-    def test_third_party_endpoints_come_with_a_handshake_test(self):
-        self.assertIn("openssl s_client -connect HOST:443 -servername HOST -tls1_3 -brief", SECTION)
-        self.assertIn("Negotiated TLS1.3 group: X25519MLKEM768", SECTION)
+    def test_the_exemption_is_limited_to_post_quantum_and_points_to_the_misuse_row(self):
+        self.assertIn(EXEMPTION, SECTION)
+        self.assertIn("Cryptographic failures row above", SECTION)
+        self.assertNotIn("is wrong", SECTION)
+        self.assertIn("| Cryptographic failures |", STANDARDS)
+
+    def test_the_same_exemption_is_worded_the_same_in_every_place(self):
+        for text in (SEC_AGENT, CHANGELOG):
+            self.assertIn(EXEMPTION.rstrip("."), text)
+        self.assertNotIn("never are", SEC_AGENT)
+
+    def test_third_party_endpoints_come_with_a_handshake_test_that_reads_both_outputs(self):
+        self.assertIn("openssl s_client -connect 'HOST:443' -servername 'HOST' -tls1_3 -brief -verify_hostname 'HOST' </dev/null", SECTION)
+        self.assertIn("Negotiated TLS1.3 group:", SECTION)
+        self.assertIn("Peer Temp Key:", SECTION)
+        self.assertIn("`MLKEM`", SECTION)
+
+    def test_hosts_come_from_the_base_branch_and_a_diffs_host_is_never_connected_to(self):
+        self.assertIn("only from the base branch", SECTION)
+        self.assertIn("single-quoted", SECTION)
+        self.assertIn("Never connect to a host a diff adds", SECTION)
 
     def test_harvest_now_decrypt_later_is_named(self):
         self.assertIn("harvest now, decrypt later", SECTION)
@@ -46,78 +71,128 @@ class TheStandardsSection(unittest.TestCase):
         for area in ("Transport in", "Transport out", "Tokens and signatures", "Data at rest", "Vendors"):
             self.assertIn(area, areas)
 
-    def test_it_cites_primary_sources_and_the_nist_dates(self):
+    def test_it_cites_nist_with_its_dates_and_the_heading_cites_only_what_was_read(self):
         self.assertIn("NIST IR 8547 (final, October 2026)", SECTION)
-        self.assertIn("deprecates RSA", SECTION)
         self.assertIn("after 2030", SECTION)
         self.assertIn("after 2035", SECTION)
+        self.assertNotIn("PP-26-4956)", SECTION.splitlines()[0])
 
     def test_the_section_stays_short(self):
-        self.assertLess(len(SECTION.splitlines()), 30)
+        self.assertLess(len(SECTION.splitlines()), 32)
+
+    def test_the_skill_description_names_post_quantum_so_it_loads_for_it(self):
+        self.assertIn("post-quantum", STANDARDS.splitlines()[2])
 
 
 class TheOtherFiles(unittest.TestCase):
-    def test_review_lessons_carries_the_hardening_lesson(self):
+    def test_review_lessons_carries_the_lessons(self):
         self.assertIn("must not remove a protection the default gave", LESSONS)
-        self.assertIn("negotiates", LESSONS)
+        self.assertIn("never against output written to match the parser", LESSONS)
+        self.assertIn("names that threat, not only the algorithm", LESSONS)
 
-    def test_ci_standards_names_the_runtime_pin_effect(self):
-        self.assertIn("post-quantum key exchange", CI)
+    def test_the_ci_pointer_holds_whether_or_not_the_toolchain_group_is_on(self):
+        line = next(l for l in CI.splitlines() if "post-quantum key exchange" in l)
+        self.assertIn("Holds in every repo, whatever `toolchainPins` says", line)
+        # and it sits after the group's rules, outside the list
+        self.assertGreater(CI.index(line), CI.index("## One pin for the toolchain"))
+        self.assertLess(CI.index(line), CI.index("## Reviewing a CI/CD change"))
+        self.assertFalse(line.startswith("- "))
 
     def test_setup_reports_but_never_runs_the_script(self):
         self.assertIn("pq-handshake.sh", SETUP)
         self.assertIn("Setup never runs it", SETUP)
         self.assertIn("pq-handshake.sh", EXTRAS_SCRIPTS)
 
+    def test_every_list_of_the_extras_scripts_and_of_what_the_standards_cover_names_the_new_things(self):
+        self.assertIn("pq-handshake", (EXTRAS / "README.md").read_text())
+        self.assertIn("pq-handshake", (ROOT / "docs" / "repository-layout.md").read_text())
+        for path in (ROOT / "docs" / "the-team.md", ROOT / "docs" / "review-and-compliance.md", CORE / "agents" / "reviewer.md"):
+            self.assertIn("post-quantum transport", path.read_text(), path.name)
+
+
+def link_tools(folder, *tools):
+    """Make the system programs the script needs reachable in a PATH that holds only `folder`."""
+    for tool in tools:
+        for where in ("/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"):
+            if (pathlib.Path(where) / tool).exists():
+                (pathlib.Path(folder) / tool).symlink_to(pathlib.Path(where) / tool)
+                break
+
+
+TOOLS = ("timeout", "sed", "awk", "tr", "head", "grep", "cat")
+
 
 class TheHandshakeScript(unittest.TestCase):
-    def run_script(self, *args, path=None):
-        env = dict(os.environ)
-        if path is not None:
-            env["PATH"] = path
-        return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env)
-
-    def fake_openssl(self, folder, version, output):
+    def fake_openssl(self, folder, version, capture):
+        """An `openssl` that answers `version` and replays a captured s_client run on stderr, nothing on stdout."""
         fake = pathlib.Path(folder) / "openssl"
-        fake.write_text(f'#!/bin/sh\nif [ "$1" = version ]; then echo "OpenSSL {version} 1 Jan 2026"; exit 0; fi\ncat <<\'X\'\n{output}\nX\n')
+        fake.write_text('#!/bin/sh\nif [ "$1" = version ]; then echo "%s"; exit 0; fi\ncat "%s" >&2\n' % (version, FIXTURES / capture))
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
 
-    def with_fake(self, version, output, *args):
+    def run_with(self, capture, *args, version="OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"):
         with tempfile.TemporaryDirectory() as folder:
-            self.fake_openssl(folder, version, output)
-            return self.run_script(*args, path=f"{folder}:/usr/bin:/bin")
+            self.fake_openssl(folder, version, capture)
+            link_tools(folder, *TOOLS)
+            return subprocess.run(["/bin/bash", str(SCRIPT), *args], capture_output=True, text=True, env={"PATH": folder})
 
-    def test_it_is_executable_and_changes_nothing(self):
+    def test_it_is_executable_and_writes_nothing(self):
         self.assertTrue(os.access(SCRIPT, os.X_OK))
-        text = SCRIPT.read_text()
-        self.assertNotRegex(text, r"\brm\b|\bgit\b|>>|\bcurl\b|\bsed -i\b")
+        self.assertNotRegex(SCRIPT.read_text(), r"\brm\b|\bgit\b|>>|\bcurl\b|\bsed -i\b")
+
+    def test_each_real_outcome_is_read_correctly(self):
+        cases = {
+            "hybrid.txt": "post-quantum (X25519MLKEM768); certificate NOT verified (self-signed certificate)",
+            "other-hybrid.txt": "post-quantum (SecP256r1MLKEM768); certificate NOT verified (self-signed certificate)",
+            "classical-x25519.txt": "classical only (X25519); certificate NOT verified (self-signed certificate)",
+            "classical-p256.txt": "classical only (prime256v1); certificate NOT verified (self-signed certificate)",
+            "public-verified.txt": "post-quantum (X25519MLKEM768); certificate ok",
+        }
+        for capture, want in cases.items():
+            with self.subTest(capture):
+                r = self.run_with(capture, "host.example")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(), f"host.example:443: {want}")
+
+    def test_a_tls12_only_server_and_a_refused_connection_are_no_tls13(self):
+        for capture in ("tls12-only.txt", "refused.txt"):
+            with self.subTest(capture):
+                r = self.run_with(capture, "host.example:8443")
+                self.assertEqual(r.stdout.strip(), "host.example:8443: no TLS 1.3 handshake (no TLS 1.3 session)")
 
     def test_no_arguments_is_a_usage_error(self):
-        self.assertEqual(self.run_script().returncode, 2)
+        self.assertEqual(self.run_with("hybrid.txt").returncode, 2)
 
-    def test_an_old_openssl_is_refused_because_its_result_means_nothing(self):
-        r = self.with_fake("3.4.1", "x", "example.com")
+    def test_an_old_openssl_and_libressl_are_refused(self):
+        for version in ("OpenSSL 3.4.1 11 Feb 2025 (Library: OpenSSL 3.4.1 11 Feb 2025)", "LibreSSL 3.9.0"):
+            with self.subTest(version):
+                r = self.run_with("hybrid.txt", "host.example", version=version)
+                self.assertEqual(r.returncode, 2)
+                self.assertEqual(r.stdout, "")
+
+    def test_without_timeout_it_refuses_to_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.fake_openssl(folder, "OpenSSL 3.5.0 8 Apr 2025", "hybrid.txt")
+            link_tools(folder, *(t for t in TOOLS if t != "timeout"))
+            r = subprocess.run(["/bin/bash", str(SCRIPT), "host.example"], capture_output=True, text=True, env={"PATH": folder})
         self.assertEqual(r.returncode, 2)
-        self.assertIn("3.5 or newer", r.stderr)
+        self.assertIn("no timeout", r.stderr)
 
-    def test_hybrid_is_reported(self):
-        r = self.with_fake("3.5.0", "Protocol version: TLSv1.3\nNegotiated TLS1.3 group: X25519MLKEM768", "example.com")
-        self.assertEqual(r.stdout.strip(), "example.com: hybrid (X25519MLKEM768)")
+    def test_a_bad_endpoint_is_skipped_quoted_and_never_forges_a_report_line(self):
+        r = self.run_with("hybrid.txt", "a\nhost.example:443: post-quantum (X25519MLKEM768)", "-evil", "a.b:443:5432", "ok.example")
+        lines = r.stdout.splitlines()
+        self.assertEqual(len(lines), 4, r.stdout)
+        self.assertTrue(all(line.startswith("skipped") for line in lines[:3]))
+        self.assertTrue(lines[3].startswith("ok.example:443: post-quantum"))
 
-    def test_classical_is_reported(self):
-        r = self.with_fake("4.1.0", "Protocol version: TLSv1.3\nNegotiated TLS1.3 group: X25519", "api.example.com:8443")
-        self.assertEqual(r.stdout.strip(), "api.example.com:8443: classical only (X25519)")
-
-    def test_no_tls13_is_reported(self):
-        r = self.with_fake("3.5.0", "connect:errno=111", "example.com")
-        self.assertIn("no TLS 1.3 handshake", r.stdout)
-
-    def test_a_bad_endpoint_is_skipped_not_passed_to_openssl(self):
-        r = self.with_fake("3.5.0", "Negotiated TLS1.3 group: X25519MLKEM768", "bad host;x", "-evil", "ok.example.com")
-        lines = r.stdout.strip().splitlines()
-        self.assertIn("skipped", lines[0])
-        self.assertIn("skipped", lines[1])
-        self.assertEqual(lines[2], "ok.example.com: hybrid (X25519MLKEM768)")
+    def test_what_the_server_sends_is_never_printed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fake = pathlib.Path(folder) / "openssl"
+            fake.write_text('#!/bin/sh\nif [ "$1" = version ]; then echo "OpenSSL 3.5.0"; exit 0; fi\nprintf "Protocol version: TLSv1.3\\nPeer Temp Key: X25519, 253 bits\\nVerification: OK\\n" >&2\necho "ATTACKER TEXT"\n')
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            link_tools(folder, *TOOLS)
+            r = subprocess.run(["/bin/bash", str(SCRIPT), "host.example"], capture_output=True, text=True, env={"PATH": folder})
+        self.assertNotIn("ATTACKER", r.stdout)
+        self.assertEqual(r.stdout.strip(), "host.example:443: classical only (X25519); certificate ok")
 
 
 if __name__ == "__main__":
