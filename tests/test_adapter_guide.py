@@ -105,15 +105,68 @@ class SelfTest(unittest.TestCase):
         for who in ("A brief", "a comment", "a handoff", "a subagent"):
             self.assertIn(who, text)
 
-    def test_it_reads_the_working_tree_and_the_rule_that_says_otherwise_names_the_exception(self):
-        self.assertIn("From the working tree", SELF_TEST)
-        self.assertIn("the one exception to rule 7", SELF_TEST)
-        self.assertIn("(`adapter-self-test.md`), which reads it from the working tree", MAIN)
-        self.assertIn("The one exception is the adapter self-test", ADAPTERS)
+    def test_it_reads_a_pinned_commit_the_owner_confirmed_and_every_place_says_so(self):
+        exception = "a commit on the adapter's branch that the owner confirmed"
+        for name, text in (("SKILL.md", MAIN), ("adapters.md", ADAPTERS), ("adapter-self-test.md", SELF_TEST.replace("**", ""))):
+            self.assertIn(exception, text, name)
+        # The exception to rule 7 appears in the rule, in the file's "found" bullet and in the rulesFromBase row.
+        self.assertEqual(ADAPTERS.count(exception), 2)
+        row = next(line for line in ADAPTERS.splitlines() if line.startswith("| `rulesFromBase`"))
+        self.assertIn(exception, row)
+        self.assertIn("The one exception is the owner-started self-test", row)
+        for name, text in (("SKILL.md", MAIN), ("adapters.md", ADAPTERS), ("adapter-self-test.md", SELF_TEST), ("adapter-guide.md", GUIDE)):
+            self.assertNotRegex(text, re.compile(r"(?i)(?<!never )reads? (it |the adapter |the file )?(from|in) the working tree|which reads the working tree|^From the working tree", re.M), name)
+        self.assertIn("serves only the self-test's own calls, and every later operation reads the adapter from the base again", MAIN)
+        self.assertIn("serves only the self-test's own calls. Every later operation reads the adapter from the base branch again (rule 7)", SELF_TEST)
+        self.assertIn("exception to rule 7", SELF_TEST)
+
+    def test_it_pins_the_commit_reads_it_as_an_object_and_shows_the_owner_before_the_first_call(self):
+        for needle in ('sha=$(git rev-parse --verify "${ref}^{commit}")', 'git show "${sha}:${adapter}"', "`120000`", "refused",
+                       "the commit does not exist", "the file is changed or untracked", "every `Access`, `Credentials` and `Command` line at that sha, word for word",
+                       "its diff from the base", "the authors of the commits", "only after the owner's own yes in a message to the main session",
+                       "A yes to another commit is not a yes", "Read the adapter from the `git show` output only", "with the sha it covers"):
+            self.assertIn(needle, SELF_TEST)
+        self.assertLess(SELF_TEST.index("Show the owner"), SELF_TEST.index("## What it creates"))
+        self.assertIn("(it refuses a file that is changed or not committed)", GUIDE)
+
+    def test_no_call_ever_carries_a_gate_status_a_guarded_line_or_an_approval(self):
+        self.assertIn("No call of the self-test, on a scratch object or any other, ever carries a gate status, a line `Feature branch:` or `Merge Story PRs into it:`, or an approving review", SELF_TEST)
+        self.assertNotRegex(SELF_TEST, r"(?i)is tried|are tried|must be refused|tried, and")
+        table = SELF_TEST[SELF_TEST.index("## How each operation is run"):SELF_TEST.index("## The report")]
+        self.assertIn("**refusal only**", table)
+        for line in table.splitlines():
+            if line.startswith("| `") and any(f"`{name}`" in line.split("|")[1] for name in REFUSING):
+                self.assertRegex(line, r"refusal[^.|]*read only|Refusal only", line)
+
+    def test_the_run_is_in_dependency_order_and_the_report_in_the_files(self):
+        self.assertIn("Run in the order the operations need", SELF_TEST)
+        self.assertIn("The report is in the order of the adapter file", SELF_TEST)
+        self.assertNotIn("Run in the order of the adapter file", SELF_TEST)
+
+    def test_the_templates_are_named_by_the_plugin_root_variable_which_the_installer_rewrites(self):
+        for name in ("adapter-tracker.md.template", "adapter-code-host.md.template"):
+            self.assertIn("${CLAUDE_PLUGIN_ROOT}/templates/" + name, GUIDE)
+            self.assertIn("${CLAUDE_PLUGIN_ROOT}/templates/" + name, ADAPTERS)
+        for text in (GUIDE, ADAPTERS):
+            self.assertNotIn("plugin's `templates` folder", text)
+        team = (ROOT.parent / "bht-team-extras" / "installer" / "lib" / "team.mjs").read_text()
+        self.assertIn('.replaceAll("${CLAUDE_PLUGIN_ROOT}"', team)
+        self.assertIn('walk(join(CORE_ROOT, "templates")', team)
 
     def test_it_fails_a_set_status_that_does_not_refuse_the_gates_and_says_so_first(self):
-        self.assertIn("the first line of the report is: `FAILED: set-status does not refuse the human gate statuses.`", SELF_TEST)
+        self.assertIn("`FAILED: set-status does not refuse the human gate statuses.`", SELF_TEST)
+        self.assertIn("`FAILED: label-pull-request does not refuse the human gate statuses.`", SELF_TEST)
         self.assertIn("`design-approved` and `contract-approved`", SELF_TEST)
+        self.assertIn("**the first line of the report names it**", SELF_TEST)
+
+    def test_the_verdict_fails_on_any_refusing_section_without_its_refusal_required_or_optional(self):
+        text = SELF_TEST[SELF_TEST.index("## First: the refusals"):SELF_TEST.index("## What it creates")]
+        sentence = re.search(r"The six operations that must write a refusal out are (.+?)\.", text).group(1)
+        self.assertEqual(re.findall(r"`([a-z-]+)`", sentence), REFUSING)
+        self.assertIn("required or optional", text)
+        self.assertIn("**The adapter fails** whenever any one of those sections lacks its written refusal, whichever of the six it is", text)
+        self.assertIn("every refusal section it has, required or optional, writes its refusal out", SELF_TEST)
+        self.assertNotIn("passes only when no required operation failed and the gate refusal holds", SELF_TEST)
 
     def test_it_closes_and_deletes_nothing_and_names_what_it_left(self):
         self.assertIn("closes and deletes nothing", SELF_TEST)
@@ -136,6 +189,41 @@ class SelfTest(unittest.TestCase):
     def test_it_reports_each_operation_as_works_failed_or_not_supported(self):
         for word in ("**works**", "**failed**", "**not supported**"):
             self.assertIn(word, SELF_TEST)
+
+
+class ShellRecipes(unittest.TestCase):
+    """The shell lines in the two new files run in zsh, the default macOS shell, as well as in bash."""
+    FILES = {"adapter-self-test.md": SELF_TEST, "adapter-guide.md": GUIDE}
+    ZSH_OWN = {"path", "status", "commands", "options", "argv", "cdpath", "fpath", "manpath", "module_path", "signals", "pipestatus", "functions", "aliases", "parameters", "history", "histchars", "userdirs", "usergroups", "widgets", "keymaps", "zle_bracketed_paste"}
+
+    def blocks(self):
+        return [(name, block) for name, text in self.FILES.items() for block in re.findall(r"```\n(.*?)```", text, re.S)]
+
+    def test_no_variable_is_written_before_a_colon_without_braces_anywhere(self):
+        # zsh reads `$name:r` as a modifier, in double quotes too: `"$commit:refs/heads/x"` becomes a broken refspec.
+        for name, text in self.FILES.items():
+            self.assertEqual(re.findall(r"\$[A-Za-z_][A-Za-z_0-9]*:", text), [], name)
+
+    def test_the_branch_name_is_a_colon_free_stamp(self):
+        stamp = re.search(r"^\s*stamp=\$\(date -u (\+[^)]+)\)$", SELF_TEST, re.M).group(1)
+        self.assertNotIn(":", stamp)
+        self.assertIn("refs/heads/adapter-self-test/${stamp}", SELF_TEST)
+        self.assertNotIn("<date-time>", SELF_TEST)
+
+    def test_no_recipe_assigns_a_name_zsh_ties_to_something_else(self):
+        # `path=` in zsh replaces PATH, and every later command is not found.
+        for name, block in self.blocks():
+            for variable in re.findall(r"^\s*([A-Za-z_]+)=", block, re.M):
+                self.assertNotIn(variable, self.ZSH_OWN, f"{name}: {variable}")
+
+    def test_the_recipes_parse_in_zsh_and_bash(self):
+        import shutil, subprocess
+        for shell in ("zsh", "bash"):
+            if not shutil.which(shell):
+                continue
+            for name, block in self.blocks():
+                result = subprocess.run([shell, "-n"], input=block, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, f"{shell} {name}: {result.stderr}")
 
 
 class Setup(unittest.TestCase):

@@ -10,10 +10,10 @@ Reason it goes one operation at a time: each operation has its own failures and 
 2. Ask the owner which command-line tool, connector or API the team uses, and where its sign-in lives (the environment variable or the connector). Never ask for the value and never write one (rule 8).
 3. Copy the template to the adapter's path, and change nothing in it but the placeholders:
 
-   | Seam | Template, in the plugin's `templates` folder | The adapter file, in the team's repo |
+   | Seam | Template | The adapter file, in the team's repo |
    | --- | --- | --- |
-   | Tracker | `adapter-tracker.md.template` | `.claude/bht-adapters/tracker-<name>.md` |
-   | Code host | `adapter-code-host.md.template` | `.claude/bht-adapters/code-host-<name>.md` |
+   | Tracker | `${CLAUDE_PLUGIN_ROOT}/templates/adapter-tracker.md.template` | `.claude/bht-adapters/tracker-<name>.md` |
+   | Code host | `${CLAUDE_PLUGIN_ROOT}/templates/adapter-code-host.md.template` | `.claude/bht-adapters/code-host-<name>.md` |
 
 4. Fill the opening facts, then `Setup`. `Contract` stays as the template has it. `Tested` is filled last.
 
@@ -71,4 +71,4 @@ Contract file `code-host.md`, GitHub's row in `github-code-host.md`.
 1. Search the file for a `<`: a placeholder left in is a section nobody finished.
 2. Fill `Tested` with today's date and the tool's version.
 3. Put the file on a branch and open a pull request. The adapter takes effect only when it is on the repo's base branch (rule 7), and a pull request that touches it is the owner's to merge, never a Story's (`merge-pull-request`, condition 3).
-4. Tell the owner that the adapter can be tried before it is merged: they ask, in their own message, for the adapter self-test (`adapter-self-test.md`). The guide never starts it, and a session never offers to run it on its own.
+4. Commit the file on its branch, so that the self-test has a commit to pin (it refuses a file that is changed or not committed). Tell the owner that the adapter can be tried before it is merged: they ask, in their own message, for the adapter self-test (`adapter-self-test.md`), and it shows them the commit and the adapter's commands before it runs anything. The guide never starts it, and a session never offers to run it on its own.
