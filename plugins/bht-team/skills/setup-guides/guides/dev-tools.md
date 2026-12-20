@@ -38,7 +38,7 @@ The plugin runs without them, but the work doesn't. Without git, no agent can ma
    ```
    node --version
    ```
-   If it prints `v26` or higher, go on to C. The team sets every repo up for **Node 26**, the current LTS (long-term support) version, and the house style needs it: its block builder is built and tested on Node 26, so on an older Node the first block fails.
+   If it prints `v26` or higher, go on to C. The team sets every repo up for **Node 26**, the current LTS (long-term support) version, and the house style needs it: its block builder is built and tested on Node 26, so it is not supported on an older Node.
 6. Open https://nodejs.org/en/download and choose **Node 26** (the LTS).
    - On a Mac: click **macOS Installer (.pkg)** and open the file it downloads. Click through the installer.
    - On Linux or WSL: choose **Linux** and **nvm**, then run the commands the page shows, one at a time, in your terminal. Then run `nvm install 26`.

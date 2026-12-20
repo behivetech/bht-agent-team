@@ -14,7 +14,7 @@ For a single feature, `/bht-team:plan-feature` is enough. This skill is for one 
 ## 1. Read
 
 - The plan: the file, issue or description given. Note what it calls decided, open, phased and out of scope.
-- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it says `Projects: none`, the repo plans without a board by choice: say nothing about it and go on. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Never guess a Project.
+- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it holds the line exactly `- Projects: none` (planning-breakdown, Projects), the repo plans without a board by choice: say nothing about it and go on. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Never guess a Project.
 - The design step: read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
   - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
   - `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
@@ -67,7 +67,7 @@ On yes, check before the first write that the tracker can do what the tree needs
 3. Write `Blocked by #n` lines once the numbers they point at exist, rewriting a body with `update-issue` where needed.
 4. Edit each parent's body to replace the child titles with `#n` links in build order.
 5. When the repo names a board, place the issues with `place-on-board`: one call per board with all of that board's new issues, at most 100 per call. It is optional: where this session cannot place them, skip it, and put in the report which issues belong on which board and how to place them later (planning-breakdown, Projects).
-6. If you drafted the `## Projects` section, show it in the report. The owner, or the main session on their yes, adds it to CLAUDE.md; the `pm` agent edits no repo files.
+6. If the repo has no `## Projects` section and the plan document names boards, draft the section and show it in the report. The owner, or the main session on their yes, adds it to CLAUDE.md; the `pm` agent edits no repo files.
 
 ## 5. Report
 

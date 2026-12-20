@@ -1239,6 +1239,13 @@ class SetupProjectProjects(unittest.TestCase):
         none = self.run_setup("User", "# App\n\n## Projects\n\n- Projects: none\n")
         self.assertEqual(none.returncode, 0, none.stderr)
         self.assertNotIn("lists no GitHub Project", none.stdout)
+        # Only the exact line, under `## Projects`, is the choice.
+        row = "| <name> | <owner>/<number> | all | none |\n"
+        for not_the_choice in ["# App\n\n## Projects\n\n- Projects: none-yet\n" + row, "# App\n\n## Projects\n\n- Projects: none \n" + row,
+                               "# App\n\n## Stack\n\n- Projects: none\n"]:
+            self.assertIn("lists no GitHub Project", self.run_setup("User", not_the_choice).stdout, not_the_choice)
+        # A fresh file from the template, placeholder and all, is not the choice.
+        self.assertNotIn("Projects: none", (CORE / "templates/CLAUDE.md.template").read_text())
 
 
 class SetupProjectIssueTemplate(unittest.TestCase):
@@ -1300,7 +1307,7 @@ class PlanningProjects(unittest.TestCase):
             self.assertIn("`place-on-board`", t, rel)
             self.assertNotIn("project_add_item", t, rel)
             self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
-            self.assertIn("`Projects: none`", t, rel)  # a recorded choice is not reported as a missing board
+            self.assertIn("exactly `- Projects: none`", t, rel)  # a recorded choice is not reported as a missing board
             self.assertNotRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)
 
     def test_owner_type_and_prefixes_are_covered(self):
