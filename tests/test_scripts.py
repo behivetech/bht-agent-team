@@ -1906,6 +1906,54 @@ class Installer(unittest.TestCase):
         self.assertIn("timeout-minutes: 10", w)
         self.assertIn("cancel-in-progress: false", w)
 
+    def job(self, workflow, name):
+        """The text of one job of the workflow (two-space-indented job names under `jobs:`)."""
+        jobs = workflow[workflow.index("\njobs:\n"):]
+        start = jobs.index(f"\n  {name}:\n")
+        rest = jobs[start + 1:]
+        end = re.search(r"\n  \w[\w-]*:\n", rest[len(name) + 3:])
+        return rest if end is None else rest[:len(name) + 3 + end.start()]
+
+    def test_a_run_started_by_hand_only_tests_and_can_never_reach_the_publish_job(self):
+        w = self.text(".github/workflows/release-installer.yml")
+        trigger = w[w.index("\non:\n"):w.index("\npermissions:\n")]
+        self.assertIn("workflow_dispatch:", trigger)
+        self.assertIn("tests_only:", trigger)
+        self.assertIn("type: boolean", trigger)
+        self.assertIn('tags: ["v*"]', trigger)
+        test, publish = self.job(w, "test"), self.job(w, "publish")
+        self.assertIn("run: npm run test:all", test)
+        self.assertNotIn("if:", test.replace("if: github.ref_type == 'tag'", ""), "the test job runs on every trigger")
+        self.assertNotIn("id-token", test)
+        self.assertNotIn("npm publish", test)
+        # The publish job is reachable only from a pushed tag, never from a hand-started run, and only after the tests.
+        self.assertIn("if: github.event_name == 'push' && github.ref_type == 'tag'", publish)
+        self.assertIn("needs: test", publish)
+        self.assertIn("id-token: write", publish)
+        self.assertEqual(w.count("npm publish"), 1)
+        self.assertEqual(w.count("id-token: write"), 1)
+        # Nothing a manual run could turn on: the input is never read by a condition.
+        self.assertNotIn("inputs.tests_only", w)
+        # Every action keeps its pin, the top-level permissions stay read-only, and a run by hand queues on a group of its own.
+        self.assertEqual(sorted(set(re.findall(r"uses: (\S+)", w))), ["actions/checkout@v5", "actions/setup-node@v6"])
+        self.assertIn("permissions:\n  contents: read\n\n", w)
+        self.assertEqual(w.count("persist-credentials: false"), 2)
+        self.assertIn("group: ${{ github.event_name == 'push' && 'release' || 'release-tests' }}", w)
+
+    def test_the_release_check_runs_the_tests_as_the_runner_will_and_the_release_steps_name_it(self):
+        pkg = json.loads(self.text("package.json"))
+        self.assertEqual(pkg["scripts"]["test:release"], "sh scripts/release-check.sh")
+        script = (REPO / "scripts" / "release-check.sh").read_text()
+        self.assertIn("CI=true GITHUB_ACTIONS=true TMPDIR=/tmp npm run test:all", script)
+        self.assertTrue(os.access(REPO / "scripts" / "release-check.sh", os.X_OK))
+        self.assertNotIn("scripts/release-check.sh", " ".join(pkg["files"]))  # a tool of this repo, not of the package
+        steps = self.text("docs/updating.md")
+        steps = steps[steps.index("## Releasing (the owner)"):]
+        self.assertIn("npm run test:release", steps)
+        self.assertIn("Before you tag, run `npm run test:release`", steps)
+        self.assertIn("Only run the tests", steps)
+        self.assertLess(steps.index("npm run test:release"), steps.index("Tag the merge commit"))
+
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras
         # plugin and is a repo's own copy, for cloud sessions, in docs/installing.md.

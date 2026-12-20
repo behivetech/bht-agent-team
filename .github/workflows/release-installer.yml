@@ -2,25 +2,61 @@
 # Trusted publishing: npm trusts this workflow through GitHub's OIDC token, so there is no npm token
 # anywhere. The package's trusted publisher on npmjs must name this repository and this file.
 # Runs only when a version tag is pushed or someone starts it by hand; never on an ordinary push.
+# A run started by hand only tests: pick a branch and run it to try the tests on the real runner before
+# a tag exists. Only a pushed version tag publishes.
 name: Release the installer
 
 on:
   workflow_dispatch:
+    inputs:
+      tests_only:
+        description: "Only run the tests. A run started by hand never publishes, whatever this says: only a pushed version tag does."
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
 
-# One release at a time, and never cancel one that has started.
+# One release at a time, and never cancel one that has started. A run started by hand has a group of its
+# own, so waiting behind it can never replace a queued release.
 concurrency:
-  group: release
+  group: ${{ github.event_name == 'push' && 'release' || 'release-tests' }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # This repo has no toolchain pin of its own.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: The tag matches the package version
+        if: github.ref_type == 'tag'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          package="$(node -p "require('./package.json').version")"
+          if [ "$REF_NAME" != "v$package" ]; then
+            echo "::error::The tag $REF_NAME does not match package.json version $package"
+            exit 1
+          fi
+      - name: Tests
+        run: npm run test:all
+
   publish:
-    # A hand-started run publishes only from main; a tag run is checked against package.json below.
-    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    # Only a pushed version tag publishes. A run started by hand cannot reach this job, on any branch or tag.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -30,25 +66,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      # This repo has no toolchain pin of its own. Trusted publishing needs npm 11.5.1 or newer.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or newer.
       - name: npm new enough for trusted publishing
         run: npm install -g npm@latest
-      - name: The tag matches the package version
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          package="$(node -p "require('./package.json').version")"
-          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$package" ]; then
-            echo "::error::The tag $REF_NAME does not match package.json version $package"
-            exit 1
-          fi
-      - name: Tests
-        run: npm run test:all
       - name: Publish
         run: npm publish

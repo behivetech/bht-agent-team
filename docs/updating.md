@@ -57,8 +57,10 @@ Version 3.0.0 changes how a repo is set up for the team and moves the tools the 
 ## Releasing (the owner)
 
 1. Set the new version in `plugins/bht-team/.claude-plugin/plugin.json`, `plugins/bht-team-extras/.claude-plugin/plugin.json` and `package.json` (a test keeps them equal), and add its entry at the top of `CHANGELOG.md`, ending with an **After updating:** line.
-2. Merge, then tag the merge commit `v<version>` and push the tag.
-3. The tag starts `.github/workflows/release-installer.yml`, which publishes `@behivetech/agent-team` to npmjs with trusted publishing. The npm-publishing skill has the rules, and the one-time first publish.
+2. Merge. To try the real runner before the merge or any tag, open **Actions** → **Release the installer** → **Run workflow**, pick the branch and leave **Only run the tests** ticked: a run started by hand only runs the tests and never publishes.
+3. Before you tag, run `npm run test:release` on the merge commit. It runs `npm run test:all` the way the release runner will, with `CI=true`, `GITHUB_ACTIONS=true` and the temp folder at `/tmp` (the first release failed twice on things only those showed). Neither this nor the manual run starts by itself.
+4. Tag the merge commit `v<version>` and push the tag.
+5. The tag starts `.github/workflows/release-installer.yml`, which publishes `@behivetech/agent-team` to npmjs with trusted publishing. The npm-publishing skill has the rules, and the one-time first publish.
 
 A fix for version 2 goes to `release/2.x`, not `main`, with a patch version (2.0.1, 2.0.2; the branch starts at v2.0.0, since 2.1.0 was never tagged or published): Claude Code gives an install a new copy only when the version changes. Nothing else lands on that branch.
 

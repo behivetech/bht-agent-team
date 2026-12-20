@@ -32,7 +32,8 @@
   ],
   "scripts": {
     "test": "node --test plugins/bht-team-extras/installer/test/*.test.mjs",
-    "test:all": "node --test plugins/bht-team-extras/installer/test/*.test.mjs && python3 -I -m unittest discover -s tests"
+    "test:all": "node --test plugins/bht-team-extras/installer/test/*.test.mjs && python3 -I -m unittest discover -s tests",
+    "test:release": "sh scripts/release-check.sh"
   },
   "publishConfig": { "access": "public" }
 }
