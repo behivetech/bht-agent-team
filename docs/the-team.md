@@ -17,6 +17,25 @@ The agents, how an issue moves from a plan to a merged pull request, and the ski
 | `bht-team:e2e-runner` | Haiku | Opt-in: runs only when the profile has an `e2e` step. Playwright (or the tool `e2e.tool` names) locally (preferred) or against a preview it is given (it never deploys); returns only failures. |
 | `bht-team:qa` | Sonnet | Opt-in: runs only when the profile has a `qa` step (setup-project asks). Checks the release PR (`branches.staging` into `branches.production` in the profile) in a real browser against the shipped issues' acceptance criteria and the app's QA notes, running only the smoke steps the release needs when the notes say which ("Which steps a release needs"); posts the QA report and sets `qa-passed` or `qa-failed`. Never merges. |
 
+### Model and effort
+
+Each agent's file names the model and the effort it runs at. These are the defaults, with the reason for each. The reviewing agents were measured in a run of four pull requests (two low-risk, two high-risk), recorded on issue #55 of this repository; each run used between about 80,000 and 350,000 tokens. The other agents were not part of that run, and their line says so.
+
+| Agent | Model | Effort | Why |
+| --- | --- | --- | --- |
+| `pm` | Opus | high | Not measured. It runs a few times per plan, and a wrong breakdown costs every issue under it. |
+| `ux` | Opus | high | Not measured. It runs once per feature, and the build and the review both follow its frames. |
+| `frontend` | Sonnet | medium | Not measured. It writes the most output of any agent, and the review catches what it misses. |
+| `backend` | Sonnet | medium | Not measured. The same reason as `frontend`; its contract is approved by a person first. |
+| `reviewer` | Opus | medium | Measured: one run per pull request, and its verdict gates the merge. Its findings held through every later check in the run. |
+| `security-reviewer` | Opus | high | Measured: on the two high-risk pull requests it found real gaps on heads the re-check had passed, seven in all. Nothing cheaper is tried where a miss is a merged hole. |
+| `re-reviewer` | Sonnet | medium | Measured: it ran more often than any other reviewer (8 of 18 review runs) and closed every low-risk fix round correctly, so the cheaper model pays here. It missed security gaps on high-risk fix rounds, which is a matter of who checks those rounds (issue #90), not of its model. |
+| `test-runner` | Haiku | low | Not measured. It runs commands and returns the failures; nothing in it is a judgement. |
+| `e2e-runner` | Haiku | low | Not measured. The same reason as `test-runner`. |
+| `qa` | Sonnet | medium | Not measured. It follows written criteria in a browser, once per release. |
+
+Which model your own session runs on, and how many sessions run at once, are yours to set: they depend on your plan and are not part of the plugin.
+
 Each agent keeps its own memory at `~/.claude/agent-memory/<agent>/MEMORY.md`, shared across repos. Tell an agent "save that to your memory" after a correction. Once in a while, skim each file and delete the lines that no longer hold; a lesson your whole team should follow belongs in your repo's `CLAUDE.md`, where every agent reads it.
 
 ## The flow
