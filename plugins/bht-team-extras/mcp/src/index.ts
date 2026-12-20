@@ -18,7 +18,7 @@ const repo = z
   .string()
   .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
   .optional()
-  .describe("owner/name. Defaults to the origin remote of the session's repo.");
+  .describe("owner/name. Defaults to the origin remote of the session's repo; another repo is refused unless the owner listed it in BHT_CLI_ALLOWED_REPOS.");
 const pr = z.number().int().positive().describe("Pull request number");
 const issue = z.number().int().positive().describe("Issue number");
 const body = z.string().min(1).describe("Markdown body");
@@ -113,7 +113,7 @@ server.registerTool(
   {
     title: "Change issue labels",
     description:
-      "Add and remove issue labels in one call and return the labels now on the issue. Refuses the human-only gate labels (marked humanOnly in the team's labels.json, e.g. design-approved, contract-approved); a gate change the owner explicitly asked for is made without this tool, as the refusal explains. Removing a label the issue lacks is not an error.",
+      "Add and remove issue labels in one call and return the labels now on the issue. Refuses the human-only gate labels (marked humanOnly in the team's labels.json, e.g. design-approved, contract-approved); a gate change is the owner's to make. Removing a label the issue lacks is not an error.",
     inputSchema: {
       issue,
       add: z.array(z.string()).optional(),

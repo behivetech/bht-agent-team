@@ -30,7 +30,9 @@ MAX_ISSUES = 100
 MAX_FIELDS = 20
 BATCH = 25  # aliased mutations per GraphQL request
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
-SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+# Each component needs a non-dot character: `..` or `.` would be normalised out of the API path
+# (the same rule as the server's mcp/src/repo.ts).
+SLUG = re.compile(r"^(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+/(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+$")
 # Global node ids look like I_kwDOAbc123, PVT_kwHO..., PVTI_lADO...; never echo one.
 NODE_ID = re.compile(r"\b[A-Z]{1,6}_[a-z][A-Za-z0-9_-]{5,}")
 BLOCKED = re.compile(r"GraphQL is not available", re.I)
@@ -144,7 +146,7 @@ def check_payload(p):
     project = p.get("project")
     if not isinstance(project, dict) or set(project) != {"owner", "number"}:
         raise Failure("payload.project must be {owner, number}", "payload")
-    if not isinstance(project["owner"], str) or not OWNER.match(project["owner"]):
+    if not isinstance(project["owner"], str) or not OWNER.fullmatch(project["owner"]):
         raise Failure("payload.project.owner is not a GitHub login", "payload")
     if type(project["number"]) is not int or not 0 < project["number"] < 10**7:
         raise Failure("payload.project.number must be a positive integer", "payload")
@@ -303,7 +305,7 @@ def dispatch(repo, payload, wait_seconds=180, poll=5):
              {"ref": base, "inputs": {"request_id": request_id, "payload": json.dumps(payload, separators=(",", ":"))}})
     except Failure as e:
         if e.status == 404:
-            raise Failure(f".github/workflows/{WORKFLOW} is not on {base} in {repo}: run setup-project to add it, then add the BHT_PROJECT_TOKEN secret ({GUIDE}, part E)", "github", 404)
+            raise Failure(f".github/workflows/{WORKFLOW} is not on {base} in {repo}. Whether to add the sync workflow is the owner's decision, so do not add it yourself: tell the owner and ask. If the owner agrees, they add it (and the BHT_PROJECT_TOKEN secret) by following {GUIDE}, part E", "github", 404)
         raise
     project = f'{payload["project"]["owner"]}/{payload["project"]["number"]}'
     result = {"via": "workflow", "project": project, "issues": len(payload["issues"]), "requestId": request_id,
@@ -360,7 +362,7 @@ def build_payload(args):
             return check_payload(json.loads(raw))
         except ValueError:
             raise Failure(f"${args.payload_env} is not valid JSON", "payload")
-    m = re.match(r"^([^/]+)/(\d+)$", args.project or "")
+    m = re.fullmatch(r"([^/]+)/(\d+)", args.project or "")
     if not m:
         raise Failure("--project must be OWNER/NUMBER, e.g. acme/3 (the number is in the Project's address)", "payload")
     fields = {}
@@ -375,7 +377,7 @@ def build_payload(args):
 def main(argv=None):
     args = parse_args(argv)
     try:
-        if not SLUG.match(args.repo):
+        if not SLUG.fullmatch(args.repo):
             raise Failure(f"--repo must be owner/name, not {args.repo!r}", "payload")
         payload = build_payload(args)
         if args.payload_env and not os.environ.get("GH_TOKEN"):

@@ -32,6 +32,7 @@ describe.skipIf(!existsSync(BUNDLE))("the built server over stdio", () => {
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "issue_labels", arguments: { issue: 1, add: ["design-approved"], repo: "o/r" } } },
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "pr_diff", arguments: { pr: "one" } } },
+      { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "issue_read", arguments: { issue: 1, repo: "not-the-origin/elsewhere" } } },
     ]);
     const byId = new Map(replies.map((r) => [r.id, r]));
     expect(byId.get(1)?.result.serverInfo.name).toBe("bht-cli");
@@ -43,5 +44,8 @@ describe.skipIf(!existsSync(BUNDLE))("the built server over stdio", () => {
     expect(byId.get(3)?.result.isError).toBe(true);
     expect(byId.get(3)?.result.content[0].text).toMatch(/Only a human/);
     expect(byId.get(4)?.result?.isError ?? byId.get(4)?.error).toBeTruthy();
+    expect(byId.get(5)?.result.isError).toBe(true);
+    expect(byId.get(5)?.result.content[0].text).toMatch(/only on the checkout's own repo/);
+    expect(byId.get(3)?.result.content[0].text).not.toMatch(/gh issue edit|gh api/);
   }, 10_000);
 });

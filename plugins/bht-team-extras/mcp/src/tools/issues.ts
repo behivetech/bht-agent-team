@@ -59,9 +59,10 @@ export async function issueLabels(issue: number, add: string[] = [], remove: str
   checkLabels(add, remove);
   const slug = repoSlug(repo);
   for (const label of remove) {
-    // Removing a label the issue lacks is not an error; any other failure is.
+    // Removing a label the issue lacks is not an error; any other failure is, a 404 for a missing
+    // issue or repo included.
     await github("DELETE", `repos/${slug}/issues/${issue}/labels/${encodeURIComponent(label)}`).catch((e: unknown) => {
-      if (!/returned 404/.test(String(e))) {
+      if (!/returned 404:.*Label does not exist/s.test(String(e))) {
         throw e;
       }
       return null;

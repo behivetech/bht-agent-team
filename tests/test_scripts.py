@@ -2287,6 +2287,27 @@ class ProjectSync(unittest.TestCase):
             dispatched = json.loads(sent.read_text()) if sent.exists() else None
         return r, calls, dispatched
 
+    def test_a_slug_made_only_of_dots_is_refused_as_the_server_refuses_it(self):
+        for bad in ["../..", "./.", "o/..", "../r", "o/.", "o/r/x", "o", "o/r\n", "o\n/r"]:
+            with self.subTest(repo=bad):
+                with tempfile.TemporaryDirectory() as bindir:
+                    fake_gh(bindir, "echo gh must not run >&2; exit 9\n")
+                    env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+                    r = subprocess.run([sys.executable, "-I", str(find_script("project-sync.py")), "--repo", bad, "--project", "acme/3", "--issue", "1"],
+                                       capture_output=True, text=True, env=env)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("--repo must be owner/name", r.stderr)
+                self.assertNotIn("gh must not run", r.stderr)
+
+    def test_a_missing_sync_workflow_is_the_owners_decision_and_the_agent_asks(self):
+        r, _, _ = self.sync("cloud-no-workflow", "--project", "acme/3", "--issue", "1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("owner's decision", r.stderr)
+        self.assertIn("ask", r.stderr)
+        self.assertIn("do not add it yourself", r.stderr)
+        self.assertIn("github.md", r.stderr)
+        self.assertNotIn("run setup-project", r.stderr)
+
     def mutations(self, calls, name):
         return [c for c in calls if c["args"][:2] == ["api", "graphql"] and name in c["stdin"]]
 
@@ -2481,18 +2502,123 @@ class ProjectSync(unittest.TestCase):
         ps.rest = make(404)
         with self.assertRaises(ps.Failure) as e:
             ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}})
-        self.assertIn("setup-project", str(e.exception))
+        self.assertIn("owner's decision", str(e.exception))
         self.assertIn("BHT_PROJECT_TOKEN", str(e.exception))
         ps.rest = make(500)
         with self.assertRaises(ps.Failure) as e:
             ps.dispatch("o/r", {"project": {"owner": "a", "number": 1}, "issues": [1], "fields": {}})
-        self.assertNotIn("setup-project", str(e.exception))
+        self.assertNotIn("owner's decision", str(e.exception))
 
     def test_node_ids_are_masked_in_errors(self):
         ps = load("project-sync")
         self.assertEqual(ps.mask("Could not resolve to a node with the global id of 'PVT_kwDOAbc123x'"),
                          "Could not resolve to a node with the global id of '<id>'")
         self.assertEqual(ps.mask("BHT_PROJECT_TOKEN"), "BHT_PROJECT_TOKEN")
+
+
+class ExtrasReadmeNamesTheLimits(unittest.TestCase):
+    def test_readme_names_the_allow_list_and_the_dispatch_outside_ask_rules(self):
+        text = (EXTRAS / "README.md").read_text()
+        self.assertIn("BHT_CLI_ALLOWED_REPOS", text)
+        self.assertRegex(text, r"(?s)dispatch.{0,400}outside a repo's ask rules|outside a repo's ask rules")
+        self.assertIn("never sees it", text)
+        self.assertIn("owner's decision", text)
+
+
+class IssueLabelsScript(unittest.TestCase):
+    """issue-labels.sh refuses what the MCP issue_labels tool and server refuse, and only a missing label on removal is fine."""
+    FAKE = ('echo "$@" >> "$FAKE_LOG"\n'
+            'case "$*" in\n'
+            '  *"-X DELETE"*) case "$*" in *gone*) echo "gh: Label does not exist (HTTP 404)" >&2; exit 1;; *nonissue*) echo "gh: Not Found (HTTP 404)" >&2; exit 1;; *boom*) echo "gh: Server Error (HTTP 500)" >&2; exit 1;; *noauth*) echo "gh: not logged in" >&2; exit 4;; esac;;\n'
+            '  *"-X POST"*) ;;\n'
+            '  *) [ -n "$FAKE_READBACK_FAILS" ] && { echo "gh: boom" >&2; exit 1; }; echo "bug, in-review"; exit 0;;\n'
+            'esac\n')
+
+    def labels(self, *args, issue="7", repo="o/r", env_extra=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as state:
+            fake_gh(bindir, self.FAKE)
+            log = os.path.join(state, "log")
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_LOG=log)
+            env.update({"BHT_CLI_ALLOWED_REPOS": "o/r", "FAKE_READBACK_FAILS": "", **(env_extra or {})})
+            repo_args = ["--repo", repo] if repo else []
+            r = subprocess.run(["bash", str(find_script("issue-labels.sh")), issue, *repo_args, *args], capture_output=True, text=True, env=env)
+            calls = pathlib.Path(log).read_text().splitlines() if os.path.exists(log) else []
+        return r, calls
+
+    def test_the_gate_labels_are_refused_in_either_direction_before_anything_changes(self):
+        for flag in ("--add", "--remove"):
+            for label in ("design-approved", "contract-approved", "Design-Approved", "CONTRACT-APPROVED", " design-approved ", "design-approved "):
+                with self.subTest(flag=flag, label=label):
+                    r, calls = self.labels("--remove", "in-progress", flag, label)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(label.strip().lower(), r.stderr.lower())
+                    self.assertEqual(calls, [], "no gh call may run when a gate label is among the arguments")
+
+    def test_a_label_that_could_change_the_path_or_pass_for_a_gate_is_refused_before_any_call(self):
+        for flag in ("--add", "--remove"):
+            for label in ["design%2Dapproved", "design-approved?x", "design-approved#", "x/../y", "design-approved\r", "design-approved\n", "design\u2010approved",
+                          "design-approved\u200b", "caf\u00e9", "a\tb", "", "%2e%2e"]:
+                with self.subTest(flag=flag, label=label):
+                    r, calls = self.labels(flag, label)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertEqual(calls, [])
+
+    def test_the_issue_and_the_repo_are_checked_before_any_call(self):
+        for issue in ["5/labels/contract-approved?", "5 ", "abc", "5\n", "-1", ""]:
+            with self.subTest(issue=issue):
+                r, calls = self.labels("--add", "ok", issue=issue)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(calls, [])
+        for repo in ["o/r/issues/5/labels/design-approved?", "o/..", "../..", "o", "o/r\n", "o/r/x", "other/repo", "O/R/"]:
+            with self.subTest(repo=repo):
+                r, calls = self.labels("--add", "ok", repo=repo)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(calls, [])
+
+    def test_a_repo_other_than_origin_needs_the_allow_list_and_the_same_case_is_origin(self):
+        r, calls = self.labels("--add", "ok", repo="o/r", env_extra={"BHT_CLI_ALLOWED_REPOS": ""})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BHT_CLI_ALLOWED_REPOS", r.stderr)
+        self.assertEqual(calls, [])
+        r, calls = self.labels("--add", "ok", repo="O/R", env_extra={"BHT_CLI_ALLOWED_REPOS": "x/y, o/r"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with tempfile.TemporaryDirectory() as checkout:
+            subprocess.run(["git", "init", "-q", checkout], check=True)
+            subprocess.run(["git", "-C", checkout, "remote", "add", "origin", "git@github.com:Acme/Widgets.git"], check=True)
+            r, calls = self.labels("--add", "ok", repo="acme/widgets", env_extra={"BHT_CLI_ALLOWED_REPOS": "", "CLAUDE_PROJECT_DIR": checkout})
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_gate_list_is_the_one_the_server_and_labels_json_hold(self):
+        gates = [l["name"] for l in json.loads((CORE / "templates" / "labels.json").read_text()) if l.get("humanOnly")]
+        self.assertEqual(gates, ["design-approved", "contract-approved"])
+        self.assertIn('FALLBACK_HUMAN_ONLY = ["design-approved", "contract-approved"]', (EXTRAS / "mcp" / "src" / "repo.ts").read_text())
+        self.assertIn('GATES="design-approved contract-approved"', find_script("issue-labels.sh").read_text())
+        for gate in gates:
+            r, calls = self.labels("--add", gate)
+            self.assertEqual((r.returncode, calls), (3, []), gate)
+
+    def test_other_labels_change_as_before_and_each_one_is_percent_encoded_in_the_path(self):
+        r, calls = self.labels("--remove", "in-progress", "--remove", "needs work", "--add", "in-review")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("labels now: bug, in-review", r.stdout)
+        self.assertTrue(any("-X DELETE" in c and c.endswith("labels/in-progress") for c in calls), calls)
+        self.assertTrue(any("-X DELETE" in c and c.endswith("labels/needs%20work") for c in calls), calls)
+        self.assertTrue(any("-X POST" in c for c in calls))
+
+    def test_only_a_missing_label_is_fine_on_removal_and_any_other_failure_is_not(self):
+        r, _ = self.labels("--remove", "gone")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for label, text in (("boom", "HTTP 500"), ("noauth", "not logged in"), ("nonissue", "HTTP 404")):
+            with self.subTest(label=label):
+                r, calls = self.labels("--remove", label, "--add", "in-review")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(text, r.stderr)
+                self.assertFalse(any("-X POST" in c for c in calls), "nothing is added after a failed removal")
+
+    def test_a_failed_read_back_fails_the_script(self):
+        r, _ = self.labels("--add", "ok", env_extra={"FAKE_READBACK_FAILS": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("labels now", r.stdout)
 
 
 class ProjectSyncWorkflow(unittest.TestCase):

@@ -63,7 +63,14 @@ export async function github<T = unknown>(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    // A redirect would send the call (and the token) to a path no guard checked, so it is an error.
+    redirect: "manual",
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(
+      `GitHub ${method} ${path} was redirected (${res.status}), usually because the repo was renamed or moved; the server does not follow redirects. Use the repo's current owner/name.`,
+    );
+  }
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`GitHub ${method} ${path} returned ${res.status}: ${text.slice(0, 300)}`);

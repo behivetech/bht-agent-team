@@ -292,6 +292,239 @@ class Guard(HookCase):
                      "package.json", "src/", "biome.json.d/", "src/biome.json/.."]:
             self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
 
+    def test_a_package_json_edit_that_names_a_lint_config_key_is_blocked(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        path = repo.root / "package.json"
+        configs = ['"eslintConfig": {"rules": {}}', '"eslintConfig":{"extends":"x"}', '"prettier": {"semi": false}', '"prettier":"./cfg.js"',
+                   '"prettier": "@acme/prettier-config"', '"lint-staged": {"*.js": "eslint"}', '"stylelint": {"rules": {}}',
+                   '"husky": {"hooks": {}}', '"simple-git-hooks": {"pre-commit": "x"}', '"lint-staged": ["a"]']
+        for tool, field in (("Edit", "new_string"), ("Edit", "old_string"), ("Write", "content"), ("MultiEdit", "edits")):
+            for config in configs:
+                tool_input = {"file_path": str(path), field: [{"old_string": "a", "new_string": config}] if field == "edits" else config}
+                self.assertBlocked(run("guard-lint-config.sh", event(tool, tool_input), project=repo.root), f"{tool} {field} {config}")
+        self.assertBlocked(run("guard-lint-config.sh", event("Write", {"file_path": str(path), "content": '{\n  "name": "x",\n  "eslintConfig": {\n  }\n}'}),
+                               project=repo.root))
+        # Not in a set-up folder, but the repo the file sits in is one.
+        self.assertBlocked(run("guard-lint-config.sh", event("Edit", {"file_path": str(path), "new_string": configs[0]}), project=plain.root))
+        # Dependencies, scripts and other keys of package.json stay editable, and a repo with no profile is left alone.
+        for text in ['"prettier": "^3.2.0"', '"lint-staged": "^15.0.0"', '"husky": "~9.0.0"', '"stylelint": "16.1.0"', '"eslint": "^9"',
+                     '"scripts": {"lint": "eslint ."}', '"name": "prettier-demo"', '"devDependencies": {"prettier": "^3", "husky": "^9"}']:
+            tool_input = {"file_path": str(path), "old_string": "a", "new_string": text}
+            self.assertSilent(run("guard-lint-config.sh", event("Edit", tool_input), project=repo.root), text)
+        self.assertSilent(run("guard-lint-config.sh", event("Edit", {"file_path": str(plain.root / "package.json"), "new_string": configs[0]}),
+                              project=plain.root))
+
+    def test_anything_under_husky_is_blocked(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        for rel in [".husky/pre-commit", ".husky/_/husky.sh", "packages/app/.husky/commit-msg", ".HUSKY/pre-push", ".husky//pre-commit",
+                    "src/../.husky/pre-commit", ".husky\\pre-commit"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{plain.root}/.husky/pre-commit"), project=plain.root))
+        for rel in ["husky/pre-commit", "src/.huskyrc.md", "docs/husky.md"]:
+            self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+
+    def test_the_windows_trailing_dot_and_stream_tricks_name_the_same_file(self):
+        repo = Repo(self, {"version": 2})
+        root = str(repo.root)
+        for path in [f"{root}/eslint.config.js\\.", f"{root}/eslint.config.js.", f"{root}/eslint.config.js...", f"{root}/eslint.config.js. ",
+                     f"{root}/eslint.config.js\\", f"{root}/.prettierrc\\.\\.", f"{root}/.eslintrc.json:stream", f"{root}/.eslintrc::$DATA",
+                     "C:\\work\\app\\eslint.config.js\\.", "C:\\work\\app\\biome.json.", f"{root}/.husky/pre-commit.", f"{root}/.husky\\pre-commit"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(path), project=repo.root), path)
+        for path in [f"{root}/src/a.ts.", f"{root}/notes.", f"{root}/myeslint.config.js."]:
+            self.assertSilent(run("guard-lint-config.sh", edit(path), project=repo.root), path)
+
+    def test_a_symlink_to_a_lint_config_is_that_config(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        config = repo.file("configs/eslint.config.js")
+        notes = repo.file("notes.md")
+        (repo.root / "docs").mkdir()
+        os.symlink(config, repo.root / "docs" / "innocent.txt")
+        os.symlink("../configs/eslint.config.js", repo.root / "docs" / "relative.txt")
+        os.symlink(repo.root / "docs" / "innocent.txt", repo.root / "chain.txt")
+        os.symlink(repo.root / "configs", repo.root / "folder-link")
+        os.symlink("loop-b", repo.root / "loop-a")
+        os.symlink("loop-a", repo.root / "loop-b")
+        os.symlink(notes, repo.root / "eslint.config.mjs")
+        for rel in ["docs/innocent.txt", "docs/relative.txt", "chain.txt", "folder-link/eslint.config.js", "docs/../docs/innocent.txt"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+        # A link outside the repo that points at a config inside it, with the session started elsewhere.
+        outside = pathlib.Path(plain.base, "outside.txt")
+        os.symlink(config, outside)
+        self.assertBlocked(run("guard-lint-config.sh", edit(outside), project=plain.root))
+        # The name alone still decides, whatever the link points at; a loop is judged as typed and does not hang.
+        self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/eslint.config.mjs"), project=repo.root))
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/loop-a"), project=repo.root))
+        # A link to an ordinary file is an ordinary file, and a repo with no profile is left alone.
+        other = repo.file("other.md")
+        os.symlink(other, repo.root / "docs" / "to-other.txt")
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/docs/to-other.txt"), project=repo.root))
+        # The file a lint config name points at is that config, whichever name it is edited by.
+        self.assertBlocked(run("guard-lint-config.sh", edit(notes), project=repo.root))
+        plain_config = plain.file("eslint.config.js")
+        os.symlink(plain_config, plain.root / "link.txt")
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{plain.root}/link.txt"), project=plain.root))
+
+    PACKAGE = json.dumps({
+        "name": "app", "scripts": {"prepare": "husky", "husky": "husky", "prettier": "prettier --check ."},
+        "eslintConfig": {"extends": "x"}, "prettier": "@acme/prettier-config", "husky": {"hooks": {"pre-commit": "x"}},
+        "lint-staged": {"*.js": "eslint --fix"}, "devDependencies": {"eslint": "^9.0.0"}}, indent=2)
+
+    def package(self, repo, text=None):
+        return repo.file("package.json", self.PACKAGE if text is None else text)
+
+    def guard(self, repo, tool, tool_input):
+        return run("guard-lint-config.sh", event(tool, tool_input), project=repo.root)
+
+    def test_package_json_edits_are_judged_by_the_lines_they_change_not_by_what_the_file_holds(self):
+        repo = Repo(self, {"version": 2})
+        path = self.package(repo)
+        text = self.PACKAGE
+        # Writes of the whole file: judged against the file on disk.
+        added = text.replace('"eslint": "^9.0.0"', '"eslint": "^9.0.0",\n    "vitest": "^2.0.0"')
+        bumped = text.replace("^9.0.0", "^9.1.0")
+        with_prettier = text.replace('"eslint": "^9.0.0"', '"eslint": "^9.0.0",\n    "prettier": "^3.2.0",\n    "husky": "^9.0.0",\n    "lint-staged": "~15.0.0"')
+        for content in (added, bumped, with_prettier, text):
+            self.assertSilent(self.guard(repo, "Write", {"file_path": str(path), "content": content}), content[-120:])
+        # An Edit that holds lint-staged and prettier only as unchanged context.
+        old = '  "lint-staged": {\n    "*.js": "eslint --fix"\n  },\n  "devDependencies": {\n    "eslint": "^9.0.0"'
+        new = old + ',\n    "vitest": "^2.0.0"'
+        self.assertSilent(self.guard(repo, "Edit", {"file_path": str(path), "old_string": old, "new_string": new}))
+        old_prettier = '"prettier": "@acme/prettier-config",\n  "husky": {"hooks": {"pre-commit": "x"}}'
+        self.assertSilent(self.guard(repo, "Edit", {"file_path": str(path), "old_string": old_prettier + ",", "new_string": old_prettier + ',\n  "private": true,'}) )
+        for old, new in (('"eslint": "^9.0.0"', '"eslint": "^9.1.0"'), ('"eslint": "^9.0.0"', '"eslint": "^9.0.0", "prettier": "^3"'),
+                         ('"eslint": "^9.0.0"', '"eslint": "^9.0.0", "husky": "^9", "lint-staged": "^15"'), ('"prepare": "husky"', '"prepare": "husky install"'),
+                         ('"husky": "husky"', '"husky": "husky init"'), ('"prettier": "prettier --check ."', '"prettier": "prettier --write ."')):
+            self.assertSilent(self.guard(repo, "Edit", {"file_path": str(path), "old_string": old, "new_string": new}), new)
+        self.assertSilent(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": [
+            {"old_string": '"eslint": "^9.0.0"', "new_string": '"eslint": "^9.1.0"'}, {"old_string": '"name": "app"', "new_string": '"name": "app2"'}]}))
+
+    def test_package_json_edits_that_change_lint_config_are_blocked(self):
+        repo = Repo(self, {"version": 2})
+        path = self.package(repo)
+        text = self.PACKAGE
+        for content in (text.replace('"*.js": "eslint --fix"', '"*.js": "true"'), text.replace('"extends": "x"', '"extends": "y"'),
+                        text.replace('"@acme/prettier-config"', '"other-config"'), text.replace('"pre-commit": "x"', '"pre-commit": "y"'),
+                        json.dumps({"eslintConfig": {}}), text.replace('"lint-staged": {', '"lint-staged": {"a": "b", ')):
+            self.assertBlocked(self.guard(repo, "Write", {"file_path": str(path), "content": content}), content[:80])
+        # A Write that creates package.json with lint config, and one when the file cannot be read.
+        fresh = Repo(self, {"version": 2})
+        self.assertBlocked(self.guard(fresh, "Write", {"file_path": str(fresh.root / "package.json"), "content": self.PACKAGE}))
+        # An edit inside a lint key that never names the key: judged by where the changed line sits on disk.
+        for old, new in (('"*.js": "eslint --fix"', '"*.js": "true"'), ('"extends": "x"', '"extends": "y"'), ('"pre-commit": "x"', '"pre-commit": "y"'),
+                         ('"extends": "x"', '"extends": "x",\n    "root": true')):
+            self.assertBlocked(self.guard(repo, "Edit", {"file_path": str(path), "old_string": old, "new_string": new}), new)
+        # An insertion between two unchanged lines of a lint key.
+        self.assertBlocked(self.guard(repo, "Edit", {"file_path": str(path), "old_string": '"eslintConfig": {\n    "extends": "x"\n  }',
+                                                     "new_string": '"eslintConfig": {\n    "extends": "x"\n  }'.replace('"x"', '"x",\n    "rules": {}')}))
+        # One bad pair among good ones in a MultiEdit.
+        self.assertBlocked(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": [
+            {"old_string": '"name": "app"', "new_string": '"name": "app2"'}, {"old_string": '"*.js": "eslint --fix"', "new_string": '"*.js": "true"'}]}))
+        # Edits that do not pair up are judged as wholly changed.
+        self.assertBlocked(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": [{"old_string": "a"}, {"old_string": '"lint-staged": {', "new_string": "x"}]}))
+
+    def big_package(self, repo, deps, bump=False):
+        data = {"name": "big", "lint-staged": {"*.js": "eslint --fix"},
+                "dependencies": {f"dep-{i:05d}": ("^2.0.0" if bump else "^1.0.0") for i in range(deps)}}
+        return json.dumps(data, indent=2)
+
+    def test_a_large_package_json_write_is_judged_in_a_few_seconds_and_never_by_the_timeout(self):
+        repo = Repo(self, {"version": 2})
+        path = repo.file("package.json", self.big_package(repo, 2000))
+        # 2000 changed dependency lines: allowed.
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": self.big_package(repo, 2000, bump=True)})
+        self.assertSilent(r)
+        self.assertLess(time.monotonic() - started, 5)
+        # The same, plus one change inside lint-staged: blocked.
+        changed = self.big_package(repo, 2000, bump=True).replace('"*.js": "eslint --fix"', '"*.js": "true"')
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": changed})
+        self.assertBlocked(r)
+        self.assertLess(time.monotonic() - started, 5)
+        # The same through one MultiEdit of 1000 pairs, and an Edit that changes every dependency at once.
+        edits = [{"old_string": f'"dep-{i:05d}": "^1.0.0"', "new_string": f'"dep-{i:05d}": "^3.0.0"'} for i in range(1000)]
+        started = time.monotonic()
+        self.assertSilent(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": edits}))
+        self.assertLess(time.monotonic() - started, 5)
+        edits.append({"old_string": '"*.js": "eslint --fix"', "new_string": '"*.js": "true"'})
+        self.assertBlocked(self.guard(repo, "MultiEdit", {"file_path": str(path), "edits": edits}))
+
+    def test_an_edit_too_large_to_judge_is_blocked_with_its_own_reason_not_left_to_the_timeout(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        huge = self.big_package(repo, 12000)
+        path = repo.file("package.json", huge)
+        started = time.monotonic()
+        r = self.guard(repo, "Write", {"file_path": str(path), "content": huge.replace("^1.0.0", "^2.0.0")})
+        self.assertEqual(r.returncode, 2, r.err)
+        self.assertIn("too large for the guard to judge", r.err)
+        self.assertIn(OVERRIDE, r.err)
+        self.assertLess(time.monotonic() - started, 5)
+        # A large file with a small edit is still judged by what it changes.
+        small = self.guard(repo, "Edit", {"file_path": str(path), "old_string": '"name": "big"', "new_string": '"name": "bigger"'})
+        self.assertEqual(small.returncode, 2, small.err)
+        self.assertIn("too large", small.err)
+        # No profile: nothing is guarded, however big.
+        other = plain.file("package.json", huge)
+        self.assertSilent(self.guard(plain, "Write", {"file_path": str(other), "content": huge}))
+
+    def test_package_json_key_spellings_do_not_get_past(self):
+        repo = Repo(self, {"version": 2})
+        path = repo.file("package.json", '{"name": "app"}')
+        for new in ['"eslintConfig"\n:\n{}', '"eslintConfig"  :\t{"a": 1}', '"prettier"\n  :\n  "prettier-config-standard"', '"prettier": "@acme/cfg"', '"prettier": "./cfg.js"',
+                    '"prettier" : "config-pkg"', '"lint-staged" : [\n"x"]', '"\\u0065slintConfig": {"rules": {}}', '"es\\u006cintConfig": {}', '"\\u0070rettier": "x"',
+                    '"husky"\n:\n{ "hooks": {} }', '"simple-git-hooks": {"pre-commit": "x"}', '"stylelint": {"rules": {}}']:
+            self.assertBlocked(self.guard(repo, "Edit", {"file_path": str(path), "old_string": '"name": "app"', "new_string": new}), new)
+        # The same keys with an escape in the hook input's own JSON (the model may write any of them).
+        raw = '{"tool_name":"Edit","tool_input":{"file_path":"%s","old_string":"a","new_string":"{\\"\\u0065slintConfig\\": {}}"}}' % path
+        self.assertBlocked(run("guard-lint-config.sh", raw=raw, project=repo.root))
+        for new in ['"prettier": "^3.2.0"', '"prettier": "latest"', '"prettier": "workspace:*"', '"prettier": "npm:prettier@3"', '"prettier": "prettier --write ."',
+                    '"description": "uses \\u00e9 and eslintConfig"']:
+            self.assertSilent(self.guard(repo, "Edit", {"file_path": str(path), "old_string": '"name": "app"', "new_string": new}), new)
+
+    def test_the_git_hook_runner_files_are_guarded_too(self):
+        repo, plain = Repo(self, {"version": 2}), Repo(self)
+        for name in [".simple-git-hooks.json", ".simple-git-hooks.js", ".simple-git-hooks.cjs", ".simple-git-hooks.mjs", ".simple-git-hooks", "lefthook.yml",
+                     ".lefthook.yml", "lefthook.yaml", ".lefthook.yaml", "lefthook-local.yml", "LeftHook.YML"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
+            self.assertSilent(run("guard-lint-config.sh", edit(f"{plain.root}/{name}"), project=plain.root), name)
+
+    def test_a_name_the_file_system_folds_or_a_hard_link_is_still_the_config(self):
+        repo = Repo(self, {"version": 2})
+        config = repo.file(".eslintrc")
+        os.link(config, repo.root / "hard.txt")
+        self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/hard.txt"), project=repo.root))
+        repo.file(".husky/pre-commit")
+        # A name that would fold to a config's on a file system that folds names, for a file not there yet.
+        for rel in [".e\u017flintrc", ".eslintr\u212a", "src/../.pr\u00e9ttierrc", ".hu\u017fky/pre-commit", ".\u212aeslintrc"]:
+            target = f"{repo.root}/{rel}"
+            if not rel.startswith(".hu"):
+                self.assertBlocked(run("guard-lint-config.sh", edit(target), project=repo.root), rel)
+        self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/.hu\u017fky/pre-commit"), project=repo.root))
+        self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/.hu\u212ay/pre-push"), project=repo.root))
+        # Non-ASCII names where nothing is guarded stay editable.
+        folder = Repo(self, {"version": 2}, name="clean")
+        folder.file("src/ok.ts")
+        self.assertSilent(run("guard-lint-config.sh", edit(f"{folder.root}/src/caf\u00e9.ts"), project=folder.root))
+        # Every name in the path loses its trailing dots and spaces, not only the last.
+        for rel in [".husky./pre-commit", ".husky. /pre-commit", ".husky.\\pre-commit", ".husky.../x/y"]:
+            self.assertBlocked(run("guard-lint-config.sh", edit(f"{repo.root}/{rel}"), project=repo.root), rel)
+
+    def test_a_symlink_target_with_an_arrow_in_its_path_is_followed_whole(self):
+        repo = Repo(self, {"version": 2})
+        folder = repo.root / "a -> b"
+        folder.mkdir()
+        (folder / "eslint.config.js").write_text("x\n")
+        os.symlink(folder / "eslint.config.js", repo.root / "plain.txt")
+        os.symlink("a -> b/eslint.config.js", repo.root / "relative.txt")
+        with_readlink = make_bin("with-readlink", shutil.which("sh"), shutil.which("awk"))
+        os.symlink(shutil.which("readlink"), os.path.join(with_readlink, "readlink"))
+        for bin_dir in (default_bin(), with_readlink):
+            for name in ("plain.txt", "relative.txt"):
+                other = Repo(self)
+                r = run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=other.root, bin_dir=bin_dir)
+                self.assertBlocked(r, f"{name} {os.path.basename(bin_dir)}")
+                self.assertIn("lint or formatter configuration", r.err)
+
     def test_a_repo_with_no_profile_is_left_alone(self):
         plain = Repo(self)
         for name in LINT_CONFIGS:
