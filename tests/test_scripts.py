@@ -2016,8 +2016,14 @@ class Installer(unittest.TestCase):
                        "add `v*` as a **Tag** rule", "leave **Prevent self-review** off", "still needs these rules",
                        "add the environment name `npm-release`", "push no tag between",
                        "a ruleset on `main` that requires a pull request", "disallow tokens",
-                       "What these settings do not stop"]:
+                       "What these settings do not stop", "Allow administrators to bypass configured protection rules",
+                       "acts through the owner's GitHub sign-in", "can push the tag and approve the run", "issue #99"]:
             self.assertIn(phrase, settings, phrase)
+        # The gates pass for the owner's own sign-in, which is the one the agents use: no text may say they stop a session.
+        for rel in ["docs/updating.md", "skills/npm-publishing/SKILL.md", "skills/setup-guides/guides/release-train.md"]:
+            self.assertNotIn("a session that pushes a tag nobody asked for", self.text(rel), rel)
+        self.assertIn("does not hold against\n# a session acting through the owner's sign-in", w)
+        self.assertIn("check that the run's commit is on `main`", steps)
         # The three settings in the order they are done: the tag ruleset, the environment, then npm.
         self.assertLess(settings.index("A tag ruleset"), settings.index("The `npm-release` environment"))
         self.assertLess(settings.index("The `npm-release` environment"), settings.index("npm's trusted publisher"))
@@ -2025,11 +2031,14 @@ class Installer(unittest.TestCase):
         skill = self.text("skills/npm-publishing/SKILL.md")
         part = skill[skill.index("**E. Lock the release workflow (optional)**"):skill.index("## Check it worked")]
         for phrase in ["not a branch or a tag", "do nothing without a yes", "`environment: <name>`", "set per package",
-                       "say the number before the owner decides", "**A tag ruleset**"]:
+                       "say the number before the owner decides", "**A tag ruleset**",
+                       "Allow administrators to bypass configured protection rules", "the agents work through the owner's GitHub sign-in",
+                       "not a wall against a steered agent", "In a private repo"]:
             self.assertIn(phrase, part, phrase)
         guide = self.text("skills/setup-guides/guides/release-train.md")
         self.assertIn("**F. Protect release tags (only when a tag starts a release)**", guide)
         self.assertIn("**New tag ruleset**", guide)
+        self.assertIn("not an agent acting as you", guide)
 
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras

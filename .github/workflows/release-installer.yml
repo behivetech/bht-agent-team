@@ -3,7 +3,8 @@
 # anywhere. The package's trusted publisher on npmjs must name this repository, this file and the
 # npm-release environment, so npm gives a token only to the publish job below. A copy of this file on a
 # branch cannot enter that environment: the repository's settings let only a v* tag in, and only after the
-# required reviewer approves (docs/updating.md, "Who can publish").
+# required reviewer approves. That reviewer is the owner's account, so the approval does not hold against
+# a session acting through the owner's sign-in (docs/updating.md, "Who can publish").
 # Runs only when a version tag is pushed or someone starts it by hand; never on an ordinary push.
 # A run started by hand only tests: pick a branch and run it to try the tests on the real runner before
 # a tag exists. Only a pushed version tag publishes, and only when its commit is on main.
