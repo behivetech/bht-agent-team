@@ -3546,6 +3546,9 @@ class NpmPublishing(unittest.TestCase):
         # that has ${ in it: a package manager puts an environment variable's value there, in a key too.
         for filename, text, said in (("bunfig.toml", '[install]\n"regi\\u{73}try" = "https://other.example.test/"\n', "has a backslash in it"),
                                      ("bunfig.toml", '[install]\n"regi\\163try" = "https://other.example.test/"\n', "has a backslash in it"),
+                                     ("bunfig.toml", '[install]\n"$R" = "https://other.example.test/"\n', "has `$` in it"),
+                                     ("bunfig.toml", '[install."$S"]\nx = 1\n', "has `$` in it"),
+                                     ("bunfig.toml", '[install]\nx = "${PART}"\n', "has `$` in it"),
                                      (".npmrc", "@acme:${PART}=https://other.example.test/\n", "has `${` in it"),
                                      (".yarnrc", '"${PART}" "https://other.example.test/"\n', "has `${` in it"),
                                      (".yarnrc.yml", 'npmScope${S}: x\n', "has `${` in it")):
@@ -3702,6 +3705,26 @@ class NpmPublishing(unittest.TestCase):
                 with self.subTest(form=label):
                     self.assertEqual([url for url, _ in read(text)], ["https://a.example.test/"])
             self.assertEqual([url for url, _ in read('[install]\nregistry = { url = "https://d.example.test/" }\n')], ["https://d.example.test/"])
+            # A `$` in a key or a table name of any bunfig.toml is refused, at any depth and in every file the script reads: bun
+            # replaces `$NAME` there, so the key may name a scope or `registry` once it is replaced. In a value it is ordinary.
+            dollar_keys = ('[install.scopes]\n"$GITHUB_REPOSITORY_OWNER" = { url = "https://other.example.test/" }\n',
+                           '[install.scopes]\n"$S" = "https://other.example.test/"\n',
+                           '[install."$S"]\nx = 1\n',
+                           '[install]\nscopes = { "@acme" = { "ur$L" = "https://other.example.test/" } }\n',
+                           '[[run.hooks]]\n"$K" = 1\n',
+                           '"$X" = 1\n')
+            for text in dollar_keys:
+                with self.subTest(refused=text), contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                    read(text)
+            for place in ("bunfig.toml", ".bunfig.toml"):  # the repo root's, and the home folder's
+                with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": home}):
+                    pathlib.Path(root if place == "bunfig.toml" else home, place).write_text(dollar_keys[0])
+                    with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                        helper.bunfig(root, "@acme")
+                    self.assertIn("has `$` in a key or a table name", err.getvalue())
+                    self.assertIn(place, err.getvalue())
+            token = '[install.scopes]\n"@acme" = { url = "https://a.example.test/", token = "$NPM_TOKEN" }\n'
+            self.assertEqual([url for url, _ in read(token)], ["https://a.example.test/"])
         # Python older than 3.11 has no TOML reader, and there is no parser of our own: a bunfig.toml is refused, whatever it holds,
         # with a message that names the file and says which Python to use.
         for label, text in list(forms.items()) + [("no registry", '[run]\nshell = "bun"\n')]:

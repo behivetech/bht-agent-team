@@ -22,7 +22,7 @@ How GitHub does each code-host operation in each of its three forms. Read `githu
 What GitHub adds to the code-host operations:
 
 - **A pull request is also an issue.** Its comments and labels go through the issues endpoints with the pull request's number, which is why `comment-on-pull-request` and `label-pull-request` look like their tracker twins. They stay separate operations. Reason: on any other pair of tools they are different calls to different places.
-- **`trusted`.** An author is trusted when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`.
+- **`trusted`.** An author is trusted when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`; a missing `author_association` is not trusted.
 - **Caps.** GitHub lists at most 3000 files and 250 commits of a pull request, and 300 files of a comparison. A list that reaches its cap is reported as capped.
 - **Protection.** A branch is protected when its `protected` field is true or when `rules/branches/<branch>` lists any rule. When either cannot be read, the answer is `unknown`. The connector reads the rules only with its `governance` toolset on, which is not in its default set.
 - **Checks.** GitHub reports checks in two lists, check runs and commit statuses, and `read-checks` returns both as one list. The commit statuses are taken from the `statuses` list. The combined `state` beside it is never used, because it reads `pending` when there are no statuses at all. Each GitHub value maps to one state:

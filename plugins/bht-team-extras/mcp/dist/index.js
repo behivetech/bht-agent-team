@@ -36815,13 +36815,16 @@ function humanOnlyLabels(file2 = LABELS_FILE) {
 }
 
 // src/guards.ts
-var MARKER = /^<!-- bht-reviewer head=([0-9a-f]{7,40}) codex=(ran|requested|skipped|none) -->$/;
+var MARKER = /^<!-- bht-reviewer head=([0-9a-f]{40}) codex=(ran|requested|skipped|none) -->$/;
 var FOOTER = /(?:^|\n)[ \t]*(?:---[ \t]*\n\s*)?[^A-Za-z0-9\n<>]*Generated (?:by|with) \[Claude Code\]\([^)\s]*\)_?\s*$/;
 var TRUSTED = /* @__PURE__ */ new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 function reviewerMarkers(items) {
   const markers = [];
   for (const item of items) {
-    if (item.author_association && !TRUSTED.has(item.author_association)) {
+    if (!item.author_association || !TRUSTED.has(item.author_association)) {
+      continue;
+    }
+    if (isUnsubmittedReview(item)) {
       continue;
     }
     const [, head, codex] = MARKER.exec(lastLine(withoutFooter(item.body ?? ""))) ?? [];
@@ -36836,6 +36839,7 @@ function reviewerMarkers(items) {
   }
   return markers.sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
 }
+var isUnsubmittedReview = (item) => (item.state !== void 0 || item.submitted_at !== void 0) && (item.state?.toUpperCase() === "PENDING" || !item.submitted_at);
 var withoutFooter = (body2) => body2.replace(/\r\n/g, "\n").replace(FOOTER, "");
 var lastLine = (body2) => (body2.trim().split("\n").at(-1) ?? "").trim();
 function markerLast(body2) {

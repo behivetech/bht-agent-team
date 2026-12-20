@@ -209,12 +209,15 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
 
     def test_work_issue_checks_everything_the_merge_refuses_on(self):
         merge = next(line for line in text("skills/work-issue/child-prs.md").splitlines() if "`merge-pull-request` when the owner authorized" in line)
-        for fact in ("one plain `Feature branch:` line", "it is not a closed branch", "a branch whose protection cannot be read counts as protected",
-                     "exactly one plain `Merge Story PRs into it:` line whose first word after the colon is `yes`",
-                     "a bold, quoted or ticked spelling, or the same words in a comment, is not permission",
-                     "`.claude/bht-profile.json`", "`.claude/bht-adapters/`", "`expectedHead`", "`ready to merge`",
+        # The conditions are stated once, under `merge-pull-request` in code-host.md; child-prs.md points there and names the four.
+        for fact in ("all four conditions listed under `merge-pull-request` in the seams skill's `code-host.md`", "the feature branch",
+                     "permission line in a body a trusted author opened", "the files the PR touches", "`expectedHead` in full", "`ready to merge`",
                      "do not merge and do not look for another way"):
             self.assertIn(fact, merge, fact)
+        detail_text = text("skills/seams/code-host.md")
+        for fact in ("one plain `Feature branch:` line", "not any branch the host reports protected", "`.claude/bht-profile.json`",
+                     "exactly one plain `Merge Story PRs into it:` line whose value is `yes`", "`.claude/bht-adapters/`", "equal, in full, to `expectedHead`"):
+            self.assertIn(fact, detail_text, fact)
 
     def test_the_reviewer_reads_the_seam_settings_from_the_repos_base_and_flags_a_change_to_them(self):
         reviewer = text("agents/reviewer.md")
