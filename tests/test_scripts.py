@@ -342,20 +342,25 @@ class ScanMode(unittest.TestCase):
                 self.assertEqual(self.asked, [], "nothing is fetched")
 
     def test_the_profile_is_read_from_the_base_branch_and_must_be_an_object(self):
-        pull = json.dumps({"base": {"ref": "feat/13 x"}, "head": {"sha": "b" * 40}})
+        """The rules come from the default branch's `branches.base` (the seams skill's rule 7), and from nowhere else."""
+        pull = json.dumps({"base": {"ref": "main"}, "head": {"sha": "b" * 40}})
         saved, asked = cr.github_get, []
 
         def answer(shown):
             def fake(path, accept=""):
                 asked.append(path)
-                return ("ok", pull) if path == "repos/o/r/pulls/1" else shown
+                if path == "repos/o/r/pulls/1":
+                    return "ok", pull
+                if path == "repos/o/r":
+                    return "ok", json.dumps({"default_branch": "main"})
+                return shown
             return fake
         try:
             cr.github_get = answer(("ok", json.dumps(self.NAMED)))
-            self.assertEqual(cr.base_profile("o/r", "1"), (self.NAMED, "b" * 40, "feat/13 x"))
-            self.assertEqual(asked[1], "repos/o/r/contents/.claude/bht-profile.json?ref=feat%2F13%20x")
+            self.assertEqual(cr.base_profile("o/r", "1"), (self.NAMED, "b" * 40, "main"))
+            self.assertEqual(asked[-1], "repos/o/r/contents/.claude/bht-profile.json?ref=main")
             cr.github_get = answer(("missing", ""))
-            self.assertEqual(cr.base_profile("o/r", "1"), ({}, "b" * 40, "feat/13 x"))
+            self.assertEqual(cr.base_profile("o/r", "1"), ({}, "b" * 40, "main"))
             for unreadable in (("ok", "[]"), ("ok", '"none"'), ("ok", "{ not json"), ("error", "")):
                 cr.github_get = answer(unreadable)
                 self.assertIsNone(cr.base_profile("o/r", "1")[0], unreadable)
@@ -666,9 +671,11 @@ class SecretScan(unittest.TestCase):
 
     def test_left_out_paths(self):
         for p in (".npmrc", "db/dump.sql", "credentials.json", "prisma/seedDemoSite.ts", "apps/x/.env.prod.local",
-                  "test/fixtures/a.json", "pnpm-lock.yaml", ".claude/bht-team/mcp/bundle/index.js"):
+                  "test/fixtures/a.json", "pnpm-lock.yaml", ".claude/bht-team/mcp/bundle/index.js", ".claude/bht/mcp/bundle/index.js",
+                  "apps/web/.claude/bht/scripts/lint-on-write.sh"):
             self.assertTrue(cr.LEFT_OUT.search(p), p)
-        for p in ("src/seedling.tsx", "README.md", ".github/workflows/ci.yml", "src/environment.ts"):
+        for p in ("src/seedling.tsx", "README.md", ".github/workflows/ci.yml", "src/environment.ts", ".claude/settings.json",
+                  ".claude/bhtx/a.js", "src/.claude-bht/a.js"):
             self.assertFalse(cr.LEFT_OUT.search(p), p)
         # Sensitive names in any case: the export may land on a file system that does not tell them apart.
         for p in (".ENV", "apps/x/.Env.local", ".NPMRC", "certs/Server.PEM", "Credentials.JSON", "db/Dump.SQL", "prisma/Seed.ts",

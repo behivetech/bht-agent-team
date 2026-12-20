@@ -99,7 +99,7 @@
       ]
     },
     "secondOpinion": {
-      "description": "An outside review of a pull request by a second tool, asked for by the reviewer on the changes that warrant one. `none`: the reviewer gives its verdict alone and says once that no second opinion is set up. Otherwise an object that names the tool: `codex`, `copilot`, or `command` (a program the repo names). The owner picks the tool; nothing picks it for them. Naming a tool is also the permission to send it the diff: the reviewer asks only for a tool the profile on the base branch names. The secret scan, the sensitive-path refusal and the size limit run before any tool is asked. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves. Default: `none`, because a second opinion sends the diff to another company and that is never assumed.",
+      "description": "An outside review of a pull request by a second tool, asked for by the reviewer on the changes that warrant one. `none`: the reviewer gives its verdict alone and says once that no second opinion is set up. Otherwise an object that names the tool: `codex`, `copilot`, or `command` (a program the repo names). The owner picks the tool; nothing picks it for them. Naming a tool is also the permission to send it the diff: the reviewer asks only for a tool the profile on the base branch names. The secret scan, the sensitive-path check and the size limit run before any tool is asked: a secret-looking string or a diff too large stops everything; a sensitive path is left out and the rest is sent by Codex and by a command, while Copilot, which reads the whole pull request, is not asked. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves. The row names the tool (Copilot for Copilot, Codex or OpenAI for Codex), and a command names its vendor in `secondOpinion.vendor`. Default: `none`, because a second opinion sends the diff to another company and that is never assumed.",
       "oneOf": [
         { "const": "none", "description": "No second opinion." },
         {
@@ -109,7 +109,7 @@
           "required": ["tool"],
           "properties": {
             "tool": { "const": "codex", "description": "`codex`: the Codex second opinion of the optional extras plugin. Its budget settings are that plugin's and live under `extras`." },
-            "container": { "type": "boolean", "description": "`true`: Codex runs in a Docker container that can read only the exported diff and Codex's own sign-in file. Codex's read-only sandbox stops writes, not reads, so without the container Codex can read any file the account running it can read. With `true` and Docker missing or stopped, nothing is sent and the Second opinion line says Docker is needed: Codex never falls back to running outside the container. Default: `false`." }
+            "container": { "type": "boolean", "description": "`true`: Codex runs in a Docker container that can read only the exported diff and Codex's own sign-in file, with Codex's own sandbox on (a command the model runs can write nothing and has no network) and Docker's syscall filter off so that sandbox can start. Codex's read-only sandbox stops writes, not reads, so without the container Codex can read any file the account running it can read. With `true` and Docker missing or stopped, nothing is sent and the Second opinion line says Docker is needed: Codex never falls back to running outside the container. Default: `false`." }
           }
         },
         {
@@ -132,7 +132,12 @@
               "type": "array",
               "minItems": 1,
               "items": { "type": "string", "minLength": 1 },
-              "description": "The program and its arguments, as a list (never one string, never a shell line). The extras plugin adds one more argument: the folder that holds the exported diff (`diff.patch`, `prompt.txt` and `tree/`). A program name must be on the computer's PATH, or an absolute path. It runs only when the person at the computer has set `SECOND_OPINION_COMMAND_ALLOWED=1`, with a time limit, and is read from the profile on the base branch only, never from the pull request's branch."
+              "description": "The program and its arguments, as a list (never one string, never a shell line). The extras plugin adds one more argument: the folder that holds the exported diff (`diff.patch`, `prompt.txt` and `tree/`). A program name must be found in an absolute folder of the computer's PATH outside the repo, or be an absolute path. It runs only on a computer where the person has allowed this exact command for this repo (`SECOND_OPINION_COMMAND_ALLOWED`, set in their own environment and never in a repo file), with a time limit, a minimal environment and the account's file access, and is read from the profile on the base branch only, never from a pull request's branch."
+            },
+            "vendor": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Who receives the diff when the command runs: the name of the row in the compliance doc's vendor table that covers it, matched exactly. Needed only for a repo that declares health data, where no diff leaves for a command without an agreement recorded in that row."
             }
           }
         }
