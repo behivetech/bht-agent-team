@@ -339,6 +339,7 @@ class TheCopyHasBothPlugins(unittest.TestCase):
             self.assertIn("name: bht-extras-scripts", copied)
             self.assertIn("${CLAUDE_PROJECT_DIR}/.claude/bht/scripts/codex-review.sh", copied)
             reviewer = pathlib.Path(repo, ".claude", "agents", "bht", "bht-reviewer.md").read_text()
+            self.assertIn("`bht-extras-scripts` skill gives", reviewer)
             self.assertNotIn("bht-team-extras:", reviewer)
             self.assertTrue(pathlib.Path(repo, ".claude", "bht", "mcp", "bundle", "index.js").is_file())
             self.assertEqual(json.loads(pathlib.Path(repo, ".mcp.json").read_text())["mcpServers"]["bht-cli"]["args"], ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"])

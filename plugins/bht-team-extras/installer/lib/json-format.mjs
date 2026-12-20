@@ -1,105 +1,92 @@
-// JSON written the way Prettier writes it, so a file the installer adds to still passes the repo's
-// own `prettier --check` and its diff shows only what was added: objects open one key to a line, except
-// an object the file already had on one line (Prettier keeps those as written); an array of plain values
-// stays on one line when it fits the print width. JSON.stringify would spread every short array.
+// What a new JSON file should look like in this repo: read from the repo's Prettier configuration where that
+// is plain JSON, with Prettier's defaults (two spaces, 80 columns, LF) where it is not. A file that is already
+// there is never re-laid-out (see json-edit.mjs): this only decides how a file init creates is written, and
+// the print width a new entry in an existing file is wrapped at.
+import { join } from "node:path";
 
-const PRETTIER_FILES = [".prettierrc", ".prettierrc.json"];
+const DEFAULTS = { unit: "  ", eol: "\n", width: 80, tabWidth: 2 };
 
-/** The repo's print width: `printWidth` in .prettierrc or .prettierrc.json, else Prettier's default of 80. */
-export const printWidth = (system, root) => {
-  for (const name of PRETTIER_FILES) {
-    const path = `${root}/${name}`;
-    try {
-      const width = system.exists(path) ? JSON.parse(system.read(path)).printWidth : undefined;
-      if (Number.isInteger(width) && width > 0) {
-        return width;
-      }
-    } catch {
-      // A config that is not plain JSON (YAML, say) keeps the default.
-    }
+/** Config files Prettier looks for after package.json and .prettierrc/.prettierrc.json, in its search order. */
+const OTHER_CONFIGS = [
+  "package.yaml",
+  ".prettierrc.json5",
+  ".prettierrc.yaml",
+  ".prettierrc.yml",
+  ".prettierrc.js",
+  ".prettierrc.ts",
+  ".prettierrc.mjs",
+  ".prettierrc.mts",
+  ".prettierrc.cjs",
+  ".prettierrc.cts",
+  "prettier.config.js",
+  "prettier.config.ts",
+  "prettier.config.mjs",
+  "prettier.config.mts",
+  "prettier.config.cjs",
+  "prettier.config.cts",
+  ".prettierrc.toml",
+];
+
+const readJson = (system, path) => {
+  try {
+    return system.exists(path) ? { found: true, value: JSON.parse(system.read(path)) } : { found: false };
+  } catch {
+    return { found: true, value: undefined };
   }
-  return 80;
 };
 
-const plain = (value) => value === null || typeof value !== "object";
-const flat = (value) => (Array.isArray(value) ? `[${value.map((each) => JSON.stringify(each)).join(", ")}]` : JSON.stringify(value));
-/** An object whose values are plain, or lists of plain values: the kind that can sit on one line. */
-const shallow = (node) => !plain(node) && !Array.isArray(node) && Object.values(node).every((value) => plain(value) || (Array.isArray(value) && value.every(plain)));
-const oneLine = (node) => (Object.keys(node).length === 0 ? "{}" : `{ ${Object.entries(node).map(([key, value]) => `${JSON.stringify(key)}: ${flat(value)}`).join(", ")} }`);
-const key = (node) => JSON.stringify(node);
+const ENDINGS = { lf: "\n", crlf: "\r\n", cr: "\r" };
 
 /**
- * The objects a JSON text already holds on one line (`{ "type": "command" }`), as a set of their
- * canonical forms. Only objects with no object inside them count.
+ * { unit, eol, width, tabWidth, notes }: how to write a JSON file init creates, from the first Prettier
+ * configuration found (package.json's "prettier" key, then .prettierrc, .prettierrc.json, then the rest).
+ * `notes` says, in plain words, when that configuration is in a form this does not read, so the person runs
+ * their formatter on the new file.
  */
-export const inlineObjects = (text) => {
-  const found = new Set();
-  const open = [];
-  let quoted = false;
-  for (let at = 0; at < text.length; at += 1) {
-    const char = text[at];
-    if (quoted) {
-      quoted = char === '"' ? false : quoted;
-      at += char === "\\" ? 1 : 0;
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === "{") {
-      open.forEach((each) => (each.nested = true));
-      open.push({ at, nested: false });
-    } else if (char === "}" && open.length > 0) {
-      const start = open.pop();
-      const body = text.slice(start.at, at + 1);
-      if (!start.nested && !body.includes("\n")) {
-        try {
-          found.add(key(JSON.parse(body)));
-        } catch {
-          // Not JSON (a comment in the file, say): it is just not counted.
+export const prettierFormat = (system, root) => {
+  const notes = [];
+  const manifest = readJson(system, join(root, "package.json"));
+  let options = null;
+  let source = null;
+  if (manifest.found && manifest.value && typeof manifest.value === "object" && "prettier" in manifest.value) {
+    source = "the \"prettier\" entry in package.json";
+    const entry = manifest.value.prettier;
+    if (entry && typeof entry === "object") {
+      options = entry;
+    } else {
+      notes.push(`package.json's "prettier" entry names a shared configuration${typeof entry === "string" ? ` (${entry})` : ""}, which init does not read.`);
+    }
+  } else {
+    for (const name of [".prettierrc", ".prettierrc.json"]) {
+      const read = readJson(system, join(root, name));
+      if (read.found) {
+        source = name;
+        if (read.value && typeof read.value === "object") {
+          options = read.value;
+        } else {
+          notes.push(`${name} is not plain JSON (YAML, say), which init does not read.`);
         }
+        break;
       }
+    }
+    const other = source ? null : OTHER_CONFIGS.find((name) => system.exists(join(root, name)));
+    if (other) {
+      source = other;
+      notes.push(`${other} is a form init does not read (YAML, TOML or a script).`);
     }
   }
-  return found;
-};
-
-/**
- * `value` as JSON text. `indent` is a string (two spaces, a tab); `inline` is what `inlineObjects` found in
- * the file being added to. `column` is how far in the line already is where a value starts, and `tail` how
- * many characters follow it on the line (a comma).
- */
-export const prettierJson = (value, { indent = "  ", width = 80, inline = new Set() } = {}) => {
-  const small = (node) => shallow(node) && inline.has(key(node));
-  const render = (node, depth, column, tail) => {
-    if (plain(node)) {
-      return JSON.stringify(node);
-    }
-    const pad = indent.repeat(depth + 1);
-    const close = indent.repeat(depth);
-    if (Array.isArray(node)) {
-      if (node.length === 0) {
-        return "[]";
-      }
-      const lined = `[${node.map((each) => (plain(each) ? JSON.stringify(each) : oneLine(each))).join(", ")}]`;
-      const listable = node.every(plain) || node.every(small);
-      // Prettier breaks a list of several objects that each have more than one key.
-      const forced = node.length > 1 && node.every((each) => !plain(each) && Object.keys(each).length > 1);
-      if (listable && !forced && column + lined.length + tail <= width) {
-        return lined;
-      }
-      const items = node.map((each, at) => `${pad}${render(each, depth + 1, pad.length, at < node.length - 1 ? 1 : 0)}`);
-      return `[\n${items.join(",\n")}\n${close}]`;
-    }
-    const keys = Object.keys(node);
-    if (keys.length === 0) {
-      return "{}";
-    }
-    if (small(node) && column + oneLine(node).length + tail <= width) {
-      return oneLine(node);
-    }
-    const lines = keys.map((name, at) => {
-      const head = `${pad}${JSON.stringify(name)}: `;
-      return `${head}${render(node[name], depth + 1, head.length, at < keys.length - 1 ? 1 : 0)}`;
-    });
-    return `{\n${lines.join(",\n")}\n${close}}`;
+  if (options && Array.isArray(options.overrides) && options.overrides.length > 0) {
+    notes.push(`${source} has "overrides", which init does not apply.`);
+  }
+  if (system.exists(join(root, ".editorconfig"))) {
+    notes.push("Prettier also reads .editorconfig, which init does not.");
+  }
+  const tabWidth = Number.isInteger(options?.tabWidth) && options.tabWidth > 0 ? options.tabWidth : DEFAULTS.tabWidth;
+  return {
+    unit: options?.useTabs === true ? "\t" : " ".repeat(tabWidth),
+    eol: ENDINGS[options?.endOfLine] ?? DEFAULTS.eol,
+    width: Number.isInteger(options?.printWidth) && options.printWidth > 0 ? options.printWidth : DEFAULTS.width,
+    tabWidth,
+    notes: notes.length > 0 ? [`${notes.join(" ")} A new JSON file is written with Prettier's defaults where the setting is not read (2 spaces, 80 columns, LF): if your formatter would lay it out differently, run it on that file before you commit.`] : [],
   };
-  return `${render(value, 0, 0, 0)}\n`;
 };

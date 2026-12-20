@@ -60,7 +60,21 @@ export const system = {
       return false;
     }
   },
-  list: (path) => (existsSync(path) ? readdirSync(path) : []),
+  list: (path) => {
+    try {
+      return readdirSync(path);
+    } catch {
+      return [];
+    }
+  },
+  // A real folder (not a link to one).
+  isDir: (path) => {
+    try {
+      return lstatSync(path).isDirectory();
+    } catch {
+      return false;
+    }
+  },
   env: process.env,
   nodeVersion: process.versions.node,
   platform: process.platform,

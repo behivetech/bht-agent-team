@@ -1,19 +1,22 @@
-// The copy `init` makes, in a repo that already has its own hooks, its own MCP server and a Prettier config:
-// made twice in a row, the second run changes nothing, the repo's own entries stay, and the repo's own
-// `prettier --check` still passes. Real git and the real command; no network, no GitHub, no install.
+// The copy `init` makes, against real git and the real command (no gh, no claude, no network, no install): a repo
+// with its own hooks, MCP server and Prettier settings keeps every one of its own bytes, a second run changes
+// nothing, a copy made by the old vendor script is moved in the same commit, and the settings that decide
+// whether init may run are read the way Claude Code reads them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { inlineObjects, prettierJson } from "../lib/json-format.mjs";
-import { mergeMcp } from "../lib/plan.mjs";
-import { EXTRAS_ROOT } from "../lib/run.mjs";
+import { mergeMcp, mergeSettings } from "../lib/plan.mjs";
+import { buildPlan } from "../lib/plan.mjs";
+import { oldRewrite } from "../lib/migrate.mjs";
+import { CORE_ROOT, EXTRAS_ROOT } from "../lib/run.mjs";
+import { hookGroups, MCP_SERVER } from "../lib/team.mjs";
+import { fakeSystem } from "./helpers.mjs";
 
 const BIN = join(EXTRAS_ROOT, "installer", "bin", "agent-team.mjs");
 
-// Files as Prettier writes them with printWidth 100: short lists on one line, objects open.
 const SETTINGS = `{
   "permissions": {
     "allow": ["Bash(ls)", "Bash(pwd)", "Bash(git status)"],
@@ -40,52 +43,63 @@ const MCP = `{
 }
 `;
 
-const setUp = () => {
+const put = (root, path, text) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+};
+
+/** A git repo with `files` committed, and `loose` files written but not committed. */
+const setUp = ({ files = {}, loose = {}, env = {} } = {}) => {
   const base = mkdtempSync(join(tmpdir(), "agent-team-copy-"));
   const repo = join(base, "repo");
-  mkdirSync(join(repo, ".claude"), { recursive: true });
-  writeFileSync(join(repo, ".claude", "settings.json"), SETTINGS);
-  writeFileSync(join(repo, ".mcp.json"), MCP);
-  writeFileSync(join(repo, ".prettierrc.json"), '{ "printWidth": 100 }\n');
-  writeFileSync(join(repo, "package.json"), '{\n  "name": "app",\n  "private": true\n}\n');
-  writeFileSync(join(repo, "CLAUDE.md"), "# App\n");
+  mkdirSync(repo, { recursive: true });
+  const all = { ".claude/settings.json": SETTINGS, ".mcp.json": MCP, ".prettierrc.json": '{ "printWidth": 100 }\n', "package.json": '{\n  "name": "app",\n  "private": true\n}\n', "CLAUDE.md": "# App\n", ...files };
+  Object.entries(all).forEach(([path, text]) => text !== null && put(repo, path, text));
   const git = (...args) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
   git("init", "-q", "-b", "main");
   git("config", "user.email", "noreply@example.test");
   git("config", "user.name", "Test");
   git("add", "-A");
   git("commit", "-qm", "First commit");
+  Object.entries(loose).forEach(([path, text]) => put(repo, path, text));
   // No gh and no claude on PATH: nothing here touches GitHub.
-  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, HOME: base, CLAUDE_CONFIG_DIR: join(base, "config") } });
-  return { repo, git, run };
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, HOME: base, CLAUDE_CONFIG_DIR: join(base, "config"), ...env } });
+  return { base, repo, git, run, read: (path) => readFileSync(join(repo, path), "utf8") };
 };
 
 const hooksOf = (settings) => Object.values(settings.hooks).flatMap((groups) => groups.flatMap((group) => group.hooks.map((hook) => hook.command)));
 
-test("a second copy changes nothing, and the repo's own hooks and servers are kept", () => {
-  const { repo, git, run } = setUp();
+/** Every line of `before` is still in `after`, in order, apart from a comma added where a new entry follows it. */
+const keepsEveryLine = (before, after) => {
+  const kept = after.split("\n");
+  let at = 0;
+  for (const line of before.split("\n")) {
+    const found = kept.findIndex((each, i) => i >= at && (each === line || each === `${line.replace(/\r$/, "")},` || each === `${line.replace(/\r$/, "")},\r`));
+    assert.notEqual(found, -1, `a line of the file changed or went missing: ${JSON.stringify(line)}`);
+    at = found + 1;
+  }
+};
+
+test("a second copy changes nothing, and the repo's own hooks, servers and layout are kept line for line", () => {
+  const { repo, git, run, read } = setUp();
   const first = run("init", "--yes");
   assert.equal(first.status, 0, first.stderr + first.stdout);
   assert.equal(git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim(), "bht/agent-team");
 
-  const settings = JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8"));
+  const settings = JSON.parse(read(".claude/settings.json"));
   assert.deepEqual(settings.permissions, { allow: ["Bash(ls)", "Bash(pwd)", "Bash(git status)"], deny: [] });
   assert.ok(hooksOf(settings).includes("echo mine"));
   assert.ok(hooksOf(settings).some((command) => command.includes(".claude/bht/scripts/run-hook.sh")));
-  const mcp = JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8"));
+  const mcp = JSON.parse(read(".mcp.json"));
   assert.deepEqual(mcp.mcpServers.other, { command: "npx", args: ["-y", "other-server"], env: { TOKEN_NAME: "OTHER_TOKEN" } });
-  assert.deepEqual(mcp.mcpServers["bht-cli"].args, ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"]);
+  assert.deepEqual(mcp.mcpServers["bht-cli"], MCP_SERVER);
   assert.ok(existsSync(join(repo, ".claude", "bht", "mcp", "bundle", "index.js")));
   assert.ok(existsSync(join(repo, ".claude", "bht", "mcp", "bin", "bht-cli.sh")));
-  // Short lists stay on one line, the way the repo's own Prettier wrote them.
-  assert.match(readFileSync(join(repo, ".claude", "settings.json"), "utf8"), /^ {4}"allow": \["Bash\(ls\)", "Bash\(pwd\)", "Bash\(git status\)"\],$/m);
-  assert.match(readFileSync(join(repo, ".mcp.json"), "utf8"), /^ {6}"args": \["-y", "other-server"\],$/m);
-  // So does an object the repo had on one line.
-  assert.match(readFileSync(join(repo, ".mcp.json"), "utf8"), /^ {6}"env": \{ "TOKEN_NAME": "OTHER_TOKEN" \}$/m);
-  assert.match(readFileSync(join(repo, ".claude", "settings.json"), "utf8"), /^ {8}"hooks": \[\{ "type": "command", "command": "echo mine" \}\]$/m);
-  assert.match(readFileSync(join(repo, ".prettierignore"), "utf8"), /^\.claude\/bht\/$/m);
+  keepsEveryLine(SETTINGS, read(".claude/settings.json"));
+  keepsEveryLine(MCP, read(".mcp.json"));
+  assert.match(read(".prettierignore"), /^\.claude\/bht\/$/m);
 
-  const snapshot = () => ({ status: git("status", "--porcelain").stdout, head: git("rev-parse", "HEAD").stdout, files: [".claude/settings.json", ".mcp.json", ".prettierignore", ".claude/.gitignore", ".claude/CLAUDE.md", ".claude/bht/manifest.json"].map((path) => readFileSync(join(repo, path), "utf8")) });
+  const snapshot = () => ({ status: git("status", "--porcelain").stdout, head: git("rev-parse", "HEAD").stdout, files: [".claude/settings.json", ".mcp.json", ".prettierignore", ".claude/.gitignore", ".claude/CLAUDE.md", ".claude/bht/manifest.json"].map(read) });
   const before = snapshot();
   const second = run("init", "--yes");
   assert.equal(second.status, 0, second.stderr + second.stdout);
@@ -93,42 +107,312 @@ test("a second copy changes nothing, and the repo's own hooks and servers are ke
   assert.deepEqual(snapshot(), before);
 });
 
-// Prettier is not a dependency of this repo and the tests never download it: this part runs where a
-// `prettier` is on the machine, and is skipped, saying so, where it is not.
+// Prettier is not a dependency of this repo and the tests never download it: these run where a `prettier` is
+// on the machine, and are skipped, saying so, where it is not. The golden tests below prove the same layouts
+// without it.
 const prettier = spawnSync("prettier", ["--version"], { encoding: "utf8" });
-test("the repo's own prettier --check passes after the copy, and after a second one", { skip: prettier.status === 0 ? false : "no prettier binary on this machine: the prettier --check assertion was skipped (install one to run it)" }, () => {
-  const { repo, run } = setUp();
-  const check = () => spawnSync("prettier", ["--check", "."], { cwd: repo, encoding: "utf8" });
-  assert.equal(check().status, 0, "the fixture itself must be Prettier-clean before the copy");
-  assert.equal(run("init", "--yes").status, 0);
-  const after = check();
-  assert.equal(after.status, 0, after.stdout + after.stderr);
-  assert.equal(run("init", "--yes").status, 0);
-  assert.equal(check().status, 0);
+const skip = prettier.status === 0 ? false : "no prettier binary on this machine: the prettier --check assertion was skipped (install one to run it)";
+
+const FIXTURES = {
+  "print width in package.json": { files: { ".prettierrc.json": null, "package.json": '{\n  "name": "app",\n  "private": true,\n  "prettier": {\n    "printWidth": 60\n  }\n}\n', ".mcp.json": null, ".claude/settings.json": null } },
+  "tabs in .prettierrc.json": { files: { ".prettierrc.json": '{ "useTabs": true }\n', "package.json": '{\n\t"name": "app",\n\t"private": true\n}\n', ".mcp.json": null, ".claude/settings.json": null } },
+  "the repo's own files": { files: {} },
+};
+for (const [name, fixture] of Object.entries(FIXTURES)) {
+  test(`the repo's own prettier --check passes after the copy, and after a second one (${name})`, { skip }, () => {
+    const { repo, run } = setUp(fixture);
+    const check = () => spawnSync("prettier", ["--check", "."], { cwd: repo, encoding: "utf8" });
+    assert.equal(check().status, 0, "the fixture itself must be Prettier-clean before the copy");
+    assert.equal(run("init", "--yes").status, 0);
+    const after = check();
+    assert.equal(after.status, 0, after.stdout + after.stderr);
+    assert.equal(run("init", "--yes").status, 0);
+    assert.equal(check().status, 0);
+  });
+}
+
+test("a file init creates follows the repo's Prettier settings, in full (golden)", () => {
+  const MCP_DEFAULT = '{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"],\n      "timeout": 660000\n    }\n  }\n}\n';
+  const none = { ".prettierrc.json": null, ".mcp.json": null, ".claude/settings.json": null };
+  const cases = [
+    ["defaults", { ...none }, MCP_DEFAULT],
+    ["tabs", { ...none, ".prettierrc.json": '{ "useTabs": true }\n' }, MCP_DEFAULT.replaceAll("  ", "\t")],
+    ["four spaces", { ...none, ".prettierrc": '{ "tabWidth": 4 }\n' }, MCP_DEFAULT.replaceAll("  ", "    ")],
+    ["a narrow print width in package.json", { ...none, "package.json": '{\n  "name": "app",\n  "prettier": { "printWidth": 60 }\n}\n' }, '{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": [\n        "${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"\n      ],\n      "timeout": 660000\n    }\n  }\n}\n'],
+    ["a wide print width keeps the list on a line", { ...none, "package.json": '{\n  "name": "app",\n  "prettier": { "printWidth": 120 }\n}\n' }, MCP_DEFAULT],
+    ["CRLF", { ...none, ".prettierrc.json": '{ "endOfLine": "crlf" }\n' }, MCP_DEFAULT.replaceAll("\n", "\r\n")],
+  ];
+  for (const [name, files, expected] of cases) {
+    const { repo, run, read } = setUp({ files });
+    assert.equal(run("init", "--yes").status, 0, name);
+    assert.equal(read(".mcp.json"), expected, name);
+    const settings = read(".claude/settings.json");
+    assert.ok(settings.endsWith("}\n") || settings.endsWith("}\r\n"), name);
+    assert.equal(JSON.parse(settings).hooks.SessionStart.length > 0, true, name);
+    if (name === "tabs") {
+      assert.match(settings, /^\{\n\t"hooks": \{\n\t\t"/);
+    }
+    assert.equal(existsSync(join(repo, ".claude", "bht")), true);
+  }
 });
 
-test("prettierJson keeps short lists on one line up to the print width and spreads longer ones", () => {
-  const value = { list: ["aaaa", "bbbb"], nested: { empty: [], none: {} }, objects: [{ a: 1 }] };
-  assert.equal(prettierJson(value), '{\n  "list": ["aaaa", "bbbb"],\n  "nested": {\n    "empty": [],\n    "none": {}\n  },\n  "objects": [\n    {\n      "a": 1\n    }\n  ]\n}\n');
-  assert.equal(prettierJson({ list: ["aaaa", "bbbb"] }, { width: 18 }), '{\n  "list": [\n    "aaaa",\n    "bbbb"\n  ]\n}\n');
-  assert.equal(prettierJson({ list: ["aaaa", "bbbb"] }, { indent: "\t" }), '{\n\t"list": ["aaaa", "bbbb"]\n}\n');
+test("a configuration init can't read is said in the plan, and the new file uses Prettier's defaults", () => {
+  const plan = (files) => buildPlan(fakeSystem({ files: { "/repo/package.json": '{ "name": "app" }\n', ...files } }), "/repo", { version: "1.0.0" });
+  assert.match(plan({ "/repo/.prettierrc": "printWidth: 120\n" }).notes.join("\n"), /\.prettierrc is not plain JSON.*Prettier's defaults/s);
+  assert.match(plan({ "/repo/prettier.config.mjs": "export default {};\n" }).notes.join("\n"), /prettier\.config\.mjs is a form init does not read/);
+  assert.match(plan({ "/repo/package.json": '{ "name": "app", "prettier": "@acme/prettier-config" }\n' }).notes.join("\n"), /shared configuration \(@acme\/prettier-config\)/);
+  assert.equal(plan({ "/repo/.prettierrc.json": '{ "printWidth": 100 }\n' }).notes.some((note) => /does not read/.test(note)), false);
 });
 
-test("an object the file had on one line stays on one line while it fits, and opens when it does not", () => {
-  const text = '{\n  "a": { "x": 1, "y": ["p", "q"] },\n  "b": {\n    "x": 1\n  },\n  "c": "${HOME} { not an object }"\n}\n';
-  const inline = inlineObjects(text);
-  assert.deepEqual([...inline], ['{"x":1,"y":["p","q"]}']);
-  assert.equal(prettierJson(JSON.parse(text), { inline }), text);
-  assert.equal(prettierJson({ a: { x: 1, y: ["p", "q"] } }, { inline, width: 20 }), '{\n  "a": {\n    "x": 1,\n    "y": ["p", "q"]\n  }\n}\n');
+test("a repo that runs Prettier with its defaults is told what to add, not skipped silently", () => {
+  const quiet = buildPlan(fakeSystem({ files: { "/repo/package.json": '{ "name": "app" }\n' } }), "/repo", { version: "1.0.0" });
+  assert.equal(quiet.entries.some((entry) => entry.path === ".prettierignore"), false);
+  assert.match(quiet.notes.join("\n"), /Prettier was not found here.*\.claude\/bht\/ {2}\.claude\/agents\/bht\/ {2}\.claude\/skills\/bht-\*\//s);
+  for (const files of [{ "/repo/.prettierignore": "dist\n" }, { "/repo/package.json": '{ "scripts": { "format": "prettier --write ." } }\n' }]) {
+    const found = buildPlan(fakeSystem({ files }), "/repo", { version: "1.0.0" });
+    assert.equal(found.entries.find((entry) => entry.path === ".prettierignore")?.action, "merge");
+    assert.equal(found.notes.some((note) => /Prettier was not found/.test(note)), false);
+  }
 });
 
-test("a bht-cli server of the repo's own is never replaced; the team's own is brought up to date", () => {
+const crlf = (text) => text.replaceAll("\n", "\r\n");
+const FORMAT = { unit: "  ", eol: "\n", width: 80, tabWidth: 2 };
+
+test("a first run on awkward files changes only the team's own lines, byte for byte", () => {
+  const mcp = `\uFEFF${crlf(`{
+\t"note": "caf\\u00e9 \\ud83d\\ude00 \\/ slash",
+\t"version":   1.0,
+\t"big": 12345678901234567890,
+\t"dup": 1, "dup": 2,
+\t"1": "int-like", "0": "first",
+\t"inline": { "a":1,"b" : [1,2 ,3] },
+\t"mcpServers": {
+\t\t"other": { "command":"npx" , "args" : ["-y"] }
+\t}
+}
+`)}`;
+  const added = mergeMcp(mcp, { format: FORMAT });
+  assert.equal(added.added, true);
+  const entry = '"bht-cli": {\r\n\t\t\t"command": "bash",\r\n\t\t\t"args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"],\r\n\t\t\t"timeout": 660000\r\n\t\t}';
+  assert.equal(added.text, mcp.replace('"args" : ["-y"] }\r\n\t}', `"args" : ["-y"] },\r\n\t\t${entry}\r\n\t}`));
+  assert.equal(added.text.charCodeAt(0), 0xfeff);
+  assert.equal(added.text.split("\n").length, added.text.split("\r\n").length);
+  assert.equal(mergeMcp(added.text, { format: FORMAT }).added, false);
+
+  const settings = `\uFEFF${crlf(`{
+    "big": 9007199254740993,
+    "perm" :  { "allow":[ "a" ,"b" ] },
+    "hooks": {
+        "PostToolUse": [
+            { "matcher": "Write", "hooks": [ { "type": "command", "command": "echo mine" } ] }
+        ]
+    },
+    "é": 2.50
+}
+`)}`;
+  const merged = mergeSettings(settings, hookGroups(), { format: FORMAT });
+  assert.equal(merged.added.length > 0, true);
+  // Everything of the original is still there, in order, with the new entries only inserted between lines.
+  const lines = settings.split("\r\n");
+  const out = merged.text.split("\r\n");
+  let at = 0;
+  for (const line of lines) {
+    const found = out.findIndex((each, i) => i >= at && (each === line || each === `${line},`));
+    assert.notEqual(found, -1, line);
+    at = found + 1;
+  }
+  assert.equal(merged.text.charCodeAt(0), 0xfeff);
+  assert.equal(merged.text.split("\n").length, merged.text.split("\r\n").length);
+  assert.match(merged.text, /^ {12}\{ "matcher": "Write", "hooks": \[ \{ "type": "command", "command": "echo mine" \} \] \},$/m);
+  assert.equal(JSON.parse(merged.text.slice(1)).big, JSON.parse(settings.slice(1)).big);
+  assert.deepEqual(mergeSettings(merged.text, hookGroups(), { format: FORMAT }), { text: merged.text, added: [], dropped: [] });
+});
+
+test("the whole file, as the team's lines leave it (golden)", () => {
+  const before = '{\n    "keep": [1,  2],\n    "hooks": {\n        "Stop": []\n    }\n}\n';
+  const merged = mergeSettings(before, { Stop: [{ hooks: [{ type: "command", command: "run-it" }] }] }, { format: FORMAT });
+  assert.equal(merged.text, '{\n    "keep": [1,  2],\n    "hooks": {\n        "Stop": [\n            {\n                "hooks": [\n                    {\n                        "type": "command",\n                        "command": "run-it"\n                    }\n                ]\n            }\n        ]\n    }\n}\n');
+  const absent = mergeSettings('{\n\t"keep": true\n}\n', { Stop: [{ hooks: [{ type: "command", command: "run-it" }] }] }, { format: FORMAT });
+  assert.equal(absent.text, '{\n\t"keep": true,\n\t"hooks": {\n\t\t"Stop": [\n\t\t\t{\n\t\t\t\t"hooks": [\n\t\t\t\t\t{\n\t\t\t\t\t\t"type": "command",\n\t\t\t\t\t\t"command": "run-it"\n\t\t\t\t\t}\n\t\t\t\t]\n\t\t\t}\n\t\t]\n\t}\n}\n');
+  const empty = mergeMcp("{}\n", { format: FORMAT });
+  assert.equal(empty.text, '{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"],\n      "timeout": 660000\n    }\n  }\n}\n');
+});
+
+test("a file the editor can't place an entry in is left untouched, with what to add by hand", () => {
+  for (const text of ["{ nope", "[]", '{"mcpServers":{"a":{"command":"x"}}}', '{ "mcpServers": [] }', '{ "mcpServers": {}, "mcpServers": {} }', '{\n  // comment\n}\n']) {
+    const result = mergeMcp(text, { format: FORMAT });
+    assert.equal(result.text, undefined, text);
+    assert.match(result.skipped, /Nothing in it was changed\. To add the bht-cli server yourself, merge this in:/, text);
+    assert.match(result.snippet, /"bht-cli"/);
+  }
+  const hooks = mergeSettings('{ "hooks": [] }', hookGroups(), { format: FORMAT });
+  assert.match(hooks.skipped, /"hooks" is not an object/);
+  assert.match(hooks.snippet, /"SessionStart"/);
+  const twice = mergeSettings('{\n  "hooks": {},\n  "hooks": {}\n}\n', hookGroups(), { format: FORMAT });
+  assert.match(twice.skipped, /appears more than once/);
+  const plan = buildPlan(fakeSystem({ files: { "/repo/.mcp.json": '{"mcpServers":{"a":{"command":"x"}}}' } }), "/repo", { version: "1.0.0" });
+  const entry = plan.entries.find((each) => each.path === ".mcp.json");
+  assert.equal(entry.action, "skip");
+  assert.match(entry.snippet, /"bht-cli"/);
+});
+
+test("the team's bht-cli entry keeps the keys you set on it; one that is yours is never replaced", () => {
   const own = JSON.stringify({ mcpServers: { "bht-cli": { command: "mine" } } });
-  assert.match(mergeMcp(own).skipped, /already has a "bht-cli" server of your own/);
-  const old = JSON.stringify({ mcpServers: { "bht-cli": { command: "bash", args: ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht-team/mcp/bin/bht-cli.sh"], timeout: 660000 } } });
-  const moved = mergeMcp(old);
+  assert.match(mergeMcp(own, { format: FORMAT }).skipped, /already has a "bht-cli" server of your own/);
+  const old = '{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht-team/mcp/bin/bht-cli.sh"],\n      "env": { "BHT_CLI_ALLOWED_REPOS": "acme/app" },\n      "timeout": 1000\n    }\n  }\n}\n';
+  const moved = mergeMcp(old, { format: FORMAT });
   assert.equal(moved.replaced, true);
-  assert.match(moved.text, /\.claude\/bht\/mcp\/bin\/bht-cli\.sh/);
-  assert.equal(mergeMcp(moved.text).added, false);
-  assert.match(mergeMcp("{ nope").error, /isn't valid JSON/);
+  assert.equal(moved.text, old.replace("bht-team/mcp", "bht/mcp"));
+  assert.deepEqual(JSON.parse(moved.text).mcpServers["bht-cli"].env, { BHT_CLI_ALLOWED_REPOS: "acme/app" });
+  assert.equal(JSON.parse(moved.text).mcpServers["bht-cli"].timeout, 1000);
+  assert.equal(mergeMcp(moved.text, { format: FORMAT }).added, false);
+  const missing = mergeMcp('{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"],\n      "env": {}\n    }\n  }\n}\n', { format: FORMAT });
+  assert.equal(JSON.parse(missing.text).mcpServers["bht-cli"].timeout, 660000);
+  assert.match(missing.text, /"env": \{\},\n {6}"timeout": 660000\n/);
+});
+
+const TEAM_PLUGIN_OFF = JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": false } });
+const TEAM_PLUGIN_ON = JSON.stringify({ enabledPlugins: { "bht-team@bht-agent-team": true } });
+
+test("whether the plugin is on follows Claude Code's own order: local settings, then the repo's, then this computer's", () => {
+  const stops = (result) => result.status === 1 && /turned on in/.test(result.stderr);
+  const user = (base, text) => put(base, "config/settings.json", text);
+  {
+    // On for the computer, off for this repo: the repo's setting wins, so init goes ahead.
+    const { base, run } = setUp({ files: { ".claude/settings.json": TEAM_PLUGIN_OFF, ".mcp.json": null } });
+    user(base, TEAM_PLUGIN_ON);
+    const result = run("init", "--dry-run");
+    assert.equal(result.status, 0, result.stderr);
+  }
+  {
+    // On in the repo's local settings beats off in its shared ones.
+    const { run } = setUp({ files: { ".claude/settings.json": TEAM_PLUGIN_OFF, ".claude/settings.local.json": TEAM_PLUGIN_ON, ".mcp.json": null } });
+    assert.equal(stops(run("init", "--dry-run")), true);
+  }
+  {
+    // Off in local settings beats on in the shared ones.
+    const { run } = setUp({ files: { ".claude/settings.json": TEAM_PLUGIN_ON, ".claude/settings.local.json": TEAM_PLUGIN_OFF, ".mcp.json": null } });
+    assert.equal(run("init", "--dry-run").status, 0);
+  }
+  {
+    // Only the computer's settings turn it on.
+    const { base, run } = setUp({ files: { ".mcp.json": null } });
+    user(base, TEAM_PLUGIN_ON);
+    assert.equal(stops(run("init", "--dry-run")), true);
+  }
+  {
+    // Another marketplace's key counts as the same plugin; on in any key of one file is on.
+    const { run } = setUp({ files: { ".claude/settings.json": JSON.stringify({ enabledPlugins: { "bht-team@one": false, "bht-team@two": true } }), ".mcp.json": null } });
+    assert.equal(stops(run("init", "--dry-run")), true);
+  }
+});
+
+test("an uncommitted .mcp.json or .prettierignore, new or changed, stops init before it writes anything", () => {
+  for (const [path, loose, files] of [
+    [".mcp.json", { ".mcp.json": MCP }, { ".mcp.json": null }],
+    [".prettierignore", { ".prettierignore": "dist\n" }, {}],
+    [".mcp.json", { ".mcp.json": `${MCP}\n` }, {}],
+  ]) {
+    const { git, run } = setUp({ loose, files });
+    const result = run("init", "--yes");
+    assert.equal(result.status, 1, path);
+    assert.match(result.stderr, /\.mcp\.json or \.prettierignore/);
+    assert.equal(git("branch", "--list", "bht/*").stdout.trim(), "");
+  }
+});
+
+/** What the old vendor script would have left: its folder, bare-named agents and skills, hooks, server and ignore line. */
+const OLD_SETTINGS = JSON.stringify(
+  {
+    enabledPlugins: { "bht-team@bht-agent-team": false, "bht-team-extras@bht-agent-team": false },
+    hooks: {
+      SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/welcome-once.sh"' }] }],
+      PreToolUse: [
+        { matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/guard-lint-config.sh"' }] },
+        { matcher: "Bash", hooks: [{ type: "command", command: 'bash "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/issue-labels.sh" 1 --add x' }] },
+      ],
+    },
+  },
+  null,
+  2,
+);
+const OLD_MCP = JSON.stringify({ mcpServers: { other: { command: "npx" }, "bht-cli": { command: "bash", args: ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht-team/mcp/bin/bht-cli.sh"], env: { BHT_CLI_ALLOWED_REPOS: "acme/app" }, timeout: 660000 } } }, null, 2);
+
+const oldCopy = () => {
+  const agent = (name) => oldRewrite(readFileSync(join(CORE_ROOT, "agents", `${name}.md`), "utf8"));
+  const skill = (name, file) => readFileSync(join(CORE_ROOT, "skills", name, file), "utf8");
+  return {
+    ".claude/bht-team/VENDORED": "Generated by x from version 2.1.0 on 2026-01-01.\n",
+    ".claude/bht-team/scripts/welcome-once.sh": "#!/bin/sh\n",
+    ".claude/bht-team/scripts/issue-labels.sh": "#!/bin/sh\n",
+    ".claude/bht-team/mcp/bin/bht-cli.sh": "#!/bin/sh\n",
+    ".claude/bht-team/mcp/bundle/index.js": "// bundle\n",
+    ".claude/bht-team/templates/labels.json": "[]\n",
+    ".claude/agents/reviewer.md": agent("reviewer"),
+    // A copy from an older release: a few lines differ.
+    ".claude/agents/qa.md": agent("qa").split("\n").map((line, at) => (at === 12 ? `${line} (older wording)` : line)).join("\n"),
+    // The owner's own agents: one with a name of its own, one that takes a team name but is something else.
+    ".claude/agents/mine.md": "---\nname: mine\n---\nMy own agent.\n",
+    ".claude/agents/frontend.md": "---\nname: frontend\ndescription: Our own frontend helper\n---\nWe build things our way.\nNothing here is the team's.\n",
+    ".claude/skills/status/SKILL.md": oldRewrite(skill("status", "SKILL.md")),
+    ".claude/skills/status/notes.md": "My notes on status.\n",
+    ".claude/skills/my-skill/SKILL.md": "---\nname: my-skill\n---\nMine.\n",
+    ".claude/bht-profile.md": "guide\n",
+    ".claude/settings.json": OLD_SETTINGS,
+    ".mcp.json": OLD_MCP,
+    ".prettierrc.json": "{}\n",
+    ".prettierignore": "dist\n.claude/bht-team/mcp/bundle/\n",
+  };
+};
+
+test("a copy made by the old vendor script is moved by init: removed in the same commit, anything unsure left for you", () => {
+  const { repo, git, run, read } = setUp({ files: oldCopy() });
+  const dry = run("init", "--dry-run");
+  assert.equal(dry.status, 0, dry.stderr + dry.stdout);
+  assert.match(dry.stdout, /remove {2}\.claude\/bht-team\/ {2}\(6 files/);
+  assert.match(dry.stdout, /remove {2}\.claude\/agents\/reviewer\.md/);
+  assert.match(dry.stdout, /remove {2}\.claude\/agents\/qa\.md.*older release or edited \(\d+% of its lines are the team's\)/);
+  assert.match(dry.stdout, /remove {2}\.claude\/skills\/status\/SKILL\.md/);
+  assert.match(dry.stdout, /Left for you to check[^]*\.claude\/agents\/frontend\.md: has the name of a team agent but only \d+% of its lines/);
+  assert.match(dry.stdout, /\.claude\/skills\/status\/notes\.md: not a file the team's skill has/);
+  assert.equal(existsSync(join(repo, ".claude", "bht-team")), true, "a dry run removes nothing");
+
+  const result = run("init", "--yes");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.equal(existsSync(join(repo, ".claude", "bht-team")), false);
+  assert.equal(existsSync(join(repo, ".claude", "agents", "reviewer.md")), false);
+  assert.equal(existsSync(join(repo, ".claude", "agents", "qa.md")), false);
+  assert.equal(existsSync(join(repo, ".claude", "skills", "status", "SKILL.md")), false);
+  // The owner's own files stay, including the folder that still holds one.
+  for (const path of [".claude/agents/mine.md", ".claude/agents/frontend.md", ".claude/skills/status/notes.md", ".claude/skills/my-skill/SKILL.md", ".claude/bht-profile.md"]) {
+    assert.equal(existsSync(join(repo, path)), true, path);
+  }
+  assert.equal(read(".claude/agents/frontend.md"), oldCopy()[".claude/agents/frontend.md"]);
+  assert.ok(existsSync(join(repo, ".claude", "bht", "mcp", "bin", "bht-cli.sh")));
+
+  const settings = JSON.parse(read(".claude/settings.json"));
+  // The old script's own entries are gone; the owner's entry that runs another script from the old folder stays, and is named.
+  assert.deepEqual(hooksOf(settings).filter((command) => command.includes(".claude/bht-team")), ['bash "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/issue-labels.sh" 1 --add x']);
+  assert.match(dry.stdout, /\.claude\/settings\.json: your entry .*issue-labels\.sh.* runs a file from the old folder/);
+  assert.deepEqual(settings.enabledPlugins, { "bht-team@bht-agent-team": false, "bht-team-extras@bht-agent-team": false });
+  assert.equal(hooksOf(settings).filter((command) => command.includes("welcome-once.sh") && command.includes("bht-team/")).length, 0);
+  assert.ok(hooksOf(settings).filter((command) => command.includes(".claude/bht/scripts/run-hook.sh")).length > 0);
+  const mcp = JSON.parse(read(".mcp.json"));
+  assert.deepEqual(mcp.mcpServers["bht-cli"], { ...MCP_SERVER, env: { BHT_CLI_ALLOWED_REPOS: "acme/app" } });
+  assert.deepEqual(mcp.mcpServers.other, { command: "npx" });
+  assert.equal(read(".prettierignore").includes("bht-team"), false);
+  assert.match(read(".prettierignore"), /^dist\n/);
+  assert.match(read(".prettierignore"), /^\.claude\/bht\/$/m);
+  // One commit holds the new copy and the removal of the old one, and nothing is left uncommitted.
+  assert.equal(git("rev-list", "--count", "main..HEAD").stdout.trim(), "1");
+  const names = git("show", "--name-status", "--no-renames", "--format=", "HEAD").stdout;
+  assert.match(names, /^D\t\.claude\/bht-team\/VENDORED$/m);
+  assert.match(names, /^D\t\.claude\/agents\/reviewer\.md$/m);
+  assert.match(names, /^A\t\.claude\/bht\/manifest\.json$/m);
+  assert.doesNotMatch(names, /\.claude\/(agents\/(mine|frontend)\.md|skills\/status\/notes\.md)/);
+  assert.equal(git("status", "--porcelain").stdout.trim(), "");
+  // Run again: nothing is left to move.
+  const again = run("init", "--yes");
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /Nothing to change/);
 });

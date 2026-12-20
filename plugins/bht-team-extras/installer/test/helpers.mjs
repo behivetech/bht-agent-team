@@ -47,6 +47,7 @@ export const fakeSystem = ({ programs = {}, files = {}, dirs = {}, replies = [],
     // `links` maps a path to where it points, like a symlink (the target need not exist).
     isLink: (path) => path in links,
     list: (path) => dirs[path] ?? [],
+    isDir: (path) => path in dirs,
     env,
     nodeVersion,
     interactive,

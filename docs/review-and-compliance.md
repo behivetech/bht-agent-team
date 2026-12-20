@@ -11,7 +11,7 @@ The server is part of the optional extras plugin (`plugins/bht-team-extras`), no
 Each repo carries three files the agents read, all checked in:
 
 - `.claude/bht-profile.json`: the toolset profile (the package manager and the commands, the branches, the tracker and the code host, the optional steps, where components come from, the house style rules that are off, the PR rules and the data the repo handles), schema in `plugins/bht-team/templates/bht-profile.schema.json`. `setup-project` reads what the repo shows and asks for the rest; run again, it fills missing keys and shows drift without overwriting.
-- `.claude/bht-profile.md`: the guide to every key (its values, its default, who reads it and what `none` does), copied by `setup-project` and by every vendor run.
+- `.claude/bht-profile.md`: the guide to every key (its values, its default, who reads it and what `none` does), copied by `setup-project`.
 - `.claude/bht-compliance.md`: the repo's personal-data inventory, vendors (DPA/BAA), rules and accepted exceptions. `pii-compliance` and `hipaa-compliance` set the floor; this doc holds the specifics.
 
 The reviewer reads the profile and the compliance doc from the base branch, so a PR cannot change its own rules.

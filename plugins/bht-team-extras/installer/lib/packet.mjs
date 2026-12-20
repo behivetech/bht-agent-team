@@ -51,15 +51,19 @@ const list = (items) => (items.length > 0 ? items.map((item) => `\`${item}\``).j
 export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
   const merged = plan.entries.filter((entry) => entry.action === "merge");
   const skipped = plan.entries.filter((entry) => entry.action === "skip");
-  const removed = plan.entries.filter((entry) => entry.action === "remove");
+  const removed = plan.entries.filter((entry) => entry.action === "remove" && !entry.old);
+  const old = plan.entries.filter((entry) => entry.action === "remove" && entry.old);
+  const oldFolder = old.filter((entry) => entry.path.startsWith(".claude/bht-team/"));
   const written = plan.entries.filter((entry) => ["create", "update"].includes(entry.action));
   return [
     `Adds the BEhive Tech agent team (${PACKAGE_NAME} ${plan.version}) to this repo's \`.claude/\` folder: ${agentNames().length} agents, ${skillNames().length} skills and ${hookList().length} hooks that work through GitHub issues up to a reviewed pull request. Opened by \`npx ${PACKAGE_NAME} init\`.`,
     "",
     "### What this changes",
-    `- Adds or updates ${written.length} files, all inside the team's own folders: \`${AGENTS_DIR}/\`, \`.claude/skills/bht-*/\` and \`${NS}/\`. Outside \`.claude/\` only \`.mcp.json\` (the bht-cli server entry) and, in a repo that uses Prettier, \`.prettierignore\` get lines added; nothing else is touched.`,
+    `- Adds or updates ${written.length} files, all inside the team's own folders: \`${AGENTS_DIR}/\`, \`.claude/skills/bht-*/\` and \`${NS}/\`. Outside \`.claude/\` only \`.mcp.json\` (the bht-cli server entry) and, in a repo that uses Prettier, \`.prettierignore\` get lines added; nothing else is touched. In the files it shares with you (\`.claude/settings.json\`, \`.mcp.json\`) only the team's own entries are inserted, in place: every other byte of the file stays, and a file init cannot place an entry in is left alone.`,
     ...merged.map((entry) => `- \`${entry.path}\`: ${entry.why}.`),
     ...(removed.length > 0 ? [`- Removes ${removed.length} of the team's own files that the new release no longer ships: ${list(removed.map((entry) => entry.path))}.`] : []),
+    ...(old.length > 0 ? [`- Removes the old vendor script's copy of the team, so the agents and hooks do not load twice: ${old.length} files (${oldFolder.length} in \`.claude/bht-team/\`, ${old.length - oldFolder.length} bare-named agent and skill files the old script wrote), and the old copy's hook entries in \`.claude/settings.json\` and its \`.prettierignore\` line.`] : []),
+    ...((plan.left ?? []).length > 0 ? [`- Left for you to check, not deleted, because init was not sure they are the old script's: ${list(plan.left.map((entry) => entry.path))}.`] : []),
     ...(skipped.length > 0 ? [`- Left alone, because they're yours: ${list(skipped.map((entry) => entry.path))}.`] : []),
     `- Coding standards load from \`${NS}/STANDARDS.md\` through \`.claude/CLAUDE.md\`. The root \`CLAUDE.md\` is not changed.`,
     "",

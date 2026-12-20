@@ -21,7 +21,7 @@ test("update commits exactly the files the refresh changed, and untracked worktr
   realGit(root, "config", "user.email", "noreply@example.test");
   realGit(root, "config", "user.name", "T");
   realGit(root, "remote", "add", "origin", "git@github.com:acme/app.git");
-  put(root, ".claude/bht-team/VENDORED", "Generated from version 0.9.0 on 2026-01-01.\n");
+  put(root, ".claude/CLAUDE.md", "# Mine\n");
   put(root, ".prettierignore", "dist\n");
   put(root, "CLAUDE.md", TEMPLATE);
   realGit(root, "add", "-A");
@@ -39,7 +39,10 @@ test("update commits exactly the files the refresh changed, and untracked worktr
     [`git -C ${root} push`]: {},
     "gh pr create": { stdout: "https://github.com/acme/app/pull/9\n" },
     "gh api repos/acme/app": { stdout: "main\n" },
-    "claude plugin marketplace list --json": { stdout: "[]" },
+    "claude plugin marketplace list --json": { stdout: JSON.stringify([{ name: "bht-agent-team", source: "github", repo: "behivetech/bht-agent-team", ref: "v0.9.0" }]) },
+    "claude plugin marketplace remove": {},
+    "claude plugin marketplace add": {},
+    "claude plugin install": {},
     bash: (args) => {
       put(root, ".github/ISSUE_TEMPLATE/feature.yml", "name: feature\n");
       put(root, ".claude/bht-profile.md", "guide\n");

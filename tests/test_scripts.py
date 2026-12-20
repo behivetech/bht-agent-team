@@ -2532,14 +2532,14 @@ class IssueLabelsScript(unittest.TestCase):
             '  *) [ -n "$FAKE_READBACK_FAILS" ] && { echo "gh: boom" >&2; exit 1; }; echo "bug, in-review"; exit 0;;\n'
             'esac\n')
 
-    def labels(self, *args, issue="7", repo="o/r", env_extra=None):
+    def labels(self, *args, issue="7", repo="o/r", env_extra=None, script=None):
         with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as state:
             fake_gh(bindir, self.FAKE)
             log = os.path.join(state, "log")
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_LOG=log)
             env.update({"BHT_CLI_ALLOWED_REPOS": "o/r", "FAKE_READBACK_FAILS": "", **(env_extra or {})})
             repo_args = ["--repo", repo] if repo else []
-            r = subprocess.run(["bash", str(find_script("issue-labels.sh")), issue, *repo_args, *args], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(script or find_script("issue-labels.sh")), issue, *repo_args, *args], capture_output=True, text=True, env=env)
             calls = pathlib.Path(log).read_text().splitlines() if os.path.exists(log) else []
         return r, calls
 
@@ -2615,6 +2615,20 @@ class IssueLabelsScript(unittest.TestCase):
 
     def test_a_failed_read_back_fails_the_script(self):
         r, _ = self.labels("--add", "ok", env_extra={"FAKE_READBACK_FAILS": "1"})
+    def test_a_labels_file_can_add_a_gate_and_can_never_lift_one(self):
+        for body, added_gate in (("[]", None), ('[{"name": "legal-approved", "humanOnly": true}]', "legal-approved")):
+            with self.subTest(file=body), tempfile.TemporaryDirectory() as tree:
+                (pathlib.Path(tree) / "scripts").mkdir()
+                (pathlib.Path(tree) / "templates").mkdir()
+                copy = pathlib.Path(tree) / "scripts" / "issue-labels.sh"
+                copy.write_text(find_script("issue-labels.sh").read_text())
+                (pathlib.Path(tree) / "templates" / "labels.json").write_text(body)
+                for gate in ["design-approved", "contract-approved", *([added_gate] if added_gate else [])]:
+                    r, calls = self.labels("--add", gate, script=copy)
+                    self.assertEqual((r.returncode, calls), (3, []), gate)
+                r, _ = self.labels("--add", "ok", script=copy)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("labels now", r.stdout)
 

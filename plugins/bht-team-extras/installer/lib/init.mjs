@@ -30,19 +30,46 @@ const packageManager = (system, root) => {
   return declared ? declared[1] : lock ? lock[1] : pkg ? "npm" : null;
 };
 
-/** Where the bht-team plugins are turned on: { names, places }, both empty when they aren't. */
+/**
+ * Whether one settings file turns a plugin on (true), off (false), or says nothing about it (undefined).
+ * Several keys can name it (`bht-team@one`, `bht-team@two`): it is on if any is true.
+ */
+const pluginState = (system, path, name) => {
+  let state;
+  try {
+    const enabled = system.exists(path) ? JSON.parse(system.read(path)).enabledPlugins : null;
+    const mine = enabled && typeof enabled === "object" ? Object.entries(enabled).filter(([key]) => key.split("@")[0] === name) : [];
+    state = mine.length > 0 ? mine.some(([, value]) => value === true) : undefined;
+  } catch {
+    state = undefined;
+  }
+  return state;
+};
+
+/**
+ * Where the bht-team plugins are turned on: { names, places }, both empty when they aren't. Claude Code's own
+ * order decides, per plugin: this repo's settings.local.json, then its settings.json, then this computer's
+ * settings; the nearest file that mentions the plugin wins, so a repo that turns it off beats a computer that
+ * turns it on.
+ */
 const enabledPlugins = (system, root) => {
   const config = system.env.CLAUDE_CONFIG_DIR || join(system.env.HOME ?? "~", ".claude");
-  const settings = [
-    [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
+  const layers = [
     [join(root, ".claude", "settings.local.json"), "this repo's .claude/settings.local.json"],
+    [join(root, ".claude", "settings.json"), "this repo's .claude/settings.json"],
     [join(config, "settings.json"), "this computer's Claude Code settings"],
-  ].map(([path, where]) => ({ where, on: pluginsEnabled(system, path) }));
+  ];
+  const names = [];
+  const places = [];
   // Both plugins count: the copy carries the extras plugin's scripts and skill too.
-  return {
-    names: TEAM_PLUGINS.filter((name) => settings.some(({ on }) => on.includes(name))),
-    places: settings.filter(({ on }) => on.length > 0).map(({ where }) => where),
-  };
+  for (const name of TEAM_PLUGINS) {
+    const nearest = layers.find(([path]) => pluginState(system, path, name) !== undefined);
+    if (nearest && pluginState(system, nearest[0], name)) {
+      names.push(name);
+      places.push(nearest[1]);
+    }
+  }
+  return { names, places: [...new Set(places)] };
 };
 
 /** Everything init looks at before it plans. Stops (with a reason) only where writing would be unsafe. */
@@ -62,8 +89,12 @@ export const detect = async (system, flags) => {
   if (git(system, root, ["check-ref-format", "--branch", branch]).status !== 0) {
     return { stop: `"${branch}" isn't a valid branch name. Pick another with --branch <name>.` };
   }
-  if (git(system, root, ["status", "--porcelain", "--untracked-files=no", "--", ".claude", ".github"]).stdout.trim()) {
-    return { stop: "There are uncommitted changes to tracked files under .claude/ or .github/. Commit or stash them first, so the team's pull request holds only its own changes." };
+  // .mcp.json and .prettierignore are written too, and a new one of them that is not committed yet counts.
+  if (
+    git(system, root, ["status", "--porcelain", "--untracked-files=no", "--", ".claude", ".github"]).stdout.trim() ||
+    git(system, root, ["status", "--porcelain", "--", ".mcp.json", ".prettierignore"]).stdout.trim()
+  ) {
+    return { stop: "There are uncommitted changes to tracked files under .claude/ or .github/, or to .mcp.json or .prettierignore (a new one of those counts too). Commit or stash them first, so the team's pull request holds only its own changes." };
   }
   const plugins = enabledPlugins(system, root);
   const which = plugins.names.length > 1 ? `The ${plugins.names.join(" and ")} plugins are` : `The ${plugins.names[0]} plugin is`;
@@ -108,7 +139,7 @@ export const detect = async (system, flags) => {
     notes.push(`${which} turned on in ${plugins.places.join(" and ")}, and --vendor-anyway asked for a copy too. Until one goes, the agents and hooks load twice: once init's pull request is merged, turn ${many ? "both plugins" : "the plugin"} off for this repo (\`/plugin\`, or set ${many ? "their enabledPlugins entries" : "its enabledPlugins entry"} to false).`);
   }
   if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
-    notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries (the steps are in docs/updating.md at https://github.com/behivetech/bht-agent-team, \"A copy made by the old vendor script\").");
+    notes.push("This repo carries a copy made by the older vendor script (.claude/bht-team/). init moves it: the plan below lists the old copy's files, hook entries and agent and skill files it removes in the same pull request as the new copy, and names anything it is not sure is the old script's, which it leaves for you (docs/updating.md at https://github.com/behivetech/bht-agent-team, \"A copy made by the old vendor script\").");
   }
   if (!repo) {
     notes.push("This repo isn't on GitHub (no github.com `origin`), so init commits on a branch here and skips the labels and the pull request. Push it to GitHub and open the PR yourself.");
@@ -143,23 +174,13 @@ const newer = (a, b) => {
 /** The core plugin and the extras plugin: a copy of the team stands in for both. */
 const TEAM_PLUGINS = ["bht-team", "bht-team-extras"];
 
-/** Which of the two plugins a Claude Code settings file turns on (enabledPlugins "bht-team@...", "bht-team-extras@..."). */
-const pluginsEnabled = (system, path) => {
-  try {
-    const enabled = system.exists(path) ? JSON.parse(system.read(path)).enabledPlugins : null;
-    const on = enabled ? Object.entries(enabled).filter(([, value]) => value === true).map(([name]) => name.split("@")[0]) : [];
-    return TEAM_PLUGINS.filter((name) => on.includes(name));
-  } catch {
-    return [];
-  }
-};
-
 const group = (entries, test) => entries.filter((entry) => test(entry.path));
 
 /** The manifest, in full: every file and line init would change, what it skips and why, labels and git. */
 export const describePlan = (found, plan, labelPlan) => {
   const pending = changes(plan);
-  const files = pending.filter((entry) => entry.action !== "merge");
+  const old = pending.filter((entry) => entry.old);
+  const files = pending.filter((entry) => entry.action !== "merge" && !entry.old);
   const lines = [`Here is everything init would change in ${found.repo ?? "this repo"} (${found.root}), from ${PACKAGE_NAME} ${plan.version}:`, ""];
   const sections = [
     ["Agents", (path) => path.startsWith(`${AGENTS_DIR}/`)],
@@ -173,13 +194,26 @@ export const describePlan = (found, plan, labelPlan) => {
       lines.push(`${title} (${picked.length} files):`, ...picked.map((entry) => `  ${ACTION_WORDS[entry.action]}  ${entry.path}${entry.why && entry.action !== "create" ? `  (${entry.why})` : ""}`), "");
     }
   }
+  if (old.length > 0) {
+    const inFolder = old.filter((entry) => entry.path.startsWith(".claude/bht-team/"));
+    const rest = old.filter((entry) => !entry.path.startsWith(".claude/bht-team/"));
+    lines.push(
+      `The old vendor script's copy (${old.length} files, removed in the same commit):`,
+      ...(inFolder.length > 0 ? [`  remove  .claude/bht-team/  (${inFolder.length} files: its scripts, server, templates and VENDORED marker)`] : []),
+      ...rest.map((entry) => `  remove  ${entry.path}  (${entry.why})`),
+      "",
+    );
+  }
+  if (plan.left?.length > 0) {
+    lines.push("Left for you to check (init does not delete these):", ...plan.left.map((entry) => `  ${entry.path}: ${entry.why}`), "");
+  }
   const merged = pending.filter((entry) => entry.action === "merge");
   if (merged.length > 0) {
     lines.push("Your files (only the team's own lines are added or removed; yours stay as they are):", ...merged.map((entry) => `  ${entry.path}: ${entry.why}`), "");
   }
   const skipped = plan.entries.filter((entry) => entry.action === "skip");
   if (skipped.length > 0) {
-    lines.push("Skipped (nothing of yours is overwritten):", ...skipped.flatMap((entry) => [`  ${entry.path}: ${entry.why}`, ...(entry.diff ? entry.diff.split("\n").map((line) => `    ${line}`) : [])]), "");
+    lines.push("Skipped (nothing of yours is overwritten):", ...skipped.flatMap((entry) => [`  ${entry.path}: ${entry.why}`, ...(entry.diff ? entry.diff.split("\n").map((line) => `    ${line}`) : []), ...(entry.snippet ? entry.snippet.split("\n").map((line) => `    ${line}`) : [])]), "");
   }
   if (labelPlan) {
     lines.push(`GitHub labels: creates ${labelPlan.create.length > 0 ? labelPlan.create.join(", ") : "none"}; reuses ${labelPlan.reuse.length} already there.`, "");
@@ -254,6 +288,8 @@ const writeAndCommit = (system, found, plan, version, flags) => {
       }
     }
   }
+  // The folders an old copy leaves empty once its files are gone (removeDir takes only an empty one).
+  (plan.dirs ?? []).forEach((dir) => system.removeDir?.(join(root, dir)));
   const added = git(system, root, ["add", "-A", "--", ...paths]);
   const commit = added.status === 0 ? git(system, root, ["commit", "-m", title(flags, version), "--", ...paths]) : added;
   if (commit.status === 0) {
@@ -266,6 +302,7 @@ const writeAndCommit = (system, found, plan, version, flags) => {
     if (was === null) {
       system.remove(join(root, path));
     } else {
+      system.makeDir(dirname(join(root, path)));
       system.write(join(root, path), was.text);
       if (was.mode !== undefined) {
         system.chmod(join(root, path), was.mode);
@@ -322,6 +359,7 @@ export const init = async (flags, system) => {
   }
   const have = found.github ? existingLabels(system, found.repo).map((name) => name.toLowerCase()) : null;
   const labelPlan = have ? { create: labels().map((label) => label.name).filter((name) => !have.includes(name.toLowerCase())), reuse: labels().map((label) => label.name).filter((name) => have.includes(name.toLowerCase())) } : null;
+  plan.notes.forEach((note) => log(`Note: ${note}`));
   log("");
   log(describePlan(found, plan, labelPlan));
   log("");

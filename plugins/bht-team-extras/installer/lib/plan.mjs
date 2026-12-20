@@ -3,7 +3,9 @@
 // with a diff, even with --update; shared files (.claude/settings.json, .claude/CLAUDE.md, .claude/.gitignore)
 // only get lines added.
 import { join } from "node:path";
-import { inlineObjects, prettierJson, printWidth } from "./json-format.mjs";
+import { CannotPlace, openDoc, render, valueOf } from "./json-edit.mjs";
+import { prettierFormat } from "./json-format.mjs";
+import { OLD_HOOK, OLD_IGNORE_LINE, planMigration } from "./migrate.mjs";
 import { GITIGNORE_LINE, HOOK_RUNNER, IMPORT_LINE, MANIFEST, MCP_SERVER, PACKAGE_NAME, PRETTIER_IGNORE, hookGroups, isTeamPath, sha256, teamFiles } from "./team.mjs";
 
 const SETTINGS = ".claude/settings.json";
@@ -11,6 +13,7 @@ const CLAUDE_MD = ".claude/CLAUDE.md";
 const GITIGNORE = ".claude/.gitignore";
 const MCP_JSON = ".mcp.json";
 const PRETTIER_IGNORE_FILE = ".prettierignore";
+const FORMAT = { unit: "  ", eol: "\n", width: 80, tabWidth: 2 };
 
 /** The plugin's record in the repo, or null when there is none or it isn't this package's. */
 export const readManifest = (system, root) => {
@@ -59,106 +62,192 @@ export const diff = (before, after, path, limit = 40) => {
   return [`--- ${path} (yours)`, `+++ ${path} (agent-team)`, ...shown, ...(lines.length > limit ? [`  ... ${lines.length - limit} more changed lines`] : [])].join("\n");
 };
 
-/** settings.json with the team's hook entries added; nothing else changes. { text, added } or { error }. */
-export const mergeSettings = (existing, groups, { width = 80 } = {}) => {
-  let settings = {};
-  try {
-    settings = existing.trim() ? JSON.parse(existing) : {};
-  } catch {
-    return { error: `${SETTINGS} isn't valid JSON, so the hooks can't be added to it. Fix the file, then run this again.` };
+/** One line saying what a hook entry is, for the plan: "SessionStart <matcher> script.sh". */
+const hookLabel = (event, matcher, command) => `${event} ${matcher ?? ""} ${command.split(" ").pop()}`.replace(/\s+/g, " ");
+
+/** Why a file was left as it is, and what to add to it by hand. */
+const couldNot = (path, error, what, snippet) => ({ skipped: `${path}: ${error.message}. Nothing in it was changed. To add ${what} yourself, merge this in:`, snippet });
+
+/** Take out the first hook entry whose command `test` accepts (with its group and event when it was the last in them); its label, or null. */
+const dropOne = (doc, test) => {
+  const hooks = doc.member(doc.root(), "hooks");
+  if (!hooks || hooks.value.type !== "object") {
+    return null;
   }
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-    return { error: `${SETTINGS} isn't a JSON object, so the hooks can't be added to it.` };
-  }
-  const hooks = settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
-  const added = [];
-  const dropped = [];
-  // An entry of the team's own whose script this release no longer ships would block every matching action.
-  const shipped = new Set(Object.values(groups).flat().flatMap((group) => group.hooks.map((hook) => hook.command)));
-  for (const [event, current] of Object.entries(hooks)) {
-    if (Array.isArray(current)) {
-      hooks[event] = current
-        .map((group) => {
-          const keep = (group.hooks ?? []).filter((hook) => !(String(hook.command ?? "").includes(HOOK_RUNNER) && !shipped.has(hook.command)));
-          dropped.push(...(group.hooks ?? []).filter((hook) => !keep.includes(hook)).map((hook) => `${event} ${String(hook.command).split(" ").pop()}`));
-          return { ...group, hooks: keep };
-        })
-        .filter((group) => group.hooks.length > 0);
-      if (hooks[event].length === 0 && current.length > 0) {
-        delete hooks[event];
+  for (const [at, event] of hooks.value.members.entries()) {
+    if (event.value.type !== "array") {
+      continue;
+    }
+    for (const [groupAt, group] of event.value.items.entries()) {
+      const list = group.type === "object" ? group.members.find((member) => member.key === "hooks")?.value : null;
+      for (const [hookAt, hook] of (list?.type === "array" ? list.items : []).entries()) {
+        const command = hook.type === "object" ? hook.members.find((member) => member.key === "command")?.value : null;
+        const text = command?.type === "scalar" ? valueOf(doc.text, command) : null;
+        if (typeof text === "string" && test(text)) {
+          if (list.items.length > 1) {
+            doc.remove(list, [hookAt]);
+          } else if (event.value.items.length > 1) {
+            doc.remove(event.value, [groupAt]);
+          } else {
+            doc.remove(hooks.value, [at]);
+          }
+          return `${event.key} ${text.split(" ").pop()}`;
+        }
       }
     }
   }
-  for (const [event, newGroups] of Object.entries(groups)) {
-    const current = Array.isArray(hooks[event]) ? hooks[event] : [];
-    const have = new Set(current.flatMap((group) => (group.hooks ?? []).map((hook) => hook.command)));
-    for (const group of newGroups) {
-      const fresh = group.hooks.filter((hook) => !have.has(hook.command));
-      if (fresh.length > 0) {
-        current.push({ ...group, hooks: fresh });
-        fresh.forEach((hook) => added.push(`${event} ${group.matcher ?? ""} ${hook.command.split(" ").pop()}`.replace(/\s+/g, " ")));
-      }
-    }
-    if (current.length > 0) {
-      hooks[event] = current;
-    }
-  }
-  // Keep the file's own indentation, so only the team's entries show up as changed lines.
-  const indent = (/\n([ \t]+)"/.exec(existing) ?? [])[1] ?? "  ";
-  const text = prettierJson({ ...settings, hooks }, { indent, width, inline: inlineObjects(existing) });
-  return { text: added.length > 0 || dropped.length > 0 ? text : existing, added, dropped };
+  return null;
 };
 
 /**
- * .mcp.json with the team's bht-cli server added; every other server stays as it is. A bht-cli entry that is
- * not the team's (its own server of that name) is left alone. { text, added } or { error } or { skipped }.
+ * settings.json with the team's hook entries added, edited in place: only the team's own lines change, and the
+ * rest of the file stays byte for byte. `dropIf` names more commands to take out (an older copy's). Returns
+ * { text, added, dropped }, or { skipped, snippet } when the file can't be edited with confidence.
  */
-export const mergeMcp = (existing, { width = 80 } = {}) => {
-  let config = {};
+export const mergeSettings = (existing, groups, { format = FORMAT, dropIf = () => false } = {}) => {
+  const added = Object.entries(groups).flatMap(([event, list]) => list.flatMap((group) => group.hooks.map((hook) => hookLabel(event, group.matcher, hook.command))));
+  if (existing.trim() === "") {
+    return { text: `${render({ hooks: groups }, format)}${format.eol}`, added, dropped: [] };
+  }
+  // An entry of the team's own whose script this release no longer ships would block every matching action.
+  const shipped = new Set(Object.values(groups).flat().flatMap((group) => group.hooks.map((hook) => hook.command)));
+  const drop = (command) => (command.includes(HOOK_RUNNER) && !shipped.has(command)) || dropIf(command);
   try {
-    config = existing.trim() ? JSON.parse(existing) : {};
-  } catch {
-    return { error: `${MCP_JSON} isn't valid JSON, so the bht-cli server can't be added to it. Fix the file, then run this again.` };
+    const doc = openDoc(existing, format);
+    const dropped = [];
+    for (let label = dropOne(doc, drop); label !== null; label = dropOne(doc, drop)) {
+      dropped.push(label);
+    }
+    const hooks = valueOf(doc.text, doc.root()).hooks;
+    if (hooks !== undefined && (hooks === null || typeof hooks !== "object" || Array.isArray(hooks))) {
+      throw new CannotPlace('"hooks" is not an object');
+    }
+    const pending = {};
+    const fresh = [];
+    for (const [event, list] of Object.entries(groups)) {
+      const current = hooks?.[event];
+      if (current !== undefined && !Array.isArray(current)) {
+        throw new CannotPlace(`"hooks.${event}" is not a list`);
+      }
+      const have = new Set((current ?? []).flatMap((group) => (Array.isArray(group?.hooks) ? group.hooks : []).map((hook) => hook?.command)));
+      for (const group of list) {
+        const missing = group.hooks.filter((hook) => !have.has(hook.command));
+        if (missing.length > 0) {
+          pending[event] = [...(pending[event] ?? []), { ...group, hooks: missing }];
+          missing.forEach((hook) => fresh.push(hookLabel(event, group.matcher, hook.command)));
+        }
+      }
+    }
+    if (hooks === undefined && fresh.length > 0) {
+      doc.insertMember(doc.root(), "hooks", pending);
+    } else {
+      for (const [event, list] of Object.entries(pending)) {
+        const events = () => doc.member(doc.root(), "hooks").value;
+        if (doc.member(events(), event) === undefined) {
+          doc.insertMember(events(), event, list);
+        } else {
+          list.forEach((group) => doc.appendItem(doc.member(events(), event).value, group));
+        }
+      }
+    }
+    return { text: doc.text, added: fresh, dropped };
+  } catch (error) {
+    if (error instanceof CannotPlace) {
+      return couldNot(SETTINGS, error, "the team's hooks", render({ hooks: groups }, format));
+    }
+    throw error;
   }
-  if (!config || typeof config !== "object" || Array.isArray(config) || (config.mcpServers !== undefined && (typeof config.mcpServers !== "object" || config.mcpServers === null || Array.isArray(config.mcpServers)))) {
-    return { error: `${MCP_JSON} isn't a JSON object with an "mcpServers" object, so the bht-cli server can't be added to it.` };
-  }
-  const servers = config.mcpServers ?? {};
-  const have = servers["bht-cli"];
-  // The team's own entry, now or in an older copy (the vendor script's .claude/bht-team/ folder).
-  const ours = have && /\.claude\/bht(-team)?\/mcp\/bin\/bht-cli\.sh/.test(JSON.stringify(have));
-  if (have && !ours) {
-    return { skipped: `${MCP_JSON} already has a "bht-cli" server of your own, so the team's was not added. The agents' tools need that name: rename yours, then run init again.` };
-  }
-  if (have && JSON.stringify(have) === JSON.stringify(MCP_SERVER)) {
-    return { text: existing, added: false };
-  }
-  const indent = (/\n([ \t]+)"/.exec(existing) ?? [])[1] ?? "  ";
-  return { text: prettierJson({ ...config, mcpServers: { ...servers, "bht-cli": MCP_SERVER } }, { indent, width, inline: inlineObjects(existing) }), added: true, replaced: Boolean(have) };
 };
+
+/**
+ * .mcp.json with the team's bht-cli server added, edited in place. A bht-cli entry that is the team's (this
+ * release's or an older copy's) has only its command, args and missing timeout brought up to date, so any other
+ * key you set on it (env, say) stays; one that is not the team's is left alone. Returns { text, added, replaced },
+ * or { skipped } or { skipped, snippet }.
+ */
+export const mergeMcp = (existing, { format = FORMAT } = {}) => {
+  const snippet = render({ mcpServers: { "bht-cli": MCP_SERVER } }, format);
+  if (existing.trim() === "") {
+    return { text: `${snippet}${format.eol}`, added: true, replaced: false };
+  }
+  try {
+    const doc = openDoc(existing, format);
+    const root = doc.root();
+    const servers = doc.member(root, "mcpServers");
+    if (servers && servers.value.type !== "object") {
+      throw new CannotPlace('"mcpServers" is not an object');
+    }
+    const have = servers ? doc.member(servers.value, "bht-cli") : undefined;
+    if (!have) {
+      if (servers) {
+        doc.insertMember(servers.value, "bht-cli", MCP_SERVER);
+      } else {
+        doc.insertMember(root, "mcpServers", { "bht-cli": MCP_SERVER });
+      }
+      return { text: doc.text, added: true, replaced: false };
+    }
+    // The team's own entry, now or in an older copy (the vendor script's .claude/bht-team/ folder).
+    if (!/\.claude\/bht(-team)?\/mcp\/bin\/bht-cli\.sh/.test(doc.text.slice(have.value.start, have.value.end))) {
+      return { skipped: `${MCP_JSON} already has a "bht-cli" server of your own, so the team's was not added. The agents' tools need that name: rename yours, then run init again.` };
+    }
+    if (have.value.type !== "object") {
+      throw new CannotPlace('its "bht-cli" entry is not an object');
+    }
+    for (const [name, value] of Object.entries(MCP_SERVER)) {
+      const entry = () => doc.member(doc.member(doc.root(), "mcpServers").value, "bht-cli").value;
+      const member = doc.member(entry(), name);
+      if (!member) {
+        doc.insertMember(entry(), name, value);
+      } else if (name !== "timeout" && JSON.stringify(valueOf(doc.text, member.value)) !== JSON.stringify(value)) {
+        doc.replace(member.value, value);
+      }
+    }
+    return { text: doc.text, added: doc.text !== existing, replaced: true };
+  } catch (error) {
+    if (error instanceof CannotPlace) {
+      return couldNot(MCP_JSON, error, "the bht-cli server", snippet);
+    }
+    throw error;
+  }
+};
+
+const eolOf = (text) => (text.includes("\r\n") ? "\r\n" : "\n");
 
 /** A file with one line appended when it isn't there yet. */
 const withLine = (existing, line) => {
   const has = existing.split("\n").some((each) => each.trim() === line);
-  const glue = existing === "" || existing.endsWith("\n") ? "" : "\n";
-  return has ? existing : `${existing}${glue}${line}\n`;
+  const eol = eolOf(existing);
+  const glue = existing === "" || existing.endsWith("\n") ? "" : eol;
+  return has ? existing : `${existing}${glue}${line}${eol}`;
 };
+
+/** The lines among `lines` that a file does not have yet. */
+const missingLines = (existing, lines) => lines.filter((line) => !existing.split("\n").some((each) => each.trim() === line));
 
 /** A file with each of the lines appended when it isn't there yet; the first one added is preceded by a note line. */
 const withLines = (existing, lines, note) => {
-  const missing = lines.filter((line) => !existing.split("\n").some((each) => each.trim() === line));
+  const missing = missingLines(existing, lines);
   if (missing.length === 0) {
     return existing;
   }
-  const glue = existing === "" || existing.endsWith("\n") ? "" : "\n";
-  return `${existing}${glue}${missing.length === lines.length ? `${note}\n` : ""}${missing.join("\n")}\n`;
+  const eol = eolOf(existing);
+  const glue = existing === "" || existing.endsWith("\n") ? "" : eol;
+  return `${existing}${glue}${missing.length === lines.length ? `${note}${eol}` : ""}${missing.join(eol)}${eol}`;
 };
 
-/** Does the repo format with Prettier? A config file for it, or a "prettier" entry in package.json. */
+/** A file without the lines that are exactly `line` (spaces around it aside); everything else is as it was. */
+const withoutLine = (existing, line) => {
+  const parts = existing.split("\n");
+  const kept = parts.filter((each) => each.trim() !== line);
+  return kept.length === parts.length ? existing : kept.join("\n");
+};
+
+const PRETTIER_CONFIGS = [".prettierrc", ".prettierrc.json", ".prettierrc.yaml", ".prettierrc.yml", ".prettierrc.json5", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.mjs", ".prettierrc.ts", ".prettierrc.toml", "prettier.config.js", "prettier.config.cjs", "prettier.config.mjs", "prettier.config.ts", "prettier.config.mts", "prettier.config.cts"];
+
+/** Does the repo show signs of running Prettier? A config file, a .prettierignore, or the word in package.json. */
 const usesPrettier = (system, root) => {
-  const names = [".prettierrc", ".prettierrc.json", ".prettierrc.yaml", ".prettierrc.yml", ".prettierrc.json5", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.mjs", ".prettierrc.ts", ".prettierrc.toml", "prettier.config.js", "prettier.config.cjs", "prettier.config.mjs", "prettier.config.ts", "prettier.config.mts", "prettier.config.cts"];
   const manifest = system.exists(join(root, "package.json")) ? system.read(join(root, "package.json")) : "";
-  return names.some((name) => system.exists(join(root, name))) || /"prettier"/.test(manifest);
+  return [...PRETTIER_CONFIGS, ".prettierignore"].some((name) => system.exists(join(root, name))) || /prettier/i.test(manifest);
 };
 
 /**
@@ -198,28 +287,48 @@ export const buildPlan = (system, root, { update = false, version }) => {
       .forEach((path) => entries.push({ path, action: "remove", why: "no longer in this release" }));
   }
 
-  const width = printWidth(system, root);
-  const settings = mergeSettings(read(SETTINGS) ?? "", hookGroups(), { width });
-  if (settings.error) {
-    entries.push({ path: SETTINGS, action: "skip", why: settings.error });
+  const format = prettierFormat(system, root);
+  const notes = [];
+  const migration = planMigration(system, root);
+  if (migration) {
+    migration.remove.forEach(({ path, why }) => entries.push({ path, action: "remove", why, old: true }));
+  }
+  const left = [...(migration?.left ?? [])];
+  const dropIf = migration ? (command) => OLD_HOOK.test(command) : undefined;
+  const settings = mergeSettings(read(SETTINGS) ?? "", hookGroups(), { format, dropIf });
+  if (settings.skipped) {
+    entries.push({ path: SETTINGS, action: "skip", why: settings.skipped, snippet: settings.snippet });
   } else {
     const said = [
       ...(settings.added.length > 0 ? [`adds ${settings.added.length} hook entries: ${settings.added.join(", ")}`] : []),
-      ...(settings.dropped.length > 0 ? [`removes the team's entries for hooks this release dropped: ${settings.dropped.join(", ")}`] : []),
+      ...(settings.dropped.length > 0 ? [`removes the team's entries for hooks this release dropped${migration ? " and the old copy's" : ""}: ${settings.dropped.join(", ")}`] : []),
     ];
     const changed = said.length > 0;
-    entries.push({ path: SETTINGS, action: changed ? "merge" : "same", content: settings.text, why: changed ? `${said.join("; ")}${read(SETTINGS) ? " (written back as JSON in the file's own indentation; your settings stay as they are)" : ""}` : null, created: read(SETTINGS) === null });
+    const made = (read(SETTINGS) ?? "").trim() === "";
+    notes.push(...(changed && made ? format.notes : []));
+    // An entry of yours that runs a script from the old folder: init does not edit it, and the script goes with the folder.
+    for (const command of migration ? [...new Set(settings.text.match(/"(?:[^"\\]|\\.)*\.claude\/bht-team\/(?:[^"\\]|\\.)*"/g) ?? [])] : []) {
+      left.push({ path: SETTINGS, why: `your entry ${command} runs a file from the old folder, which init removes: point it at the new copy (.claude/bht/scripts/) or at a file of your own` });
+    }
+    entries.push({ path: SETTINGS, action: changed ? "merge" : "same", content: settings.text, why: changed ? `${said.join("; ")}${made ? "" : " (only these lines change; everything else in the file stays byte for byte)"}` : null, created: read(SETTINGS) === null });
   }
-  const mcp = mergeMcp(read(MCP_JSON) ?? "", { width });
-  if (mcp.error || mcp.skipped) {
-    entries.push({ path: MCP_JSON, action: "skip", why: mcp.error ?? mcp.skipped });
+  const mcp = mergeMcp(read(MCP_JSON) ?? "", { format });
+  if (mcp.skipped) {
+    entries.push({ path: MCP_JSON, action: "skip", why: mcp.skipped, snippet: mcp.snippet });
   } else {
-    entries.push({ path: MCP_JSON, action: mcp.added ? "merge" : "same", content: mcp.text, why: mcp.added ? `${mcp.replaced ? "points the team's bht-cli server at this release's copy" : "adds the bht-cli server"} (the tools the agents use for GitHub; your other servers stay as they are)` : null, created: read(MCP_JSON) === null });
+    const made = (read(MCP_JSON) ?? "").trim() === "";
+    notes.push(...(mcp.added && made ? format.notes : []));
+    entries.push({ path: MCP_JSON, action: mcp.added ? "merge" : "same", content: mcp.text, why: mcp.added ? `${mcp.replaced ? "points the team's bht-cli server at this release's copy (your other keys on it stay)" : "adds the bht-cli server"} (the tools the agents use for GitHub; your other servers stay as they are)` : null, created: read(MCP_JSON) === null });
   }
+  const ignoreNote = "# The BEhive Tech agent team's copies: generated, so Prettier leaves them alone";
+  const ignored = read(PRETTIER_IGNORE_FILE);
   if (usesPrettier(system, root)) {
-    const current = read(PRETTIER_IGNORE_FILE);
-    const next = withLines(current ?? "", PRETTIER_IGNORE, "# The BEhive Tech agent team's copies: generated, so Prettier leaves them alone");
-    entries.push({ path: PRETTIER_IGNORE_FILE, action: next === current ? "same" : "merge", content: next, why: `adds ${PRETTIER_IGNORE.length} lines, so Prettier never rewrites the team's generated copies`, created: current === null });
+    const withNew = withLines(ignored ?? "", PRETTIER_IGNORE, ignoreNote);
+    const next = migration ? withoutLine(withNew, migration.ignoreLine) : withNew;
+    const added = missingLines(ignored ?? "", PRETTIER_IGNORE).length;
+    entries.push({ path: PRETTIER_IGNORE_FILE, action: next === ignored ? "same" : "merge", content: next, why: `${added > 0 ? `adds ${added} line${added === 1 ? "" : "s"}, so Prettier never rewrites the team's generated copies` : ""}${migration && next !== withNew ? `${added > 0 ? "; " : ""}removes the old copy's line ${migration.ignoreLine}` : ""}`, created: ignored === null });
+  } else {
+    notes.push(`Prettier was not found here (no config file, no .prettierignore, and package.json does not mention it), so ${PRETTIER_IGNORE_FILE} is left alone. If you run Prettier anyway, add these lines to ${PRETTIER_IGNORE_FILE}, or it will rewrite the team's generated copies: ${PRETTIER_IGNORE.join("  ")}`);
   }
   for (const [path, line] of [
     [CLAUDE_MD, IMPORT_LINE],
@@ -238,7 +347,7 @@ export const buildPlan = (system, root, { update = false, version }) => {
       ? { path: MANIFEST, action: "skip", why: "already there and not the team's own; never overwritten" }
       : { path: MANIFEST, action: currentManifest === manifestText ? "same" : currentManifest === null ? "create" : "update", content: manifestText, why: "the copied release and the files the team owns" },
   );
-  return { entries, version };
+  return { entries, version, notes, left, dirs: migration?.dirs ?? [] };
 };
 
 export const CHANGES = new Set(["create", "update", "merge", "remove"]);
