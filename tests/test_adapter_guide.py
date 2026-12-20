@@ -121,13 +121,71 @@ class SelfTest(unittest.TestCase):
         self.assertIn("exception to rule 7", SELF_TEST)
 
     def test_it_pins_the_commit_reads_it_as_an_object_and_shows_the_owner_before_the_first_call(self):
-        for needle in ('sha=$(git rev-parse --verify "${ref}^{commit}")', 'git show "${sha}:${adapter}"', "`120000`", "refused",
-                       "the commit does not exist", "the file is changed or untracked", "every `Access`, `Credentials` and `Command` line at that sha, word for word",
-                       "its diff from the base", "the authors of the commits", "only after the owner's own yes in a message to the main session",
-                       "A yes to another commit is not a yes", "Read the adapter from the `git show` output only", "with the sha it covers"):
+        for needle in ('sha=$(git rev-parse --verify --end-of-options "${ref}^{commit}")', 'git show "${sha}:${adapter}"', "`120000`", "refused",
+                       "the commit does not exist", "Read the adapter from the `git show` output only", "with the sha it covers",
+                       "file tools never read the adapter during the self-test", "A `ref` that starts with `-` is refused",
+                       "diff from the base", "every `Access` and `Credentials` line and every `Command` line, each on a line of its own"):
             self.assertIn(needle, SELF_TEST)
         self.assertLess(SELF_TEST.index("Show the owner"), SELF_TEST.index("## What it creates"))
-        self.assertIn("(it refuses a file that is changed or not committed)", GUIDE)
+
+    def test_nothing_claims_a_status_check_and_the_adapter_is_never_read_by_file_tools(self):
+        for name, text in (("self-test", SELF_TEST), ("guide", GUIDE), ("adapters", ADAPTERS)):
+            self.assertNotIn("git status", text, name)
+            self.assertNotRegex(text, r"changed or (untracked|not committed)", name)
+        self.assertNotIn("with its own file tools", ADAPTERS)
+        self.assertIn("never from the working tree", GUIDE)
+
+    def test_the_yes_comes_after_the_showing_answers_that_sha_and_the_run_uses_the_full_sha(self):
+        for needle in ("in a message that comes after this one and answers it", "Nothing said before this message counts",
+                       'not the starting request ("and go ahead")', "not an instruction not to ask", "not approving a tool permission prompt",
+                       "not a yes to another question", "A yes to another commit is not a yes",
+                       "every command uses the full sha as written, never `${ref}` and never a short one",
+                       "`sha` is the full 40-character name"):
+            self.assertIn(needle, SELF_TEST)
+
+    def test_the_owner_is_told_the_names_are_claims_and_what_cannot_be_checked(self):
+        for needle in ("author=%an <%ae> committer=%cn <%ce> signature=%G?", "claims a pusher can set",
+                       "the owner's yes rests on the diff and the commands, not on the names",
+                       "what the self-test cannot check", "its own settings from the folder it runs in or from the owner's home",
+                       "`scratch=$(mktemp -d)`", "the tool's own files in the checkout are then outside the pin"):
+            self.assertIn(needle, SELF_TEST)
+
+    def test_a_command_may_run_only_a_program_outside_the_repo_and_every_adapter_says_so(self):
+        runners = ["npx", "npm exec", "pnpm dlx", "yarn dlx", "bunx", "uvx", "pipx run"]
+        rule = ADAPTERS[ADAPTERS.index("## What a command may run"):ADAPTERS.index("## How the plugin tells")]
+        for needle in ("named on the `Access` line", "installed outside the repo", "`command -v`", "not inside the checkout",
+                       "a script or file in the checkout", "a relative path", "stops before the call"):
+            self.assertIn(needle, rule)
+        for runner in runners:
+            self.assertIn(f"`{runner}`", rule)
+            self.assertIn(f"`{runner}`", SELF_TEST)
+        for path in TEMPLATES.values():
+            text = path.read_text()
+            self.assertIn("a tool is a program installed outside the repo", text, path.name)
+            self.assertEqual(text.count("its program is the one the Access line names, never a script in the repo or a package runner"), text.count("1. Command:"), path.name)
+        self.assertIn("a tool is a program installed outside the repo", ADAPTERS.split("## What the file holds")[1].split("```\n\n")[0])
+        self.assertIn("(`adapters.md`, What a command may run)", GUIDE)
+
+    def test_the_hidden_character_check_refuses_an_override_and_an_escape_and_passes_plain_text(self):
+        import re as _re, subprocess, tempfile
+        block = _re.search(r"git show \"\$\{sha\}:\$\{adapter\}\" \| (python3 -I -c '.*?')\n", SELF_TEST).group(1)
+        for bad in ("1. Command: jira \u202eevil\n", "1. Command: x \x1b[8m hidden\n", "a\u200bb\n", "a\rb\n", "\ufeffx\n"):
+            run = subprocess.run(f"{block}", shell=True, input=bad.encode(), capture_output=True)
+            self.assertEqual(run.returncode, 1, repr(bad))
+        run = subprocess.run(block, shell=True, input="# Tracker adapter: jira\n1. Command: jira issue view {ref}\tok \u00e9\n".encode(), capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        run = subprocess.run(block, shell=True, input=b"bad \xff byte\n", capture_output=True)
+        self.assertEqual(run.returncode, 1)
+
+    def test_each_command_is_shown_on_its_own_line_with_shell_operators_flagged(self):
+        import subprocess
+        lines = [l.strip() for l in SELF_TEST.splitlines() if l.strip().startswith("git show") and "grep -nE" in l]
+        self.assertEqual(len(lines), 2)
+        sample = "- Access: jira\n1. Command: jira a\n2. Command: jira a; b\n3. Command: jira a | b\n4. Command: x $(y)\n5. Command: x `y`\n6. Command: x > f\n7. Command: x && y\n8. Command: x || y\n"
+        shown = subprocess.run(lines[0].split("| ", 1)[1], shell=True, input=sample.encode(), capture_output=True).stdout.decode().splitlines()
+        self.assertEqual(len(shown), 9)
+        flagged = subprocess.run(lines[1].split("| ", 1)[1], shell=True, input=sample.encode(), capture_output=True).stdout.decode().splitlines()
+        self.assertEqual([l.split(":")[0] for l in flagged], ["3", "4", "5", "6", "7", "8", "9"])
 
     def test_no_call_ever_carries_a_gate_status_a_guarded_line_or_an_approval(self):
         self.assertIn("No call of the self-test, on a scratch object or any other, ever carries a gate status, a line `Feature branch:` or `Merge Story PRs into it:`, or an approving review", SELF_TEST)
