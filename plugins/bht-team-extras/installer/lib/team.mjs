@@ -21,6 +21,8 @@ export const GITIGNORE_LINE = "bht/logs/";
 const LEFT_OUT_SKILLS = new Set();
 /** Release tools of this repo, not hooks or agent tools. */
 const LEFT_OUT_SCRIPTS = new Set(["vendor-into-repo.sh"]);
+// Files a script reads from its own folder: copied as they are, not rewritten and not executable.
+const DATA_FILES = new Set(["codex-seccomp.json"]);
 
 /** A path the team may own: relative, inside one of its own folders, with no way out of them. */
 export const isTeamPath = (path) =>
@@ -262,8 +264,12 @@ export const teamFiles = () => {
   // The hook scripts of the core plugin and the scripts of the extras plugin land in one folder, as before the split.
   const scriptsOf = (root, read) =>
     walk(join(root, "scripts"))
-      .filter((file) => !file.includes("/") && /\.(sh|py)$/.test(file) && !LEFT_OUT_SCRIPTS.has(file))
-      .map((file) => ({ path: `${NS}/scripts/${file}`, content: rewrite(read(`scripts/${file}`)), executable: true }));
+      .filter((file) => !file.includes("/") && (/\.(sh|py)$/.test(file) || DATA_FILES.has(file)) && !LEFT_OUT_SCRIPTS.has(file))
+      .map((file) =>
+        DATA_FILES.has(file)
+          ? { path: `${NS}/scripts/${file}`, content: read(`scripts/${file}`) }
+          : { path: `${NS}/scripts/${file}`, content: rewrite(read(`scripts/${file}`)), executable: true },
+      );
   const scripts = [...scriptsOf(CORE_ROOT, own), ...scriptsOf(EXTRAS_ROOT, extra)].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   // templates/.github (issue forms, workflows) is copied too; under .claude/bht/templates nothing in it runs.
   // /bht-setup-project copies these into the repo itself (CLAUDE.md, the profile guide, the issue form), so

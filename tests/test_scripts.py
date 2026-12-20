@@ -1888,7 +1888,7 @@ class Installer(unittest.TestCase):
         self.assertNotIn("dependencies", pkg)
         # Issue #29: the package ships both plugins' folders, from the repo's root; the installer reads the core one beside it.
         core = ["plugins/bht-team/" + path for path in ["scripts/*.sh", "templates", "skills", "agents", "hooks", ".claude-plugin"]]
-        extras = ["plugins/bht-team-extras/" + path for path in ["scripts/*.sh", "scripts/*.py", "skills", "mcp/dist", "mcp/bin", "installer/lib", "installer/bin", ".claude-plugin", ".mcp.json"]]
+        extras = ["plugins/bht-team-extras/" + path for path in ["scripts/*.sh", "scripts/*.py", "scripts/codex-seccomp.json", "skills", "mcp/dist", "mcp/bin", "installer/lib", "installer/bin", ".claude-plugin", ".mcp.json"]]
         for path in core + extras + [".claude-plugin", "CHANGELOG.md"]:
             self.assertIn(path, pkg["files"], path)
         self.assertTrue(os.access(EXTRAS / "installer" / "bin" / "agent-team.mjs", os.X_OK))

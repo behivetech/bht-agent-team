@@ -391,6 +391,7 @@ class TheInstallerPackage(unittest.TestCase):
         for folder, kinds in [(CORE, ("*.sh",)), (EXTRAS, ("*.sh", "*.py"))]:
             want |= {path.relative_to(ROOT).as_posix() for kind in kinds for path in (folder / "scripts").glob(kind)}
         want.add("plugins/bht-team-extras/.mcp.json")
+        want.add("plugins/bht-team-extras/scripts/codex-seccomp.json")  # the container's syscall filter, read by codex-review.py
         self.assertEqual(packed, want)
         for path in packed:
             self.assertNotIn("/test/", path)

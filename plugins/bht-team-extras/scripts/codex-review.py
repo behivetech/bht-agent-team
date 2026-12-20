@@ -430,6 +430,11 @@ class ProgramNotFound(FileNotFoundError):
 PATH_RULE = "an absolute PATH folder outside the repo"
 
 
+def missing_program(name):
+    """Never the bare name: the system's own PATH search would find what the rule skipped."""
+    raise ProgramNotFound(name)
+
+
 def run(cmd, **kw):
     """A short subprocess call; a hang counts as a failure instead of eating the Codex timeout."""
     if cmd and cmd[0] in TRUSTED:
@@ -669,7 +674,7 @@ def export_tree(pr, sha, tmp, dropped=()):
     if run(["git", "fetch", "-q", "origin", f"pull/{pr}/head"]).returncode != 0:
         return None
     try:
-        archive = subprocess.run([resolve_program("git") or "git", "archive", "--format=tar", sha], capture_output=True, timeout=CALL_TIMEOUT)
+        archive = subprocess.run([resolve_program("git") or missing_program("git"), "archive", "--format=tar", sha], capture_output=True, timeout=CALL_TIMEOUT)
     except (subprocess.TimeoutExpired, OSError):
         return None
     if archive.returncode != 0:
@@ -1067,6 +1072,8 @@ def jwt_expiry(token):
         if isinstance(exp, bool) or not isinstance(exp, (int, float)):
             return None
         return exp if math.isfinite(exp) else 0  # NaN or Infinity is not a time: read as already expired
+    except OverflowError:
+        return 0  # too large to be a time: read as already expired
     except (ValueError, IndexError, AttributeError, TypeError):
         return None
 
@@ -1179,7 +1186,7 @@ def sandbox_problem(export, run_=None):
 def run_codex_container(tier, export, prompt, budget):
     """Codex in the container. Its answer is what it prints; there is no file to bring back."""
     name = "bht-codex-" + secrets.token_hex(6)
-    docker = resolve_program("docker") or "docker"
+    docker = resolve_program("docker") or missing_program("docker")
     cmd = container_command(name, export, auth_file(), tier == "lean", IMAGE_ID or IMAGE)
     cmd[0] = docker
     return run_group(cmd, prompt, budget, container_timeout(),
@@ -1266,14 +1273,16 @@ def output_problem(text, auth_path):
     all of the text and in the form printed: a secret-looking string, a line too long to scan, a long base64 or
     hex run, or a piece of the sign-in file (a model that read it could print it). A piece is any 24 characters
     of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or hex run. It
-    catches plain copies and common encodings, not every encoding."""
+    catches plain copies and common encodings, not every encoding. A refusal drops the whole reply."""
     for line in text.splitlines():
         if len(line) > SCAN_LINE_MAX:
             return "skipped: the output has a line too long to scan, so it is not shown"
         if SECRET.search(line):
             return "skipped: the output holds a secret-looking string, so it is not shown"
     tight = squeezed(text)
-    if HEX_RUN.search(text) or any(mixed_run(m.group(0)) for form in (text, tight) for m in B64_RUN.finditer(form)):
+    # The run tests read the text as printed, minus invisible characters. Squeezed, ordinary prose is one long run.
+    shown = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    if HEX_RUN.search(shown) or any(mixed_run(m.group(0)) for m in B64_RUN.finditer(shown)):
         return "skipped: the output holds a long encoded-looking run, so it is not shown"
     if SECRET.search(tight):
         return "skipped: the output holds a secret-looking string, so it is not shown"
@@ -1341,8 +1350,11 @@ def build_image():
     """Builds the container image with BUILD_COMMAND, the Dockerfile on standard input; prints the command first."""
     print("RUNNING: " + " ".join(BUILD_COMMAND) + "   (the Dockerfile is on standard input; see --print-dockerfile)", flush=True)
     docker = resolve_program("docker")
+    if not docker:
+        print(f"The program `docker` was not found in {PATH_RULE}, so nothing was built.", flush=True)
+        sys.exit(3)
     try:
-        code = subprocess.run([docker or "docker"] + BUILD_COMMAND[1:], input=DOCKERFILE, text=True, timeout=900).returncode
+        code = subprocess.run([docker] + BUILD_COMMAND[1:], input=DOCKERFILE, text=True, timeout=900).returncode
     except (OSError, subprocess.TimeoutExpired):
         code = 127
     sys.exit(0 if code == 0 else 3)

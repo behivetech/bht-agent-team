@@ -4,7 +4,7 @@ Run: python3 -I -m unittest discover -s tests"""
 import base64, contextlib, io, json, os, pathlib, re, sys, tempfile, time, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from layout import CORE  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO  # noqa: E402
 from test_profile_contract import SCHEMA, problems  # noqa: E402
 from test_scripts import cr, TESTS  # noqa: E402
 
@@ -945,6 +945,34 @@ class OutputGate(unittest.TestCase):
               "The loop in src/a.ts never ends when the list is empty, so the caller waits forever.", "plugins/bht-team-extras/scripts/codex-review.py:120"]
         for text in ok:
             self.assertIsNone(self.blocked(text), text)
+
+    def test_ordinary_findings_without_punctuation_pass(self):
+        # Squeezed of its spaces, plain prose is one long run of letters and digits: the run tests read it as printed.
+        prose = ("When a user posts a body with 3 nested arrays the Handler in line 42 passes It straight to exec so an Attacker "
+                 "controls the command and the Loader never checks the 2 flags that the Caller set before the Runner starts")
+        values = "\n".join(["Unchecked user input reaches the shell runner in the loader", "src/loader/run", "42", prose])
+        sri = "sha384-" + base64.b64encode(bytes(range(48))).decode()
+        for text in (prose, values, sri + " " + sri, json.dumps([{"title": "Unchecked input", "file": "src/loader/run", "line": 42, "scenario": prose}])):
+            self.assertIsNone(self.blocked(text), text)
+
+    def test_a_huge_expiry_reads_as_expired(self):
+        part = base64.urlsafe_b64encode(json.dumps({"exp": 10 ** 400}).encode()).decode().rstrip("=")
+        self.assertEqual(cr.jwt_expiry("h." + part + ".s"), 0)
+
+    def test_a_program_the_rule_did_not_find_is_never_run_by_its_bare_name(self):
+        source = (EXTRAS / "scripts" / "codex-review.py").read_text()
+        self.assertNotRegex(source, r'resolve_program\("[a-z]+"\) or "[a-z]+"')
+        self.assertNotIn('docker or "docker"', source)
+        with self.assertRaises(cr.ProgramNotFound):
+            cr.missing_program("docker")
+
+    def test_the_syscall_filter_ships_with_the_scripts(self):
+        self.assertIn("plugins/bht-team-extras/scripts/codex-seccomp.json", json.loads((REPO / "package.json").read_text())["files"])
+        self.assertIn('"codex-seccomp.json"', (EXTRAS / "installer/lib/team.mjs").read_text())
+
+    def test_no_tool_text_goes_into_anything_the_reviewer_writes_or_returns(self):
+        rule = (CORE / "agents/reviewer.md").read_text()
+        self.assertIn("goes into anything you write or return: the report, a review, a comment, a Discarded, Deferred or Lessons line, or the handoff", rule)
 
     def test_a_long_encoded_run_is_refused_even_when_it_matches_nothing(self):
         self.assertIsNotNone(self.blocked("x " + "AbC123" * 30))
