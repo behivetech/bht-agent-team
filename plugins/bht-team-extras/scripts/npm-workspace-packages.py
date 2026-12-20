@@ -265,7 +265,8 @@ def bunfig(root, scope):
 
 
 CONFIG_FILES = (".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml")
-PUBLISH_KEYS = ("access", "tag", "provenance", "registry", "directory")
+# `directory` is not accepted: pnpm publishes the package.json inside that folder, whose name and version nothing here checks.
+PUBLISH_KEYS = ("access", "tag", "provenance", "registry")
 
 
 def check_publish_config(folder, data):

@@ -3384,7 +3384,7 @@ class NpmPublishing(unittest.TestCase):
 
     def test_a_publishconfig_key_the_script_does_not_read_is_refused_and_named(self):
         one = [("@acme/a", "1.0.0", False)]
-        for key in ("@acme:registry", "@other:registry", "registry-extra", "exports", "bin"):
+        for key in ("@acme:registry", "@other:registry", "registry-extra", "exports", "bin", "directory"):
             for script, args in (("npm-publish-batches.sh", []), ("npm-publish-batches.sh", ["--dry-run"]), ("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"])):
                 with self.subTest(key=key, script=script, args=args):
                     r, log = self.run_script(script, args, one, existing=["@acme/a"], publish_config={"@acme/a": {"publishConfig": {key: "https://other.example.test/"}}})
@@ -3392,7 +3392,7 @@ class NpmPublishing(unittest.TestCase):
                     self.assertIn(f"`publishConfig.{key}`", r.stderr)
                     self.assertFalse([l for l in log if self.is_real(l) or l.startswith("npm trust")], log)
         # The keys it understands pass.
-        keys = {"access": "public", "tag": "next", "provenance": True, "directory": "dist"}
+        keys = {"access": "public", "tag": "next", "provenance": True}
         r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], publish_config={"@acme/a": {"publishConfig": keys}})
         self.assertEqual(r.returncode, 0, r.stderr)
 

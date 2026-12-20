@@ -115,7 +115,7 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 ## Rules read from the right place
 
 - Rules that govern a PR are read from its base branch; a tool that reads the working tree serves drift checks, never the rules. Additions the PR makes to an inventory are read from the head, with the base as the floor. [reviewer.md, scripts.ts]
-- A file that something outside a repo's own copy of the team executes (a launcher, a bundle, a hook) is reviewed, and must match its source at the release tag the copy's `.claude/bht/manifest.json` names (`v<version>`). [reviewer.md]
+- A file that something outside a repo's own copy of the team executes (a launcher, a bundle, a hook) is reviewed, and must match its source at the release tag the copy's `.claude/bht/manifest.json` names (`v<version>`), once that tag is shown to be a commit on the source's main branch: a tag alone proves nothing, since anyone who can push can make one. [reviewer.md]
 
 ## The description matches the diff
 
