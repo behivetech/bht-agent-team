@@ -158,7 +158,7 @@ test("shared files only get lines added: settings.json keeps every key and hook 
   const stale = JSON.parse(merged.text);
   stale.hooks.Stop = [{ hooks: [{ type: "command", command: `sh "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh` }] }];
   const cleaned = mergeSettings(JSON.stringify(stale), hookGroups());
-  assert.deepEqual(cleaned.dropped, ["Stop gone.sh"]);
+  assert.deepEqual(cleaned.dropped, [`Stop: sh "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh`]);
   assert.equal("Stop" in JSON.parse(cleaned.text).hooks, false);
   assert.equal(cleaned.text.includes("gone.sh"), false);
   const refused = mergeSettings("{ not json", hookGroups());

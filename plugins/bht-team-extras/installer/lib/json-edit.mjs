@@ -75,7 +75,14 @@ export const parse = (text) => {
     }
     return { type: "scalar", start, end: at };
   };
-  return node();
+  try {
+    return node();
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new CannotPlace("it is nested too deeply to read safely");
+    }
+    throw error;
+  }
 };
 
 /** A node's children: an object's members or an array's items. */

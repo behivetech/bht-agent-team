@@ -9,8 +9,18 @@ import { CORE_ROOT, EXTRAS_ROOT } from "./run.mjs";
 export const OLD_DIR = ".claude/bht-team";
 export const OLD_MARKER = `${OLD_DIR}/VENDORED`;
 export const OLD_IGNORE_LINE = `${OLD_DIR}/mcp/bundle/`;
-/** The hook entries the old script wrote: commands that run one of its copied scripts. */
-export const OLD_HOOK = /\/\.claude\/bht-team\/scripts\/(welcome-once|update-notice|guard-lint-config|lint-on-write|filter-test-output|run-hook)\.(sh|py)(?![\w.-])/;
+/**
+ * The hook commands the old script wrote, exactly: the core plugin's `sh "${CLAUDE_PLUGIN_ROOT}/scripts/<name>"`, with
+ * the plugin root rewritten to the old folder. A command that only mentions one of these paths (in a comment, an argument
+ * or a longer command line) is the repo's own and is not one of them.
+ */
+const OLD_SCRIPTS = ["welcome-once.sh", "update-notice.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh", "filter-test-output.py", "run-hook.sh"];
+const OLD_HOOKS = new Set(
+  OLD_SCRIPTS.flatMap((name) => ["sh", "bash", "python3"].map((tool) => `${tool} "\${CLAUDE_PROJECT_DIR}/${OLD_DIR}/scripts/${name}"`)),
+);
+export const isOldHook = (command) => OLD_HOOKS.has(command);
+/** The server entry's launcher as the old script wrote it. */
+export const OLD_LAUNCHER = `\${CLAUDE_PROJECT_DIR:-.}/${OLD_DIR}/mcp/bin/bht-cli.sh`;
 /** How much of a file's lines must be the team's for it to count as the old script's, once edited or from an older release. */
 const SAME_ENOUGH = 0.8;
 
@@ -71,29 +81,61 @@ const tree = (system, dir) =>
     return system.isDir?.(path) ? [{ path, dir: true }, ...tree(system, path)] : [{ path }];
   });
 
+/** The paths git tracks under .claude/, or null when git cannot say (then nothing is removed, since nothing can be restored). */
+const trackedPaths = (system, root) => {
+  const result = system.capture("git", ["-C", root, "ls-files", "-z", "--", ".claude"]);
+  return result.status === 0 ? new Set(result.stdout.split("\0").filter(Boolean)) : null;
+};
+
+const NOT_TRACKED = "not tracked by git (untracked or ignored), so removing it could not be undone: init leaves it";
+
+/** Says how far a file is from the team's, in plain words, for the plan. */
+const differs = (what, verdict) =>
+  verdict.exact
+    ? `the old vendor script's copy of this ${what}`
+    : `the old vendor script's copy of this ${what}, but it differs from this release's copy by about ${100 - verdict.percent}% of its lines (an older release, or your own edits): look at it in the pull request before you merge`;
+
 /**
  * The old vendor script's copy in this repo, or null when there is none:
  * { remove: [{ path, why }], dirs: [path, deepest first], left: [{ path, why }], ignoreLine }.
+ * Only files git tracks are removed (what git holds can always be restored); every other file is left for the person,
+ * and so is the folder that holds it. A link, even to a folder, is never followed.
  */
 export const planMigration = (system, root) => {
   if (!system.exists(join(root, OLD_MARKER))) {
     return null;
   }
+  const tracked = trackedPaths(system, root);
   const rel = (path) => path.slice(root.length + 1);
   const remove = [];
   const dirs = [];
   const left = [];
-  const own = tree(system, join(root, OLD_DIR));
-  for (const entry of own) {
-    if (entry.link) {
-      left.push({ path: rel(entry.path), why: "a link, which init never follows or removes" });
-    } else if (entry.dir) {
-      dirs.push(rel(entry.path));
-    } else {
-      remove.push({ path: rel(entry.path), why: "the old vendor script's copy" });
+  /** Remove `path` when git tracks it; otherwise it is left, and the folders above it stay. */
+  const take = (path, why) => {
+    if (tracked?.has(path)) {
+      remove.push({ path, why });
+      return true;
     }
+    left.push({ path, why: tracked === null ? "git could not say whether this is tracked, so init leaves it" : NOT_TRACKED });
+    return false;
+  };
+  const keepers = [];
+  if (system.isLink?.(join(root, OLD_DIR))) {
+    left.push({ path: OLD_DIR, why: "a link, so init lists nothing from it and neither follows nor removes it" });
+  } else {
+    for (const entry of tree(system, join(root, OLD_DIR))) {
+      const path = rel(entry.path);
+      if (entry.link) {
+        left.push({ path, why: "a link, which init never follows or removes" });
+        keepers.push(path);
+      } else if (entry.dir) {
+        dirs.push(path);
+      } else if (!take(path, "the old vendor script's copy")) {
+        keepers.push(path);
+      }
+    }
+    dirs.push(OLD_DIR);
   }
-  dirs.push(OLD_DIR);
 
   const { agents, skills } = written();
   for (const agent of agents) {
@@ -101,7 +143,7 @@ export const planMigration = (system, root) => {
     if (system.exists(path) && !system.isLink?.(path)) {
       const verdict = judge(system.read(path), agent.content);
       if (verdict.same) {
-        remove.push({ path: agent.path, why: verdict.exact ? "the old vendor script's copy of this agent" : `the old vendor script's copy of this agent, from an older release or edited (${verdict.percent}% of its lines are the team's)` });
+        take(agent.path, differs("agent", verdict));
       } else {
         left.push({ path: agent.path, why: `has the name of a team agent but only ${verdict.percent}% of its lines are the team's, so it looks like your own` });
       }
@@ -132,7 +174,7 @@ export const planMigration = (system, root) => {
       } else {
         const verdict = judge(system.read(entry.path), skill.files[inside]);
         if (verdict.same) {
-          remove.push({ path, why: verdict.exact ? "the old vendor script's copy of this skill" : `the old vendor script's copy of this skill, from an older release or edited (${verdict.percent}% of its lines are the team's)` });
+          emptied = take(path, differs("skill", verdict)) && emptied;
         } else {
           left.push({ path, why: `a file of a team skill but only ${verdict.percent}% of its lines are the team's, so it looks like your own` });
           emptied = false;
@@ -145,5 +187,7 @@ export const planMigration = (system, root) => {
   if (system.exists(join(root, ".claude", "bht-profile.md"))) {
     left.push({ path: ".claude/bht-profile.md", why: "the old script refreshed this guide; it is yours now, and init leaves it" });
   }
-  return { remove, dirs: [...new Set(dirs)].sort((a, b) => b.length - a.length), left, ignoreLine: OLD_IGNORE_LINE };
+  // A folder that still holds a file init leaves stays, with every folder above it.
+  const stays = (dir) => [...keepers, ...left.map((entry) => entry.path)].some((path) => path === dir || path.startsWith(`${dir}/`));
+  return { remove, dirs: [...new Set(dirs)].filter((dir) => !stays(dir)).sort((a, b) => b.length - a.length), left, ignoreLine: OLD_IGNORE_LINE };
 };

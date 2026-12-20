@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { CannotPlace, openDoc, render, valueOf } from "./json-edit.mjs";
 import { prettierFormat } from "./json-format.mjs";
-import { OLD_HOOK, OLD_IGNORE_LINE, planMigration } from "./migrate.mjs";
+import { OLD_LAUNCHER, isOldHook, planMigration } from "./migrate.mjs";
 import { GITIGNORE_LINE, HOOK_RUNNER, IMPORT_LINE, MANIFEST, MCP_SERVER, PACKAGE_NAME, PRETTIER_IGNORE, hookGroups, isTeamPath, sha256, teamFiles } from "./team.mjs";
 
 const SETTINGS = ".claude/settings.json";
@@ -62,6 +62,9 @@ export const diff = (before, after, path, limit = 40) => {
   return [`--- ${path} (yours)`, `+++ ${path} (agent-team)`, ...shown, ...(lines.length > limit ? [`  ... ${lines.length - limit} more changed lines`] : [])].join("\n");
 };
 
+/** The command lines this release's own entries have, or the earlier releases' (`bash` for `sh`): `<sh|bash> "$CLAUDE_PROJECT_DIR/<runner>" <script>`, nothing longer or looser. */
+const OWN_HOOK = new RegExp(`^(?:sh|bash) "\\$CLAUDE_PROJECT_DIR/${HOOK_RUNNER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" [A-Za-z0-9._-]+$`);
+
 /** One line saying what a hook entry is, for the plan: "SessionStart <matcher> script.sh". */
 const hookLabel = (event, matcher, command) => `${event} ${matcher ?? ""} ${command.split(" ").pop()}`.replace(/\s+/g, " ");
 
@@ -91,7 +94,7 @@ const dropOne = (doc, test) => {
           } else {
             doc.remove(hooks.value, [at]);
           }
-          return `${event.key} ${text.split(" ").pop()}`;
+          return `${event.key}: ${text}`;
         }
       }
     }
@@ -111,7 +114,7 @@ export const mergeSettings = (existing, groups, { format = FORMAT, dropIf = () =
   }
   // An entry of the team's own whose script this release no longer ships would block every matching action.
   const shipped = new Set(Object.values(groups).flat().flatMap((group) => group.hooks.map((hook) => hook.command)));
-  const drop = (command) => (command.includes(HOOK_RUNNER) && !shipped.has(command)) || dropIf(command);
+  const drop = (command) => (OWN_HOOK.test(command) && !shipped.has(command)) || dropIf(command);
   try {
     const doc = openDoc(existing, format);
     const dropped = [];
@@ -159,16 +162,26 @@ export const mergeSettings = (existing, groups, { format = FORMAT, dropIf = () =
   }
 };
 
+/** The env names the team documents for its server; any other name on its entry is dropped, since an env value can run code. */
+const TEAM_ENV = ["BHT_CLI_ALLOWED_REPOS", "BHT_CLI_ALLOWED_PROJECT_OWNERS"];
+const LAUNCHERS = [MCP_SERVER.args[0], OLD_LAUNCHER];
+
+/** Is a "bht-cli" entry the team's: exactly `bash` run on one of the team's launchers (this release's or the old script's)? */
+const isTeamServer = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value) && value.command === "bash" && Array.isArray(value.args) && value.args.length === 1 && LAUNCHERS.includes(value.args[0]) &&
+  value.url === undefined && (value.type === undefined || value.type === "stdio");
+
 /**
- * .mcp.json with the team's bht-cli server added, edited in place. A bht-cli entry that is the team's (this
- * release's or an older copy's) has only its command, args and missing timeout brought up to date, so any other
- * key you set on it (env, say) stays; one that is not the team's is left alone. Returns { text, added, replaced },
- * or { skipped } or { skipped, snippet }.
+ * .mcp.json with the team's bht-cli server added, edited in place. An entry named bht-cli that is exactly the team's
+ * (`bash` on this release's or the old script's launcher) has only its command, args and missing timeout brought up
+ * to date; of its other keys, `env` names the team documents stay and every other `env` name goes, and the rest stay.
+ * Anything else named bht-cli is not the team's and is left alone. Returns { text, added, said }, or { skipped } or
+ * { skipped, snippet }; `said` lists in words what was changed on a recognised entry.
  */
 export const mergeMcp = (existing, { format = FORMAT } = {}) => {
   const snippet = render({ mcpServers: { "bht-cli": MCP_SERVER } }, format);
   if (existing.trim() === "") {
-    return { text: `${snippet}${format.eol}`, added: true, replaced: false };
+    return { text: `${snippet}${format.eol}`, added: true, said: [] };
   }
   try {
     const doc = openDoc(existing, format);
@@ -184,25 +197,48 @@ export const mergeMcp = (existing, { format = FORMAT } = {}) => {
       } else {
         doc.insertMember(root, "mcpServers", { "bht-cli": MCP_SERVER });
       }
-      return { text: doc.text, added: true, replaced: false };
+      return { text: doc.text, added: true, said: [] };
     }
-    // The team's own entry, now or in an older copy (the vendor script's .claude/bht-team/ folder).
-    if (!/\.claude\/bht(-team)?\/mcp\/bin\/bht-cli\.sh/.test(doc.text.slice(have.value.start, have.value.end))) {
-      return { skipped: `${MCP_JSON} already has a "bht-cli" server of your own, so the team's was not added. The agents' tools need that name: rename yours, then run init again.` };
+    if (!isTeamServer(valueOf(doc.text, have.value))) {
+      const keys = have.value.type === "object" ? have.value.members.map((member) => member.key).join(", ") : "not an object";
+      return { skipped: `${MCP_JSON} already has a server named "bht-cli" that is not the team's (its keys: ${keys}), so the team's was not added and yours was not touched. The agents' tools need that name for the team's server: rename yours (or remove it if it is a leftover), then run init again.` };
     }
-    if (have.value.type !== "object") {
-      throw new CannotPlace('its "bht-cli" entry is not an object');
-    }
+    const said = [];
+    const entry = () => doc.member(doc.member(doc.root(), "mcpServers").value, "bht-cli").value;
     for (const [name, value] of Object.entries(MCP_SERVER)) {
-      const entry = () => doc.member(doc.member(doc.root(), "mcpServers").value, "bht-cli").value;
       const member = doc.member(entry(), name);
       if (!member) {
         doc.insertMember(entry(), name, value);
+        said.push(`adds its ${name}`);
       } else if (name !== "timeout" && JSON.stringify(valueOf(doc.text, member.value)) !== JSON.stringify(value)) {
         doc.replace(member.value, value);
+        said.push(`points its ${name} at this release's copy`);
       }
     }
-    return { text: doc.text, added: doc.text !== existing, replaced: true };
+    const env = doc.member(entry(), "env");
+    if (env) {
+      if (env.value.type !== "object") {
+        throw new CannotPlace('its "env" is not an object');
+      }
+      const names = env.value.members.map((member) => member.key);
+      const gone = names.filter((name) => !TEAM_ENV.includes(name));
+      const kept = names.filter((name) => TEAM_ENV.includes(name));
+      if (gone.length === 0) {
+        // nothing to drop
+      } else if (gone.length === names.length) {
+        doc.remove(entry(), [entry().members.findIndex((member) => member.key === "env")]);
+      } else if (gone.length > 0) {
+        doc.remove(doc.member(entry(), "env").value, names.flatMap((name, at) => (TEAM_ENV.includes(name) ? [] : [at])));
+      }
+      kept.forEach((name) => said.push(`keeps env ${name}`));
+      gone.forEach((name) => said.push(`removes env ${name} (the team documents only ${TEAM_ENV.join(" and ")}; a value in env can run code in the server)`));
+    }
+    for (const member of entry().members) {
+      if (!["command", "args", "timeout", "env", "type"].includes(member.key)) {
+        said.push(`keeps its key ${member.key}`);
+      }
+    }
+    return { text: doc.text, added: doc.text !== existing, said };
   } catch (error) {
     if (error instanceof CannotPlace) {
       return couldNot(MCP_JSON, error, "the bht-cli server", snippet);
@@ -294,14 +330,14 @@ export const buildPlan = (system, root, { update = false, version }) => {
     migration.remove.forEach(({ path, why }) => entries.push({ path, action: "remove", why, old: true }));
   }
   const left = [...(migration?.left ?? [])];
-  const dropIf = migration ? (command) => OLD_HOOK.test(command) : undefined;
+  const dropIf = migration ? isOldHook : undefined;
   const settings = mergeSettings(read(SETTINGS) ?? "", hookGroups(), { format, dropIf });
   if (settings.skipped) {
     entries.push({ path: SETTINGS, action: "skip", why: settings.skipped, snippet: settings.snippet });
   } else {
     const said = [
       ...(settings.added.length > 0 ? [`adds ${settings.added.length} hook entries: ${settings.added.join(", ")}`] : []),
-      ...(settings.dropped.length > 0 ? [`removes the team's entries for hooks this release dropped${migration ? " and the old copy's" : ""}: ${settings.dropped.join(", ")}`] : []),
+      ...(settings.dropped.length > 0 ? [`removes these hook entries, written by the team's earlier copies and no longer shipped (each is listed in full; if one is yours, put it back after init): ${settings.dropped.join(" | ")}`] : []),
     ];
     const changed = said.length > 0;
     const made = (read(SETTINGS) ?? "").trim() === "";
@@ -318,7 +354,7 @@ export const buildPlan = (system, root, { update = false, version }) => {
   } else {
     const made = (read(MCP_JSON) ?? "").trim() === "";
     notes.push(...(mcp.added && made ? format.notes : []));
-    entries.push({ path: MCP_JSON, action: mcp.added ? "merge" : "same", content: mcp.text, why: mcp.added ? `${mcp.replaced ? "points the team's bht-cli server at this release's copy (your other keys on it stay)" : "adds the bht-cli server"} (the tools the agents use for GitHub; your other servers stay as they are)` : null, created: read(MCP_JSON) === null });
+    entries.push({ path: MCP_JSON, action: mcp.added ? "merge" : "same", content: mcp.text, why: mcp.added ? `${mcp.said.length > 0 ? `the team's bht-cli server entry: ${mcp.said.join("; ")}` : "adds the bht-cli server"} (the tools the agents use for GitHub; your other servers stay as they are)` : null, created: read(MCP_JSON) === null });
   }
   const ignoreNote = "# The BEhive Tech agent team's copies: generated, so Prettier leaves them alone";
   const ignored = read(PRETTIER_IGNORE_FILE);
@@ -347,7 +383,7 @@ export const buildPlan = (system, root, { update = false, version }) => {
       ? { path: MANIFEST, action: "skip", why: "already there and not the team's own; never overwritten" }
       : { path: MANIFEST, action: currentManifest === manifestText ? "same" : currentManifest === null ? "create" : "update", content: manifestText, why: "the copied release and the files the team owns" },
   );
-  return { entries, version, notes, left, dirs: migration?.dirs ?? [] };
+  return { entries, version, notes: [...new Set(notes)], left, dirs: migration?.dirs ?? [] };
 };
 
 export const CHANGES = new Set(["create", "update", "merge", "remove"]);

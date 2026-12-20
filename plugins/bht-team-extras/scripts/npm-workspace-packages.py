@@ -202,7 +202,8 @@ def read_bunfig(path):
     this script understands are, and a file that mentions `scopes` or `registry` in any other form is refused rather than read as
     if it named no registry."""
     try:
-        text = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
     except OSError:
         return {}
     try:
@@ -288,7 +289,8 @@ def check_folder_config(root, folder):
         for name in CONFIG_FILES:
             path = os.path.join(here, name)
             try:
-                text = open(path, encoding="utf-8", errors="replace").read()
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
             except OSError:
                 continue
             if re.search(r"registry|scopes", text, re.I):
@@ -400,7 +402,8 @@ def public_packages(root, name):
 def yarn_path(root):
     """The `yarnPath` of .yarnrc.yml: a yarn release committed in the repo, which is what runs when yarn is run here."""
     try:
-        text = open(os.path.join(root, ".yarnrc.yml"), encoding="utf-8").read()
+        with open(os.path.join(root, ".yarnrc.yml"), encoding="utf-8") as handle:
+            text = handle.read()
     except OSError:
         return ""
     found = re.search(r"^yarnPath:\s*(.+?)\s*$", text, re.M)

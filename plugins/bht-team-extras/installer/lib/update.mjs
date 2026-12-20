@@ -82,8 +82,8 @@ const refreshFiles = (system, { root, repo }) => {
   return code;
 };
 
-/** Where the refresh writes: the setup script's files, CLAUDE.md, and the two files init also writes. */
-const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md", ".mcp.json", ".prettierignore"];
+/** Where the refresh writes: the setup script's files and CLAUDE.md. (.mcp.json and .prettierignore are init's: the refresh never writes them.) */
+const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md"];
 
 const refreshTitle = (version) => `chore: refresh the agent team's setup in this repo (${version})`;
 
@@ -110,13 +110,10 @@ const snapshot = (system, root) => {
 /** The files that are changed now and were not, or were changed differently, in the snapshot taken before. */
 const changedSince = (before, after) => [...after].filter(([path, state]) => before.get(path) !== state).map(([path, state]) => ({ path, state }));
 
-/** Files under the paths the refresh writes that already have uncommitted changes (tracked ones; a new .mcp.json or .prettierignore too). Untracked files elsewhere (worktrees) don't count. */
+/** Files under the paths the refresh writes that already have uncommitted changes (tracked ones). Untracked files elsewhere (worktrees) don't count. */
 const dirtyPaths = (system, root) => {
   const tracked = git(system, root, ["status", "--porcelain", "-z", "--untracked-files=no", "--", ...REFRESH_PATHS]);
-  // A new .mcp.json or .prettierignore that is not committed yet counts too.
-  const loose = git(system, root, ["status", "--porcelain", "-z", "--", ".mcp.json", ".prettierignore"]);
-  const names = (status) => (status.status === 0 ? status.stdout.split("\0").filter(Boolean).map((entry) => entry.slice(3)) : []);
-  return [...new Set([...names(tracked), ...names(loose)])];
+  return tracked.status === 0 ? tracked.stdout.split("\0").filter(Boolean).map((entry) => entry.slice(3)) : [];
 };
 
 /** Where the refresh's pull request goes and what it is called, or { stop } with the reason it can't run. */
