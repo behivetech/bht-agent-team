@@ -7,6 +7,8 @@
 # commit. guard_again, run before each publish, finds the same commit, the same clean tree and the same tip.
 # Each sets GUARD_REASON and returns 1 when the answer is no.
 export GIT_TERMINAL_PROMPT=0
+# A GIT_DIR or GIT_WORK_TREE in the environment would point these checks at some other repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
 
 # A clean tree: nothing changed or untracked (Claude Code's own worktrees folder aside).
 guard_clean() {
@@ -15,6 +17,11 @@ guard_clean() {
   if [ -n "$dirty" ]; then
     GUARD_REASON="the working tree has uncommitted changes (git status lists them), and a release is published from a clean tree:
 $(printf '%s\n' "$dirty" | head -5)"
+    case "$dirty" in
+      *"?? package-lock.json"*|*"?? yarn.lock"*|*"?? pnpm-lock.yaml"*|*"?? bun.lock"*|*"?? bun.lockb"*)
+        GUARD_REASON="$GUARD_REASON
+(An untracked lockfile is listed: this repo does not commit one, so add it to .gitignore, or commit it, before a release.)" ;;
+    esac
     return 1
   fi
   return 0

@@ -33,6 +33,14 @@ GUARD="$(cd "$(dirname "$0")" && pwd)/_npm-guard.sh"
 ROOT="$(pwd)"
 # shellcheck source=_npm-guard.sh
 . "$GUARD"
+# The checkout is checked before any package manager runs: its answers come from files in this tree.
+if ! guard_first; then
+  if [ "$DRY" -eq 0 ]; then
+    echo "Nothing was changed: $GUARD_REASON" >&2
+    exit 1
+  fi
+  echo "Note: a real run would change nothing: $GUARD_REASON"
+fi
 list=$(python3 -I "$HELPER" list "$ROOT")
 
 # The list comes first, so the owner sees what the run is about to touch.
@@ -54,13 +62,6 @@ if [ "${#ELSEWHERE[@]}" -gt 0 ]; then
   printf '  %s\n' "${ELSEWHERE[@]}" >&2
   if [ "$DRY" -eq 0 ]; then echo "Nothing was changed." >&2; exit 1; fi
 fi
-if ! guard_first; then
-  if [ "$DRY" -eq 0 ]; then
-    echo "Nothing was changed: $GUARD_REASON" >&2
-    exit 1
-  fi
-  echo "Note: a real run would change nothing: $GUARD_REASON"
-fi
 
 ERR=$(mktemp)
 trap 'rm -f "$ERR"' EXIT
@@ -69,8 +70,11 @@ first=1
 for name in "${NAMES[@]}"; do
   if ! npm view "$name" name --registry https://registry.npmjs.org/ >/dev/null 2>"$ERR"; then
     if grep -q 'E404' "$ERR"; then MISSING+=("$name"); continue; fi
-    echo "Could not ask npm about $name, so it was not trusted (${#DONE[@]} done before it):" >&2
-    cat "$ERR" >&2
+    if grep -qE 'ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ETIMEDOUT|ECONNRESET|EAI_FAIL|network' "$ERR"; then
+      echo "Could not reach the registry to ask about $name (are you offline?), so it was not trusted (${#DONE[@]} done before it)." >&2
+    else
+      echo "Could not ask npm about $name, so it was not trusted (${#DONE[@]} done before it): $(grep -m1 -E '^npm (error|ERR!)' "$ERR" | cut -c1-200)" >&2
+    fi
     exit 1
   fi
   if [ "$DRY" -eq 1 ]; then

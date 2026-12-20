@@ -15,7 +15,14 @@
 # a real run unless --registry-ok names its host. A failed publish stops the run; run it again and it
 # starts from the packages that are still missing.
 #
+# Before each real publish the package manager is asked, with a dry run, where this package would go (yarn 4 has no
+# dry run: its configuration is read again with the publish's environment), and the publish stops when that is not
+# the registry that was checked. A dry run of this script asks npm which versions are published, so it needs the
+# registry to be reachable.
+#
 # Usage: npm-publish-batches.sh [--dry-run] [--batch-size <1-9>] [--registry-ok <host[:port]>]...
+#   --registry-ok names a registry host that is not registry.npmjs.org. A bare host means https; write
+#   http://host[:port] to allow plain http.
 set -euo pipefail
 BATCH=9
 DRY=0
@@ -29,11 +36,11 @@ while [ $# -gt 0 ]; do
       BATCH="$2"; shift 2 ;;
     --registry-ok)
       if [ $# -lt 2 ]; then echo "--registry-ok needs a host name, like npm.example.com" >&2; exit 2; fi
-      case "$2" in
-        *[!A-Za-z0-9.:-]*|""|-*) echo "--registry-ok needs a host name (and port), like npm.example.com, not '$2'" >&2; exit 2 ;;
-      esac
+      if ! [[ "$2" =~ ^(https?://)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$ ]]; then
+        echo "--registry-ok needs a host name (and port), like npm.example.com (https), or http://host:port, not '$2'" >&2; exit 2
+      fi
       OK_HOSTS+=("$2"); shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -50,8 +57,8 @@ ROOT="$(pwd)"
 # Each of these stops the run (set -e) with the helper's own message when it cannot answer, so a failed
 # read can never look like "nothing to publish".
 MANAGER=$(python3 -I "$HELPER" manager "$ROOT")
-list=$(python3 -I "$HELPER" list "$ROOT")
 
+# The checkout is checked before any package manager runs: the manager's answers come from files in this tree.
 if ! guard_first; then
   if [ "$DRY" -eq 0 ]; then
     echo "Nothing was published: $GUARD_REASON" >&2
@@ -59,6 +66,13 @@ if ! guard_first; then
   fi
   echo "Note: a real run would publish nothing: $GUARD_REASON"
 fi
+if [ "$MANAGER" = yarn ]; then
+  yarn_path=$(python3 -I "$HELPER" yarn-path "$ROOT")
+  if [ -n "$yarn_path" ]; then
+    echo "Note: yarn runs the release file this repo commits ($yarn_path, from yarnPath in .yarnrc.yml), so what yarn says about registries comes from that file."
+  fi
+fi
+list=$(python3 -I "$HELPER" list "$ROOT")
 
 # Registries first: a real run goes no further while one package would go somewhere the owner did not name.
 allowed() { python3 -I "$HELPER" allowed "$1" ${OK_HOSTS[@]+"${OK_HOSTS[@]}"}; }
@@ -91,8 +105,11 @@ fi
 ERR=$(mktemp)
 trap 'rm -f "$ERR"' EXIT
 cannot_ask() {
-  echo "Could not ask npm about $1, so nothing was published:" >&2
-  cat "$ERR" >&2
+  if grep -qE 'ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ETIMEDOUT|ECONNRESET|EAI_FAIL|network' "$ERR"; then
+    echo "Could not reach the registry to ask whether $1 is published (are you offline?), so nothing was published. A dry run needs the registry to be reachable." >&2
+  else
+    echo "Could not ask npm about $1, so nothing was published: $(grep -m1 -E '^npm (error|ERR!)' "$ERR" | cut -c1-200)" >&2
+  fi
   exit 1
 }
 
@@ -131,21 +148,58 @@ if [ "${#NEW[@]}" -gt 0 ]; then
   echo "Never published before (trusted publishing can't do a package's first publish; the owner publishes these, or sets them up first): ${NEW[*]}"
 fi
 
+# Where would this package go? Asked of the manager itself, with the same flags the publish will have.
+norm() { local u="${1%/}"; printf '%s' "$u" | tr 'A-Z' 'a-z'; }
 publish_one() {
-  local path="$1" version="$2" reg="$3"
+  local name="$1" path="$2" version="$3" reg="$4" scope="" target="" out
+  case "$name" in @*/*) scope="${name%%/*}" ;; esac
   cd "$path"
-  # The tree and the branch were checked, so the manager's own git checks are not asked again; the registry is passed on.
+  # The tree and the branch were checked, so the manager's own git checks are not asked again. The registry is passed
+  # twice, as the default and as the package's scope registry (a scope's registry beats the default), and where the
+  # manager has a dry run it says where the publish would go before the real one is made.
   case "$MANAGER" in
-    pnpm) pnpm publish --no-git-checks --registry "$reg" ;;
-    npm) npm publish --registry "$reg" ;;
-    bun) bun publish --registry "$reg" ;;
+    pnpm)
+      local sc=(); [ -n "$scope" ] && sc=("--config.$scope:registry=$reg")
+      out=$(pnpm ${sc[@]+"${sc[@]}"} publish --dry-run --no-git-checks --registry "$reg" 2>&1 || true)
+      target=$(printf '%s\n' "$out" | sed -n 's/.*→ \(.*\)$/\1/p' | head -1)
+      confirm_target "$name" "$target" "$reg" || return 1
+      pnpm ${sc[@]+"${sc[@]}"} publish --no-git-checks --registry "$reg" ;;
+    npm)
+      local sc=(); [ -n "$scope" ] && sc=("--$scope:registry=$reg")
+      out=$(npm publish --dry-run --registry "$reg" ${sc[@]+"${sc[@]}"} 2>&1 || true)
+      target=$(printf '%s\n' "$out" | sed -n 's/.*Publishing to \([^ ]*\) with.*/\1/p' | head -1)
+      confirm_target "$name" "$target" "$reg" || return 1
+      npm publish --registry "$reg" ${sc[@]+"${sc[@]}"} ;;
+    bun)
+      out=$(bun publish --dry-run --registry "$reg" 2>&1 || true)
+      target=$(printf '%s\n' "$out" | sed -n 's/^Registry: \(.*\)$/\1/p' | head -1)
+      confirm_target "$name" "$target" "$reg" || return 1
+      bun publish --registry "$reg" ;;
     yarn)
       if [ "$(yarn --version | cut -d. -f1)" = 1 ]; then
-        yarn publish --non-interactive --new-version "$version" --no-git-tag-version --registry "$reg"
+        # No dry run. The scope's registry goes in the environment, where yarn 1 reads it above its config files.
+        if [ -n "$scope" ]; then
+          env "npm_config_$scope:registry=$reg" yarn publish --non-interactive --new-version "$version" --no-git-tag-version --registry "$reg"
+        else
+          yarn publish --non-interactive --new-version "$version" --no-git-tag-version --registry "$reg"
+        fi
       else
+        # yarn 4 has no dry run and no way to override a scope's registry from the outside: its configuration is read
+        # again, with the environment the publish will have, and the publish stops when it names another registry.
+        python3 -I "$HELPER" verify "$ROOT" "$path" "$reg" || return 1
         YARN_NPM_PUBLISH_REGISTRY="$reg" yarn npm publish
       fi ;;
   esac
+}
+confirm_target() {
+  if [ -z "$2" ]; then
+    echo "Could not tell where $1 would be published (the dry run named no registry), so it was not published." >&2
+    return 1
+  fi
+  if [ "$(norm "$2")" != "$(norm "$3")" ]; then
+    echo "$1 would be published to $2, not to $3, the registry that was checked, so it was not published." >&2
+    return 1
+  fi
 }
 
 i=0
@@ -164,7 +218,7 @@ for entry in "${PENDING[@]}"; do
       exit 1
     fi
     echo "publishing $name@$version"
-    (publish_one "$path" "$version" "$reg")
+    (publish_one "$name" "$path" "$version" "$reg")
   fi
   i=$(( i + 1 ))
 done

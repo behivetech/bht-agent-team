@@ -68,7 +68,9 @@ jobs:
       - name: The tagged commit is on main
         run: |
           set -euo pipefail
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          # The full ref name: a tag named origin/main would win over the short name.
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
             echo "::error::The tagged commit $GITHUB_SHA is not on main, so nothing was published"
             exit 1
           fi

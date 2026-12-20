@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the npm publishing scripts ask about a repo: its package manager, its public packages and where each goes.
 
-Usage: npm-workspace-packages.py <manager | list | production-branch | is-npmjs | allowed> [repo folder | registry URL [host ...]]
+Usage: npm-workspace-packages.py <manager | list | production-branch | is-npmjs | allowed | verify | yarn-path> [repo folder | registry URL [host ...]]
 
   manager            the package manager: `packageManager` in .claude/bht-profile.json, else `packageManager` in
                      package.json, else the lockfile
@@ -9,14 +9,22 @@ Usage: npm-workspace-packages.py <manager | list | production-branch | is-npmjs 
                      published to, where that registry was set, and `npmjs` or `other`
   production-branch  `branches.production` from a profile read on standard input, or nothing
   is-npmjs           exit 0 when the URL is the npm registry over https (registry.npmjs.org), else 1
-  allowed            exit 0 when the URL is that registry, or its host name (and port, when one is given) is one of the hosts
+  allowed            exit 0 when the URL is that registry, or it matches one of the hosts (`host[:port]` means https only; write
+                     `http://host[:port]` to allow plain http)
+  verify             <repo> <package folder> <registry>: for yarn 4, which has no dry run, resolve the package's registry again,
+                     with the publish environment set, and exit 1 when it is not the registry that was checked
+  yarn-path          the `yarnPath` release file a yarn repo commits, or nothing
 
 The packages come from the manager's own listing (pnpm, npm and yarn each have a command); bun has none, so its
 `workspaces` globs in package.json are read. The root package is listed when it is public, as pnpm does. Only
 folders inside the repo are read, and a package whose name or version is not a valid npm one is refused, since both
-end up on a command line. The registry of each package is resolved the way its manager resolves it: `publishConfig`
-in the package, then the registry set for its scope, then the manager's publish registry. When two places disagree
-and one is not npmjs, the one that is not is the answer, so a registry set anywhere is never missed.
+end up on a command line. The registry of each package is resolved the way its manager resolves it, with the manager's
+own configuration read from the package's folder, as the publish will run there: `publishConfig.registry` in the package,
+then the registry set for its scope, then the manager's publish registry. Any other `publishConfig` key is refused (a
+`@scope:registry` key there sends a publish elsewhere), and so is a config file (.npmrc, .yarnrc, .yarnrc.yml,
+bunfig.toml) in a package's folder, or in a folder between it and the repo root, that names a registry or scopes. Where
+two places name different registries and one is not npmjs, that is refused as a conflict (yarn 4 excepted: it has one
+documented order, which is followed).
 Python 3 standard library only.
 """
 import glob
@@ -73,11 +81,11 @@ def manager(root):
 _answers = {}
 
 
-def ask(root, *command):
-    """`run`, once per command: a manager's configuration is the repo root's, whichever package is asked about."""
-    if (root, command) not in _answers:
-        _answers[(root, command)] = run(root, *command)
-    return _answers[(root, command)]
+def ask(folder, *command):
+    """`run`, once per folder and command. The folder is the package's: the publish runs there, so its configuration is read there."""
+    if (folder, command) not in _answers:
+        _answers[(folder, command)] = run(folder, *command)
+    return _answers[(folder, command)]
 
 
 def run(root, *command):
@@ -152,7 +160,8 @@ def is_npmjs(url):
 
 
 def allowed(url, hosts):
-    """npmjs over https, or a registry whose host name (and port, when the owner named one) the owner listed."""
+    """npmjs over https, or a registry the owner listed. `host[:port]` allows https only; `http://host[:port]` or
+    `https://host[:port]` allows that scheme. The host name (and the port, when one is given) is compared exactly."""
     if is_npmjs(url):
         return True
     try:
@@ -162,7 +171,14 @@ def allowed(url, hosts):
         return False
     if not parts.hostname or parts.scheme not in ("http", "https") or parts.username is not None or parts.password is not None:
         return False
-    return any(host.lower() == parts.hostname or (":" in host and host.lower() == "%s:%s" % (parts.hostname, port)) for host in hosts)
+    for entry in hosts:
+        scheme, _, rest = entry.lower().rpartition("://")
+        scheme = scheme or "https"
+        if scheme != parts.scheme:
+            continue
+        if rest == parts.hostname or (":" in rest and rest == "%s:%s" % (parts.hostname, port)):
+            return True
+    return False
 
 
 def config_value(text):
@@ -175,75 +191,167 @@ def quoted(text):
     return (match.group(1) if match and match.group(1) is not None else match.group(2)) if match else None
 
 
-def bunfig(scope):
-    """The registry bun's own config names: [install] registry, or the scope's entry under [install.scopes]. bunfig.toml is read
-    from the project, the home folder and $XDG_CONFIG_HOME, with the few lines it needs matched by hand (no TOML parser is in
-    older Pythons)."""
+def url_of(value):
+    if isinstance(value, str):
+        return value
+    return value.get("url") if isinstance(value, dict) and isinstance(value.get("url"), str) else None
+
+
+def read_bunfig(path):
+    """bunfig.toml as a dict. With Python's own TOML parser (3.11 and later) every form is read; without it only the few forms
+    this script understands are, and a file that mentions `scopes` or `registry` in any other form is refused rather than read as
+    if it named no registry."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return {}
+    try:
+        import tomllib
+    except ImportError:
+        tomllib = None
+    if tomllib is not None:
+        try:
+            return tomllib.loads(text)
+        except ValueError:
+            fail("%s is not valid TOML, so the registry bun would use could not be read. Nothing was published." % path)
+    install, scopes, section = {}, {}, ""
+    for line in text.splitlines():
+        line = line.split("#")[0].strip()
+        header = re.match(r"^\[([^\]]+)\]$", line)
+        mentions = re.search(r"scopes|registry", line, re.I)
+        if header:
+            section = header.group(1).strip()
+            if mentions and section not in ("install", "install.scopes"):
+                fail("%s has the section [%s], a form of bun's registry settings this computer's Python (older than 3.11) cannot read. "
+                     "Nothing was published: use Python 3.11 or newer." % (path, section))
+            continue
+        key = re.match(r'^("[^"]+"|\'[^\']+\'|[\w@./-]+)\s*=\s*(.*)$', line)
+        if section == "install" and key and key.group(1) == "registry":
+            value = key.group(2)
+            found = quoted(value[value.find("url"):]) if value.startswith("{") and "url" in value else quoted(value)
+            if found:
+                install["registry"] = found
+                continue
+        elif section == "install.scopes" and key and key.group(1).strip("\"'").startswith("@"):
+            value = key.group(2)
+            found = quoted(value[value.find("url"):]) if value.startswith("{") and "url" in value else quoted(value)
+            if found:
+                scopes[key.group(1).strip("\"'")] = found
+                continue
+        if mentions:
+            fail("%s has a line about bun's registry settings in a form this computer's Python (older than 3.11) cannot read: %s. "
+                 "Nothing was published: use Python 3.11 or newer." % (path, line[:80]))
+    return {"install": dict(install, scopes=scopes)}
+
+
+def bunfig(root, scope):
+    """The registries bun's own config names, in bun's order: the scope's entry under install.scopes, then install.registry."""
     found = []
-    places = [os.path.join(os.getcwd(), "bunfig.toml"), os.path.join(os.path.expanduser("~"), ".bunfig.toml")]
+    places = [os.path.join(root, "bunfig.toml"), os.path.join(os.path.expanduser("~"), ".bunfig.toml")]
     if os.environ.get("XDG_CONFIG_HOME"):
         places.append(os.path.join(os.environ["XDG_CONFIG_HOME"], ".bunfig.toml"))
     for path in places:
-        try:
-            lines = open(path, encoding="utf-8").read().splitlines()
-        except OSError:
+        install = (read_bunfig(path) or {}).get("install")
+        if not isinstance(install, dict):
             continue
-        section = ""
-        for line in lines:
-            line = line.split("#")[0].strip()
-            header = re.match(r"^\[([^\]]+)\]$", line)
-            if header:
-                section = header.group(1).strip()
-                continue
-            key = re.match(r'^("[^"]+"|\'[^\']+\'|[\w@./-]+)\s*=\s*(.*)$', line)
-            if not key:
-                continue
-            name, value = key.group(1).strip("\"'"), key.group(2)
-            url = quoted(value) if value.startswith(('"', "'")) else (quoted(value[value.find("url"):]) if "url" in value else None)
-            if url and section == "install" and name == "registry":
-                found.append((url, "`registry` under [install] in %s" % path))
-            elif url and section == "install.scopes" and scope and name.lstrip("@") == scope.lstrip("@"):
-                found.insert(0, (url, "the `%s` scope under [install.scopes] in %s" % (scope, path)))
+        scopes = install.get("scopes") if isinstance(install.get("scopes"), dict) else {}
+        for key, value in scopes.items():
+            if scope and key.lstrip("@") == scope.lstrip("@") and url_of(value):
+                found.append((url_of(value), "the `%s` scope under install.scopes in %s" % (scope, path)))
+        if url_of(install.get("registry")):
+            found.append((url_of(install["registry"]), "`registry` under [install] in %s" % path))
     return found
+
+
+CONFIG_FILES = (".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml")
+PUBLISH_KEYS = ("access", "tag", "provenance", "registry", "directory")
+
+
+def check_publish_config(folder, data):
+    config = data.get("publishConfig")
+    if config is None:
+        return
+    if not isinstance(config, dict):
+        fail("%s has a `publishConfig` that is not an object. Nothing was published." % os.path.join(folder, "package.json"))
+    for key in config:
+        if key not in PUBLISH_KEYS:
+            fail("%s has `publishConfig.%s`, which this script does not read: a key such as `@scope:registry` sends a publish to another "
+                 "registry than the one it checked. Only %s are accepted. Remove it, or publish this package by hand. Nothing was published."
+                 % (os.path.join(folder, "package.json"), key, ", ".join(PUBLISH_KEYS)))
+
+
+def check_folder_config(root, folder):
+    """A config file in the package's folder, or between it and the repo root, that names a registry: refused, since which
+    manager reads it, and whether it beats the root's, differs by manager and version."""
+    here = folder
+    while here != root and os.path.commonpath([root, here]) == root:
+        for name in CONFIG_FILES:
+            path = os.path.join(here, name)
+            try:
+                text = open(path, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if re.search(r"registry|scopes", text, re.I):
+                fail("%s names a registry (or scopes). A package's own config file is not read by this script's check the way the "
+                     "publish may read it, so nothing was published: move the setting to the repo root, or publish this package by hand." % path)
+        here = os.path.dirname(here)
 
 
 def registry_for(root, name, folder, data):
     """(registry, where it was set) for one package: publishConfig, then its scope's registry, then the manager's."""
     scope = name.split("/")[0] if name.startswith("@") else None
+    check_publish_config(folder, data)
+    check_folder_config(root, folder)
     found = []
     publish = (data.get("publishConfig") or {}).get("registry")
     if isinstance(publish, str) and publish:
         found.append((publish, "`publishConfig.registry` in %s" % os.path.join(folder, "package.json")))
-    berry = False
-    if name_of(root) == "yarn":
-        berry = not ask(root, "yarn", "--version").strip().startswith("1.")
+    kind = name_of(root)
+    berry = kind == "yarn" and not ask(folder, "yarn", "--version").strip().startswith("1.")
     if berry:
+        # yarn 4's one documented order: publishConfig, the scope's publish registry, the scope's registry, the publish registry, the registry.
         mine = {}
         if scope:
-            text = ask(root, "yarn", "config", "get", "npmScopes", "--json").strip()
+            text = ask(folder, "yarn", "config", "get", "npmScopes", "--json").strip()
             scopes = json_in(text) if text.startswith("{") else {}
             mine = scopes.get(scope[1:]) or {} if isinstance(scopes, dict) else {}
         for key in ("npmPublishRegistry", "npmRegistryServer"):
             if config_value(mine.get(key)):
                 found.append((mine[key], "`npmScopes.%s.%s` in yarn's configuration" % (scope[1:], key)))
         for key in ("npmPublishRegistry", "npmRegistryServer"):
-            value = config_value(ask(root, "yarn", "config", "get", key))
+            value = config_value(ask(folder, "yarn", "config", "get", key))
             if value:
                 found.append((value, "`%s` in yarn's configuration" % key))
+        chosen = found[0] if found else (NPMJS, "the default")
     else:
-        tools = [("npm", "npm config get")]
-        if name_of(root) == "pnpm":
-            tools.append(("pnpm", "pnpm config get"))
-        if name_of(root) == "yarn":
-            tools.append(("yarn", "yarn config get"))
-        for tool, label in tools:
+        # npm's `config` refuses to run inside a workspace folder, and from it the repo's .npmrc is not read, while a publish
+        # from that folder does read it: so npm is asked at the repo root. A config file in the package's own folder was refused above.
+        tools = [("npm", ["npm", "config", "get"], [], root)]
+        if kind == "pnpm":
+            tools.append(("pnpm", ["pnpm", "config", "get"], [], folder))
+        if kind == "yarn":
+            tools.append(("yarn", ["yarn", "config", "get"], [], folder))
+        by_scope, by_default = [], []
+        for tool, command, tail, where in tools:
             for key in (["%s:registry" % scope] if scope else []) + ["registry"]:
-                value = config_value(ask(root, *label.split(), key))
+                value = config_value(ask(where, *(command + [key] + tail)))
                 if value:
-                    found.append((value, "`%s` (%s)" % (key, label)))
-        if name_of(root) == "bun":
-            found.extend(bunfig(scope))
-    chosen = next((entry for entry in found if not is_npmjs(entry[0])), None) or (found[0] if found else (NPMJS, "the default"))
+                    (by_scope if key != "registry" else by_default).append((value, "`%s` (%s)" % (key, " ".join(command))))
+        if kind == "bun":
+            for entry in bunfig(root, scope):
+                (by_scope if "scope" in entry[1] else by_default).append(entry)
+        # A scope's own registry beats the default one in all four managers. Where the tools that were asked do not agree
+        # about the one that applies, or a publishConfig registry says something else, nothing is guessed.
+        applies = by_scope or by_default
+        norm = lambda url: url.strip().rstrip("/").lower()
+        asked = {norm(entry[0]) for entry in applies}
+        if len(asked) > 1:
+            fail("%s: its registry is set to places that disagree (%s). Nothing was published: leave one."
+                 % (name, "; ".join("%s -> %s" % (entry[1], entry[0]) for entry in applies)))
+        if found and any(norm(entry[0]) != norm(found[0][0]) and not is_npmjs(entry[0]) for entry in by_scope + by_default):
+            fail("%s: `publishConfig.registry` says %s, but the configuration says %s. Which one a publish uses depends on the manager, so "
+                 "nothing was published: leave one." % (name, found[0][0], "; ".join("%s -> %s" % (entry[1], entry[0]) for entry in by_scope + by_default)))
+        chosen = found[0] if found else (applies[0] if applies else (NPMJS, "the default"))
     return (NPMJS if is_npmjs(chosen[0]) else chosen[0].strip()), chosen[1]
 
 
@@ -270,7 +378,10 @@ def public_packages(root, name):
                  "a workspace is a folder inside the repo." % (listed, folder))
         if "\t" in folder or "\n" in folder:
             fail("The workspace folder %r has a tab or a line break in its name, which the publish scripts cannot pass on safely." % folder)
-        data = read_json(os.path.join(folder, "package.json")) or {}
+        manifest = os.path.join(folder, "package.json")
+        if os.path.islink(manifest) and not inside(real_root, os.path.realpath(manifest)):
+            fail("%s is a symbolic link to %s, outside this repo, so it was not read and nothing was published." % (manifest, os.path.realpath(manifest)))
+        data = read_json(manifest) or {}
         if folder in seen or data.get("private") or not data.get("name") or not data.get("version"):
             continue
         seen.add(folder)
@@ -286,8 +397,27 @@ def public_packages(root, name):
     return out
 
 
+def yarn_path(root):
+    """The `yarnPath` of .yarnrc.yml: a yarn release committed in the repo, which is what runs when yarn is run here."""
+    try:
+        text = open(os.path.join(root, ".yarnrc.yml"), encoding="utf-8").read()
+    except OSError:
+        return ""
+    found = re.search(r"^yarnPath:\s*(.+?)\s*$", text, re.M)
+    return (quoted(found.group(1)) or found.group(1)) if found else ""
+
+
+def verify(root, folder, registry):
+    """yarn 4 has no dry run, so: resolve the package's registry again, with the environment the publish will have."""
+    os.environ["YARN_NPM_PUBLISH_REGISTRY"] = registry
+    data = read_json(os.path.join(folder, "package.json")) or {}
+    got, where = registry_for(root, data.get("name", ""), os.path.realpath(folder), data)
+    if got.rstrip("/").lower() != registry.rstrip("/").lower():
+        fail("%s would be published to %s (%s), not to %s, the registry that was checked. Nothing more was published." % (data.get("name"), got, where, registry))
+
+
 def main(argv):
-    if not argv or argv[0] not in ("manager", "list", "production-branch", "is-npmjs", "allowed"):
+    if not argv or argv[0] not in ("manager", "list", "production-branch", "is-npmjs", "allowed", "verify", "yarn-path"):
         fail(__doc__.strip())
     if argv[0] == "is-npmjs":
         sys.exit(0 if len(argv) > 1 and is_npmjs(argv[1]) else 1)
@@ -305,6 +435,12 @@ def main(argv):
     os.chdir(root)
     if argv[0] == "manager":
         print(manager(root))
+    elif argv[0] == "yarn-path":
+        print(yarn_path(root))
+    elif argv[0] == "verify":
+        if len(argv) < 4:
+            fail(__doc__.strip())
+        verify(root, argv[2], argv[3])
     else:
         for entry in public_packages(root, name_of(root)):
             print("\t".join(entry))
