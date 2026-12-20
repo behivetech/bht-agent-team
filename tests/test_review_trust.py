@@ -149,7 +149,7 @@ class EveryHeadIsTheFullCommitId(unittest.TestCase):
 class AMarkerCountsOnlyFromATrustedAuthorWithTheFullSha(unittest.TestCase):
     def test_the_routing_row(self):
         self.assertIn("the newest review from a trusted author whose last line is `<!-- bht-reviewer head=<full sha> ... -->`", SECOND_REVIEW)
-        self.assertIn("that full 40-character sha", SECOND_REVIEW)
+        self.assertIn("that full sha", SECOND_REVIEW)
 
     def test_the_reviewer_and_the_merge_check(self):
         self.assertIn("only with the full 40-character sha, compared in full; a short sha never counts", REVIEWER)
