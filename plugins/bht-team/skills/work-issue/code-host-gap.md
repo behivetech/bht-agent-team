@@ -1,6 +1,6 @@
 # When an agent cannot reach the code host
 
-Read from `skills/work-issue/SKILL.md` ("3. Launch the agent") only when this session reaches the code host in a way the reviewers' tools do not hold.
+Read from `skills/work-issue/SKILL.md` (section 2) only when this session reaches the code host in a way the reviewers' tools do not hold.
 
 The reviewer, the security-reviewer, and the re-reviewer run with a fixed list of tools. When this session reaches the code host only by a way their tools do not hold (a connector, or an adapter's own tool), they cannot call an operation themselves (seams, An agent that cannot reach the implementation). Then you carry both directions for them:
 

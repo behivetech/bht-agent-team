@@ -1,6 +1,6 @@
 # The design step when the design is supplied
 
-Read from `skills/work-issue/SKILL.md` ("The design step") only when `design.by` is `supplied`.
+Read from `skills/work-issue/SKILL.md` (section 2 and "The design step") only when `design.by` is `supplied`.
 
 **`{ "by": "supplied" }`: the repo's design team supplies the design.** Never launch `bht-team:ux`. The design is a link on the issue (a Figma file, or anything that can be opened and looked at), posted as a line `Design: <https link>` by someone who may write to the repo. `needs-design` still gates the build: it waits for the link and for `design-approved`, which the design team or the owner adds. An agent never adds it. A `design-review` label left from an earlier setting waits the same way.
 

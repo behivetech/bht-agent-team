@@ -121,7 +121,7 @@ class DesignSupplied(unittest.TestCase):
         self.assertIn("- **An approved design** (rule 2): the design gate is passed. The build rows apply, and the brief you give "
                       "`bht-team:frontend` names that one link as the approved design", self.supplied())
         build = line(self.SKILL, "| Gates all approved and backend done (or none needed), UI work remains")
-        self.assertIn("with `design.by: supplied` the approved design link (\"The design step\", rule 2), which you name in the brief", build)
+        self.assertIn("with `design.by: supplied` the approved design link (`supplied-design.md`, rule 2), which you name in the brief", build)
         builder = line("agents/frontend.md", '- **`{ "by": "supplied" }`:**')
         for phrase in ["the one link your brief names as the approved design", "Build from that design exactly as you would from frames"]:
             self.assertIn(phrase, builder, phrase)
@@ -297,7 +297,7 @@ class E2eNone(unittest.TestCase):
     SKILL = "skills/work-issue/SKILL.md"
 
     def test_the_pull_request_opens_and_nothing_waits(self):
-        when = between(self.SKILL, "### When e2e runs", "E2E is the slowest and costliest check")
+        when = between(self.SKILL, "### When e2e runs", "When the agent returns, re-read")
         for phrase in ["Read `e2e` in the profile first", "in a profile in the old format, when it has no `e2e` object",
                        "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:

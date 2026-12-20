@@ -54,7 +54,7 @@ Return it, and post nothing. Same shape as the review it follows, so the caller 
 - Deferred: one line each, the new should-fix items and nits on code the fix did not touch, for the follow-up issue.
 - Owner decision: one line each, outside the verdict, for a choice the issue did not settle and the code cannot.
 - Nits: one line each, at most five.
-- Lessons: one line in the review-lessons shape for each confirmed finding no check there covers (the check, then `[file]`), for the caller to carry into the handoff (work-issue, Lessons lines). Omit when there are none.
+- Lessons: one line in the review-lessons shape for each confirmed finding no check there covers (the check, then `[file]`), for the caller to carry into the handoff (work-issue, `follow-up-issue.md`, Lessons lines). Omit when there are none.
 
 No marker: the publish pass writes it. No praise, no restating the diff.
 

@@ -1418,7 +1418,8 @@ class FigmaOptIn(unittest.TestCase):
         self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
         self.assertIn("`design.by` is `agent`", agent)
         self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
-        self.assertEqual(t.count("Never launch `bht-team:ux`"), 2, "once for supplied, once for none")
+        self.assertEqual(t.count("Never launch `bht-team:ux`"), 1, "in SKILL.md once, for none; the supplied copy is in supplied-design.md")
+        self.assertEqual(self.text("skills/work-issue/supplied-design.md").count("Never launch `bht-team:ux`"), 1)
 
     def test_ux_reports_a_missing_connector_with_the_guide(self):
         t = self.text("agents/ux.md")
