@@ -1561,19 +1561,20 @@ class StackSkills(unittest.TestCase):
         self.assertIn("A repo that already has an app keeps its stack", step)
         self.assertIn('`questions.md` ("A new repo\'s stack")', self.text("skills/setup-project/SKILL.md"))
 
-    def test_the_vendor_script_copies_both_skills(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
+    def test_the_repo_copy_carries_both_skills(self):
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file() or not shutil.which("node"):
+            self.skipTest("mcp/dist/index.js not built, or no node")
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             for name in ["nextjs", "turborepo"]:
-                out = pathlib.Path(d, ".claude", "skills", name, "SKILL.md")
-                source = self.text(f"skills/{name}/SKILL.md")
-                want = (source.replace("mcp__plugin_bht-team-extras_bht-cli__", "mcp__bht-cli__").replace("bht-team:", "")
-                        .replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht-team"))
-                self.assertEqual(out.read_text(), want, name)  # the whole file, body included, as the vendor rewrite leaves it
+                out = pathlib.Path(d, ".claude", "skills", f"bht-{name}", "SKILL.md")
+                self.assertTrue(out.is_file(), name)
+                body = self.text(f"skills/{name}/SKILL.md").split("\n---\n", 1)[1]
+                self.assertEqual(out.read_text().split("\n---\n", 1)[1], body.replace("bht-team:", "bht-").replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht"), name)
 
 
 class ComponentProposals(unittest.TestCase):
@@ -1905,11 +1906,6 @@ class Installer(unittest.TestCase):
         self.assertIn("timeout-minutes: 10", w)
         self.assertIn("cancel-in-progress: false", w)
 
-    def test_the_vendored_marker_names_a_version_outside_a_git_checkout(self):
-        t = self.text("scripts/vendor-into-repo.sh")
-        self.assertIn('SOURCE="version $(', t)
-        self.assertIn("2>/dev/null || true", t)
-
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras
         # plugin and is a repo's own copy, for cloud sessions, in docs/installing.md.
@@ -2155,69 +2151,23 @@ class GoPublic(unittest.TestCase):
             self.assertNotIn(internal, readme, internal)
 
 
-class Vendor(unittest.TestCase):
-    def test_skill_reference_files_are_copied_and_rewritten(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
+class RepoCopy(unittest.TestCase):
+    def test_skill_reference_files_are_copied_whole(self):
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file() or not shutil.which("node"):
+            self.skipTest("mcp/dist/index.js not built, or no node")
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            stale = os.path.join(d, ".claude", "skills", "setup-guides", "guides", "removed.md")
-            os.makedirs(os.path.dirname(stale))
-            open(stale, "w").close()
-            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            out = pathlib.Path(d, ".claude", "skills", "setup-guides")
+            out = pathlib.Path(d, ".claude", "skills", "bht-setup-guides")
             self.assertEqual({p.name for p in (out / "guides").glob("*.md")}, {g.name for g in GUIDES.glob("*.md")})
-            self.assertFalse(os.path.exists(stale))
             for g in GUIDES.glob("*.md"):
                 self.assertEqual((out / "guides" / g.name).read_text(), g.read_text(), g.name)
-            work_issue = pathlib.Path(d, ".claude", "skills", "work-issue", "SKILL.md").read_text()
+            work_issue = pathlib.Path(d, ".claude", "skills", "bht-work-issue", "SKILL.md").read_text()
             self.assertNotIn("bht-team:", work_issue)
-            self.assertFalse(pathlib.Path(d, ".claude", "skills", "setup-project").exists())
-
-    def test_vendoring_again_replaces_the_hook_entries_of_the_copy_before(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
-        old = lambda script: {"type": "command", "command": '"${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % script}
-        mine = {"type": "command", "command": "my-hook"}
-        # The repo's own hook on a copied script the plugin never wired as a hook: it is not the plugin's to remove.
-        labels = {"type": "command", "command": 'bash "$CLAUDE_PROJECT_DIR/.claude/bht-team/scripts/issue-labels.sh" --check'}
-        before = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {
-            "SessionStart": [{"matcher": "startup", "hooks": [old("welcome-once.sh"), old("update-notice.sh")]}],
-            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old("guard-lint-config.sh"), mine]},
-                           {"matcher": "Bash", "hooks": [labels]}],
-            "PostToolUse": [{"matcher": "Bash", "hooks": [old("filter-test-output.sh"), old("filter-test-output.py"), old("run-hook.sh")]}],
-            "Stop": [{"hooks": [mine]}]}}
-        with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            os.makedirs(os.path.join(d, ".claude"))
-            settings = pathlib.Path(d, ".claude", "settings.json")
-            settings.write_text(json.dumps(before))
-            # A script an earlier copy held and this release dropped.
-            stale = pathlib.Path(d, ".claude", "bht-team", "scripts", "filter-test-output.py")
-            stale.parent.mkdir(parents=True)
-            stale.write_text("# old\n")
-            for _ in range(2):
-                r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                after = json.loads(settings.read_text())
-                commands = [h["command"] for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
-                team = sorted(c for c in commands if "/.claude/bht-team/scripts/" in c and c != labels["command"])
-                # Each hook once, by the command this release ships; the update notice is no longer wired.
-                self.assertEqual(team, sorted('sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % s for s in
-                                              ["welcome-once.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"]))
-                self.assertEqual(commands.count("my-hook"), 2)
-                self.assertIn({"matcher": "Bash", "hooks": [labels]}, after["hooks"]["PreToolUse"])
-                self.assertFalse(stale.exists())
-                self.assertEqual(after["hooks"]["Stop"], [{"hooks": [mine]}])
-                self.assertEqual(after["permissions"], before["permissions"])
-            # The copied hooks are whole: the guard runs from the copy with its helper beside it.
-            pathlib.Path(d, ".claude", "bht-profile.json").write_text('{"version": 2}\n')
-            guard = subprocess.run(["sh", os.path.join(d, ".claude", "bht-team", "scripts", "guard-lint-config.sh")], capture_output=True, text=True,
-                                   input=json.dumps({"tool_input": {"file_path": os.path.join(d, ".eslintrc")}}),
-                                   env={"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": d})
-            self.assertEqual(guard.returncode, 2, guard.stderr)
-            self.assertIn("BHT_ALLOW_LINT_CONFIG=1", guard.stderr)
+            self.assertTrue(pathlib.Path(d, ".claude", "skills", "bht-setup-project", "SKILL.md").is_file())
 
 
 # A fake `gh` for project-sync.py: answers from a state dir, logs every call (args and stdin).

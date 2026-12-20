@@ -15,7 +15,7 @@ const put = (root, path, text) => {
   writeFileSync(join(root, path), text);
 };
 
-test("update commits exactly the files the refresh changed: no .mcp.json needed, .prettierignore included, untracked worktrees ignored", async () => {
+test("update commits exactly the files the refresh changed, and untracked worktrees are ignored", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "bht-update-")));
   realGit(root, "init", "-q", "-b", "main");
   realGit(root, "config", "user.email", "noreply@example.test");
@@ -41,12 +41,8 @@ test("update commits exactly the files the refresh changed: no .mcp.json needed,
     "gh api repos/acme/app": { stdout: "main\n" },
     "claude plugin marketplace list --json": { stdout: "[]" },
     bash: (args) => {
-      if (args[0].endsWith("vendor-into-repo.sh")) {
-        put(root, ".prettierignore", "dist\n.claude/bht-team\n");
-        put(root, ".claude/bht-team/NEW", "new\n");
-      } else {
-        put(root, ".github/ISSUE_TEMPLATE/feature.yml", "name: feature\n");
-      }
+      put(root, ".github/ISSUE_TEMPLATE/feature.yml", "name: feature\n");
+      put(root, ".claude/bht-profile.md", "guide\n");
       return {};
     },
   };
@@ -68,7 +64,7 @@ test("update commits exactly the files the refresh changed: no .mcp.json needed,
   assert.match(branch, /bht\/agent-team-setup-/);
   assert.equal(realGit(root, "rev-list", "--count", `main..${branch}`).stdout.trim(), "1");
   const committed = realGit(root, "show", "--name-only", "--format=", branch).stdout.trim().split("\n").sort();
-  assert.deepEqual(committed, [".claude/bht-team/NEW", ".github/ISSUE_TEMPLATE/feature.yml", ".prettierignore"]);
+  assert.deepEqual(committed, [".claude/bht-profile.md", ".github/ISSUE_TEMPLATE/feature.yml"]);
   assert.equal(realGit(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.trim(), "main");
   assert.equal(realGit(root, "status", "--porcelain").stdout.trim(), "?? .claude/worktrees/");
 });

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The bht-team root: the plugin checkout, or `.claude/bht-team` in a vendored repo. Both
+ * The bht-team root: the plugin checkout, or `.claude/bht` in a repo's own copy (made by `agent-team init`). Both
  * src/*.ts and the bundled dist/index.js sit two levels below it.
  */
 export const TEAM_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");

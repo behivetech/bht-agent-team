@@ -15,7 +15,7 @@ claude plugin marketplace add behivetech/bht-agent-team#v3.0.1
 claude plugin install bht-team@bht-agent-team
 ```
 
-The optional extras plugin (the bht-cli MCP server, the Codex second opinion, the installer and repo vendoring, the cloud setup script, the npm publishing helpers) needs node, python3, `gh` and, for the second opinion, the Codex CLI on your computer. Install it only when you want what it adds; it installs the core plugin too:
+The optional extras plugin (the bht-cli MCP server, the Codex second opinion, the installer that puts a copy of the team in a repo, the cloud setup script, the npm publishing helpers) needs node, python3, `gh` and, for the second opinion, the Codex CLI on your computer. Install it only when you want what it adds; it installs the core plugin too:
 
 ```
 claude plugin install bht-team-extras@bht-agent-team
@@ -37,8 +37,8 @@ npx @behivetech/agent-team init
 
 It looks at the repo (its GitHub remote and the branch the pull request goes into, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
 
-- copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.
-- only adds lines to the files it shares with you: the hook entries in `.claude/settings.json`, `@bht/STANDARDS.md` in `.claude/CLAUDE.md`, and `bht/logs/` in `.claude/.gitignore`. Your root `CLAUDE.md` and everything outside `.claude/` stay as they are.
+- copies the team into `.claude/` under its own names: agents in `.claude/agents/bht/`, skills as `.claude/skills/bht-*/`, and the hook scripts, the bht-cli tool server, docs, version record and logs in `.claude/bht/`. A file that's already there and isn't the team's own is never overwritten: it's skipped, with the difference shown.
+- only adds lines to the files it shares with you: the hook entries in `.claude/settings.json`, the `bht-cli` server in `.mcp.json` (your other servers stay), `@bht/STANDARDS.md` in `.claude/CLAUDE.md`, `bht/logs/` in `.claude/.gitignore`, and, in a repo that uses Prettier, three lines in `.prettierignore` so Prettier leaves the team's generated copies alone. It writes `.claude/settings.json` and `.mcp.json` the way Prettier does (your indentation, short lists on one line), so a repo that checks formatting still passes. Your root `CLAUDE.md` and everything else stay as they are.
 - creates the GitHub labels the issue workflow needs, and says which.
 - commits on a new branch, pushes it and opens one pull request. Its description is the security review: every hook, when it fires, what it reads and writes, whether it touches the network, which secrets it needs (none), and how to uninstall (revert the commit).
 
@@ -74,4 +74,4 @@ Each of these is optional. Say no (or "later") and the team works without it:
 ## Your computer or the cloud
 
 - **A local session** (the desktop app, VS Code or the terminal) uses the plugin installed on your computer and your own `gh` sign-in. Setup and planning run best here.
-- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`, above), plus a one-time cloud environment (`plugins/bht-team/skills/setup-guides/guides/cloud-environment.md`). init's copy doesn't include the bht-cli tool server yet, which planning into a GitHub Project needs in the cloud; until it does, `plugins/bht-team-extras/scripts/vendor-into-repo.sh <repo>` adds it. That script writes the agents, skills, hook scripts and hook settings into the repo's `.claude/` and disables the plugin there so nothing loads twice. Commit the result and re-run after every change here. `plugins/bht-team-extras/cloud/README.md` has the environment setup.
+- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`, above), plus a one-time cloud environment (`plugins/bht-team/skills/setup-guides/guides/cloud-environment.md`). init's copy includes the bht-cli tool server, which planning into a GitHub Project needs in the cloud, so `init` is the one way to make the copy. `plugins/bht-team-extras/cloud/README.md` has the environment setup.

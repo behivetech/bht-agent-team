@@ -48,6 +48,7 @@ If the issue is already `contract-review` with new human comments, revise the co
 
 Implement on the contract branch exactly what the contract says:
 
+- **Check the hooks before the first commit.** A new git worktree has not run the repo's install, so a hook runner (Husky, say) has no hooks folder (`.husky/_`) and git skips its hooks without a word. When the repo uses one and the folder is missing, run `commands.install` first (or say you could not), so the first commit is checked.
 - data access, domain logic and entry points in their separate layers, dependencies pointing inward (rule group `backendLayout`)
 - validation at the boundary from the contract's types (in every repo); one error type and a central handler (rule group `backendLayout`), with no internals in any error response (in every repo)
 - parameterized queries, transactions where several writes must land together, idempotency keys on anything retried (in every repo)

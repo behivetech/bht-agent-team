@@ -15,7 +15,7 @@ plugins/bht-team/                   the core plugin
 plugins/bht-team-extras/            the optional extras plugin (it depends on bht-team)
   .claude-plugin/plugin.json        its manifest, at the same version
   mcp/, .mcp.json                   the bht-cli MCP server and its registration
-  scripts/                          codex-review, repo-profile, project-sync, vendoring, setup-project, the npm publishing helpers, issue-labels, the update notice
+  scripts/                          codex-review, repo-profile, project-sync, setup-project, the npm publishing helpers, issue-labels, the update notice
   skills/extras-scripts/            where those scripts are, for the core plugin's agents and skills
   installer/                        the `npx @behivetech/agent-team` installer and its tests
   cloud/                            the cloud environment's setup script and notes

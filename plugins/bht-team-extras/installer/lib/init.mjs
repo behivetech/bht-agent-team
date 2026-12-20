@@ -108,7 +108,7 @@ export const detect = async (system, flags) => {
     notes.push(`${which} turned on in ${plugins.places.join(" and ")}, and --vendor-anyway asked for a copy too. Until one goes, the agents and hooks load twice: once init's pull request is merged, turn ${many ? "both plugins" : "the plugin"} off for this repo (\`/plugin\`, or set ${many ? "their enabledPlugins entries" : "its enabledPlugins entry"} to false).`);
   }
   if (system.exists(join(root, ".claude", "bht-team", "VENDORED"))) {
-    notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries.");
+    notes.push("This repo already carries a copy made by the older vendor script (.claude/bht-team/). With both, the agents and hooks load twice: once init's pull request is merged, delete the old copy's folders and hook entries (the steps are in docs/updating.md at https://github.com/behivetech/bht-agent-team, \"A copy made by the old vendor script\").");
   }
   if (!repo) {
     notes.push("This repo isn't on GitHub (no github.com `origin`), so init commits on a branch here and skips the labels and the pull request. Push it to GitHub and open the PR yourself.");

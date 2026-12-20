@@ -90,7 +90,7 @@ For every native component in the diff, check the web habit it relies on still h
 - A list read with a cap silently drops the newest items when the API returns oldest first; read to the end or say it was truncated. [github.ts]
 - A fallback default (`main`, `npm`) is a claim about the repo; derive it (the remote's default branch, a manifest or lockfile) or leave it unset. [backend.md, repo-profile.py]
 - A shared fixed path (`/tmp/report.json`) is a race between concurrent runs; use a per-run name. [setup-project.sh]
-- A file appended to may lack a trailing newline. [vendor-into-repo.sh]
+- A file appended to may lack a trailing newline. [plan.mjs]
 - A check that tells "our packages" from third-party ones decides it from the workspace or the registry config, never from a hardcoded scope prefix.
 
 ## What a source check can see

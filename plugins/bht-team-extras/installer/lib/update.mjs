@@ -1,5 +1,4 @@
-// `npx @behivetech/agent-team update`: show what's new, then update the plugin, a vendored copy if this
-// repo carries one, and the repo's setup. It runs only when the person runs it; nothing updates on its own.
+// `npx @behivetech/agent-team update`: show what's new, then update the plugin and the repo's setup. It runs only when the person runs it; nothing updates on its own.
 import { join } from "node:path";
 import { compareVersions, newerThan, parseVersion } from "./changelog.mjs";
 import { addMissingSections } from "./claude-md.mjs";
@@ -74,16 +73,12 @@ const showWhatsNew = (system, installed, version) => {
 const refreshFiles = (system, { root, repo }) => {
   const { log } = system;
   const isVendored = system.exists(join(root, ".claude", "bht-team", "VENDORED"));
-  let code = 0;
   if (isVendored) {
-    log("\nThis repo carries its own copy of the team. Refreshing it...");
-    code = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "vendor-into-repo.sh"), root]).status === 0 ? 0 : 1;
+    log("\nThis repo carries a copy of the team made by the old vendor script, which no longer exists, so update leaves that copy as it is. To replace it with one `init` makes and can update, run `npx @behivetech/agent-team@latest init` and and follow docs/updating.md at https://github.com/behivetech/bht-agent-team, \"A copy made by the old vendor script\".");
   }
-  if (code === 0) {
-    log("\nRefreshing the repo's setup (labels, templates and workflows; the profile is /bht-team:setup-project's, and nothing you set is overwritten)...");
-    // setup-project.sh prints what went wrong, its guide and the contact line itself.
-    code = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "setup-project.sh"), repo, root, "--refresh"]).status === 0 ? 0 : 1;
-  }
+  log("\nRefreshing the repo's setup (labels, templates and workflows; the profile is /bht-team:setup-project's, and nothing you set is overwritten)...");
+  // setup-project.sh prints what went wrong, its guide and the contact line itself.
+  let code = system.passthrough("bash", [join(EXTRAS_ROOT, "scripts", "setup-project.sh"), repo, root, "--refresh"]).status === 0 ? 0 : 1;
   const path = join(root, "CLAUDE.md");
   if (code === 0 && system.exists(path)) {
     const { text, added } = addMissingSections(system.read(path), system.read(join(CORE_ROOT, "templates", "CLAUDE.md.template")));
@@ -95,8 +90,8 @@ const refreshFiles = (system, { root, repo }) => {
   return code;
 };
 
-/** Where the refresh writes: the vendored copy, the setup script's files, CLAUDE.md, and the vendor script's .prettierignore. */
-const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md", ".mcp.json", ".prettierignore"];
+/** Where the refresh writes: the setup script's files and CLAUDE.md. */
+const REFRESH_PATHS = [".claude", ".github", "CLAUDE.md"];
 
 const refreshTitle = (version) => `chore: refresh the agent team's setup in this repo (${version})`;
 

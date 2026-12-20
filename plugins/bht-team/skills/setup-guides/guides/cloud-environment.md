@@ -28,7 +28,7 @@ Start a cloud session on the repo with this environment and ask: "run my package
 
 - **`GitHub GraphQL is not available` (a 403):** normal in the cloud. The agents switch to GitHub's REST API by themselves. If one stops at this error instead, point it at the seams skill's `github.md`: its tables already use REST.
 - **`Failed to fetch ... from Google Fonts`** or another download error during a build: that site isn't in the network allowlist. Add it (step 6).
-- **The agents or `/work-issue` don't exist in the session:** the repo has no vendored copy, or it isn't pushed to the branch the session opened. Do step 1.
+- **The agents or `/work-issue` don't exist in the session:** the repo has no copy of the team, or it isn't pushed to the branch the session opened. Do step 1.
 - **The setup script seems to be ignored:** the cached machine predates your edit. Change anything in the script and save to force a rebuild.
 - **The repo isn't in the picker:** the Claude GitHub app doesn't have access to it. Add the repo in the app's settings on GitHub (**Settings** → **Applications** → **Claude** → **Configure**).
 

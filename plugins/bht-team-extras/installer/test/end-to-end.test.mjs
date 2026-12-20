@@ -72,7 +72,7 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.equal(git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim(), "bht/agent-team");
   const changed = git("show", "--name-only", "--format=", "HEAD").stdout.trim().split("\n");
-  assert.ok(changed.every((path) => path.startsWith(".claude/")), changed.join("\n"));
+  assert.ok(changed.every((path) => path.startsWith(".claude/") || path === ".mcp.json"), changed.join("\n"));
   assert.equal(readFileSync(join(repo, "CLAUDE.md"), "utf8"), "# App\n");
   assert.deepEqual(JSON.parse(readFileSync(join(repo, ".claude", "settings.json"), "utf8")).permissions, { allow: ["Bash(ls)"] });
   assert.equal(spawnSync("git", ["--git-dir", bare, "rev-parse", "--verify", "--quiet", "refs/heads/bht/agent-team"]).status, 0);
