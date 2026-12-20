@@ -38,7 +38,7 @@ The plugin runs without them, but the work doesn't. Without git, no agent can ma
    ```
    node --version
    ```
-   If it prints `v26` or higher, go on to C. The team sets every repo up for **Node 26**, the current LTS (long-term support) version.
+   If it prints `v26` or higher, go on to C. The team sets every repo up for **Node 26**, the current LTS (long-term support) version, and the house style needs it: its block builder is built and tested on Node 26, so on an older Node the first block fails.
 6. Open https://nodejs.org/en/download and choose **Node 26** (the LTS).
    - On a Mac: click **macOS Installer (.pkg)** and open the file it downloads. Click through the installer.
    - On Linux or WSL: choose **Linux** and **nvm**, then run the commands the page shows, one at a time, in your terminal. Then run `nvm install 26`.
@@ -73,7 +73,7 @@ Then tell the agent you've installed them. Setup checks again and carries on.
   ```
   curl -fsSL https://get.pnpm.io/install.sh | sh -
   ```
-- **node prints v25 or lower:** that Node is older than what the team sets repos up for, which is Node 26. Install Node 26 as in step 6. With nvm, run `nvm install 26 && nvm alias default 26`; with a Mac installer, download the Node 26 one and run it over the old one. Then open a new terminal and run `node --version` again.
+- **node prints v25 or lower:** that Node is older than what the house style's block builder and the team's repo setup need, which is Node 26. Install Node 26 as in step 6. With nvm, run `nvm install 26 && nvm alias default 26`; with a Mac installer, download the Node 26 one and run it over the old one. Then open a new terminal and run `node --version` again.
 - **Please tell me who you are** when something commits: git doesn't know your name yet. Do step 4.
 - **xcode-select: error: command line tools are already installed:** git is already there. Run `git --version` to see it.
 
