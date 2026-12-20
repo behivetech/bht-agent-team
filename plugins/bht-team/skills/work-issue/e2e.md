@@ -1,0 +1,11 @@
+# When e2e runs (the profile has an `e2e` object)
+
+Read from `skills/work-issue/SKILL.md` ("When e2e runs") only when the profile has an `e2e` object.
+
+E2E is the slowest and costliest check, so it runs on code that has already passed review, not beside it:
+- **First run:** after the PR is marked ready with a clean posted verdict (no open must-fix) on the current head, and only when the PR touches what e2e covers. A docs, config or agent-files PR needs none; say "e2e not needed: <why>" in the report.
+- **After a fix:** a fix for a review finding re-runs e2e only when it changes what e2e covers. A fix for an e2e failure re-runs the specs for that area first (e2e-runner locally with those spec files, or against a preview the owner deployed (`hosting.previewCommand` in the profile) and gave you the address of; with `hosting: none` there is no preview, so the run is local) before the gate. Never re-run on every push.
+- **Pushes:** batch a round's fixes into one push, after verifying them locally, and run e2e after that push. Every push restarts CI and makes an e2e result stale (ci-cd-standards, Pushes).
+- **Head moved:** an e2e result counts only for the head it ran on; a later commit outside what e2e covers keeps the earlier result, and the report says which head it ran on.
+
+"Ready for e2e" means: run e2e-runner locally, or against a preview the owner deployed and gave you the address of.

@@ -274,7 +274,7 @@ class AStrangersRepo(unittest.TestCase):
             self.assertNotIn("When no generator fits, stop", core(rel), rel)
 
     def test_the_follow_up_issue_is_a_story_that_planning_says_is_one_pr(self):
-        follow = line_starting("skills/work-issue/SKILL.md", "- Title `chore: deferred review items from #<issue>`")
+        follow = line_starting("skills/work-issue/follow-up-issue.md", "- Title `chore: deferred review items from #<issue>`")
         kind = re.search(r"the type `(\w+)`", follow).group(1)
         self.assertEqual(kind, "Story")
         row = line_starting("skills/planning-breakdown/SKILL.md", f"| **{kind}** |")
