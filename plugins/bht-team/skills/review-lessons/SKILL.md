@@ -121,3 +121,4 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 
 - Read every claim in the PR body (the fix, the files, the tests and guards it says it adds) against the final diff, not the first commit: an approach dropped in a later commit leaves its description behind, and the human merges on what the body says. A claim the diff does not carry is should-fix.
 - A changeset's text is published as each package's changelog; read every claim in it against the diff, like the PR body.
+- A privacy or network-destination claim ("these are all the hosts", "nothing else is fetched") is checked by grepping every install, fetch and docs-read instruction in the shipped text (a package runner, an install, a registry lookup, "read the docs"), and every URL wherever it sits, not only the URLs on `curl` or fetch lines; each must be in the statement, or be said there to be run by the person. [PRIVACY.md]
