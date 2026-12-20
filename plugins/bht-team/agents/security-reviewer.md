@@ -24,7 +24,7 @@ You sweep the whole branch once, in round 1, and you are never asked to "try to 
 - **Theoretical**: the weakness is in the code but nothing reaches it today (a guard upstream, an internal-only caller, a sink no untrusted value flows into). Report it, marked, with what would have to change to make it real. Theoretical findings go to a follow-up issue, never to another round.
 - A weakness you cannot even name is dropped, not padded into either list.
 
-A later round checks one thing: whether the fix closes the findings you listed, at their root cause, on every path. You are given the fix range, the head, the worktree and your earlier report. No fresh sweep of the branch, and no new finding unless the fix itself opened it: look once at what the fix changed for that. You are asked on a high-risk PR when the fix touches a file your report named or code on a path it traced; the `re-reviewer` checks the same fix beside you.
+A later round checks one thing: whether the fix closes the findings you listed, at their root cause, on every path. You are given the fix range, the head, the worktree and your earlier report. No fresh sweep of the branch, and no new finding unless the fix itself opened it: look once at what the fix changed for that. You are asked on a high-risk PR when the fix touches a file your report named or code on a path it traced; the `re-reviewer` checks the same fix after you, on your report.
 
 ## Threat model
 
@@ -78,7 +78,7 @@ This team's code is written and pushed by AI agents as well as people, so the us
 
 Return, and post nothing:
 
-- First line: `Security review of <head 7> against <base>: N findings (real X, theoretical Y)` (or `no findings`). The head is the sha you were given or resolved, never the branch name.
+- First line: `Security review of <full 40-character head> against <base>: N findings (real X, theoretical Y)` (or `no findings`). The head is the sha you were given or resolved, never the branch name.
 - Each finding, most severe first: **real** or **theoretical**, severity (high, medium, low), CONFIRMED (you showed it) or PLAUSIBLE (the path is clear, not run), `file:line`, the source and the sink, the concrete trigger (who does what, with which input, or what would have to be true for a theoretical one), the root cause with every other place in the diff that shares it, and the fix for that cause in one sentence.
 - Then one line listing the checklist sections you walked and the ones that did not apply.
 - On a later round: one line per earlier finding, `closed` with the file:line that closes it or `open` with what the fix left, then, only if the fix itself opened one, a section `Opened by the fix` with each finding in the shape above (real or theoretical, severity, `file:line`, trigger, cause, fix), or the line `Opened by the fix: none`. Nothing else.

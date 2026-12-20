@@ -3506,6 +3506,9 @@ class NpmPublishing(unittest.TestCase):
         # that has ${ in it: a package manager puts an environment variable's value there, in a key too.
         for filename, text, said in (("bunfig.toml", '[install]\n"regi\\u{73}try" = "https://other.example.test/"\n', "has a backslash in it"),
                                      ("bunfig.toml", '[install]\n"regi\\163try" = "https://other.example.test/"\n', "has a backslash in it"),
+                                     ("bunfig.toml", '[install]\n"$R" = "https://other.example.test/"\n', "has `$` in it"),
+                                     ("bunfig.toml", '[install."$S"]\nx = 1\n', "has `$` in it"),
+                                     ("bunfig.toml", '[install]\nx = "${PART}"\n', "has `$` in it"),
                                      (".npmrc", "@acme:${PART}=https://other.example.test/\n", "has `${` in it"),
                                      (".yarnrc", '"${PART}" "https://other.example.test/"\n', "has `${` in it"),
                                      (".yarnrc.yml", 'npmScope${S}: x\n', "has `${` in it")):

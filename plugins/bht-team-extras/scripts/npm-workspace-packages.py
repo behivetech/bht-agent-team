@@ -287,6 +287,11 @@ def check_folder_config(root, folder):
                      "settings the file names, and nothing was published: write the file without a backslash, move the setting to the "
                      "repo root, or publish this package by hand." % path)
             # npm, pnpm and yarn 1 put an environment variable's value where a key says ${NAME}, so a key can be spelled by one.
+            # bun expands $NAME and ${NAME} in bunfig.toml, in a key or a table name as well as a value, so there a bare `$` is refused.
+            if name == "bunfig.toml" and "$" in text:
+                fail("%s has `$` in it. bun replaces `$NAME` with an environment variable, in a key or a table name as well as a value, so "
+                     "the script cannot be sure which settings the file names, and nothing was published: move the setting to the repo "
+                     "root, or publish this package by hand." % path)
             if "${" in text:
                 fail("%s has `${` in it. A package manager replaces that with an environment variable, in a key as well as a value, so "
                      "the script cannot be sure which settings the file names, and nothing was published: move the setting to the repo "
