@@ -52,6 +52,15 @@ Every step that touches the owner's npm account (signing in, two-factor, the acc
    ```
    A release workflow that publishes does the same (the same pace, for the same reason): split the packages into batches of 9, sleep 620 seconds between them, and give the job a `timeout-minutes` that covers every wait (11 minutes per extra batch, plus the publishing). Then create the release's git tags (`changeset tag`) as the release flow does. Publishing is a release step: run it only on the owner's yes for that release, never as a test.
 
+**E. Lock the release workflow (optional)**
+
+9. A trusted publisher names a repo and a workflow file, not a branch or a tag. So a branch that carries an edited copy of the release workflow gets a token npm accepts, and anyone who can push to the repo can publish. Offer this to the owner as a choice, with what it costs, and do nothing without a yes:
+   - **A GitHub environment for the publish job** (for example `npm-release`; the repo's **Settings** → **Environments**): under **Deployment branches and tags** choose **Selected branches and tags** and add only what releases run from: the production branch as a **Branch** rule, or the release tag pattern (such as `v*`) as a **Tag** rule. A tag pattern added as a branch rule lets a branch of that name in. A required reviewer makes each publish wait for one approval; for a person working alone, leave **Prevent self-review** off. The publish job names it with `environment: <name>`, and no other job does. GitHub creates an environment with no rules the first time a job names one, so check the rules even when it is already listed.
+   - **The environment on each package's trusted publisher** (`--env <name>` on the script in step 5, or the **Environment** field on the website): npm then gives a token only to a run inside that environment. This is the part that closes the gap, and it is set per package: in a repo with many packages that is one change for each, so say the number before the owner decides. Change it after one release has published through the environment, and run no release in between.
+   - **A tag ruleset**, when a pushed tag starts the release (the repo's **Settings** → **Rules** → **Rulesets**, target **Tag**, the release tag pattern): **Restrict creations**, **Restrict updates** and **Restrict deletions**, with only the people who release on the bypass list.
+
+   What it does not stop: someone with admin access to the repo can change the settings back. The setup guide `release-train.md` has the branch rules that go with it.
+
 ## Check it worked
 
 `npm view <name> version` prints the version you just released, for each package. On the package's npm page, the version shows a provenance badge when it came from a public repo through trusted publishing.

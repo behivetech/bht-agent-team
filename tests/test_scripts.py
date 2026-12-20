@@ -1996,9 +1996,40 @@ class Installer(unittest.TestCase):
         self.assertLess(steps.index("Run workflow"), steps.index("\n3. Merge."))
         self.assertLess(steps.index("Run workflow"), steps.index("npm run test:release"))
         self.assertLess(steps.index("npm run test:release"), steps.index("Tag the merge commit"))
-        # The tag check on main is in the workflow; protecting `v*` tags is a repository setting.
+        # The tag check on main is in the workflow; who may publish is three repository settings (issue #87).
         self.assertIn("fails a tag whose commit is not on `main`", steps)
-        self.assertIn("protecting `v*` tags", steps)
+
+    def test_only_the_publish_job_runs_in_the_release_environment_and_the_steps_name_the_settings(self):
+        # Issue #87: npm gives a token only to a run inside the npm-release environment, which only a v* tag enters.
+        w = self.text(".github/workflows/release-installer.yml")
+        test, publish = self.job(w, "test"), self.job(w, "publish")
+        self.assertIn("\n    environment: npm-release\n", publish)
+        # A run started by hand on a branch reaches the test job; naming the environment there would fail its tag rule.
+        self.assertNotIn("environment:", test)
+        self.assertEqual(w.count("environment: npm-release"), 1)
+        self.assertIn("this repository, this file and the\n# npm-release environment", w)
+        steps = self.text("docs/updating.md")
+        steps = steps[steps.index("## Releasing (the owner)"):]
+        self.assertIn("**Review deployments**", steps)
+        settings = steps[steps.index("### Who can publish (repository settings)"):]
+        for phrase in ["does nothing alone", "**A tag ruleset for `v*`**", "**Restrict creations**",
+                       "add `v*` as a **Tag** rule", "leave **Prevent self-review** off", "still needs these rules",
+                       "add the environment name `npm-release`", "push no tag between",
+                       "a ruleset on `main` that requires a pull request", "disallow tokens",
+                       "What these settings do not stop"]:
+            self.assertIn(phrase, settings, phrase)
+        # The three settings in the order they are done: the tag ruleset, the environment, then npm.
+        self.assertLess(settings.index("A tag ruleset"), settings.index("The `npm-release` environment"))
+        self.assertLess(settings.index("The `npm-release` environment"), settings.index("npm's trusted publisher"))
+        # The guidance for other repos offers the same as a choice, with its per-package cost.
+        skill = self.text("skills/npm-publishing/SKILL.md")
+        part = skill[skill.index("**E. Lock the release workflow (optional)**"):skill.index("## Check it worked")]
+        for phrase in ["not a branch or a tag", "do nothing without a yes", "`environment: <name>`", "set per package",
+                       "say the number before the owner decides", "**A tag ruleset**"]:
+            self.assertIn(phrase, part, phrase)
+        guide = self.text("skills/setup-guides/guides/release-train.md")
+        self.assertIn("**F. Protect release tags (only when a tag starts a release)**", guide)
+        self.assertIn("**New tag ruleset**", guide)
 
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras

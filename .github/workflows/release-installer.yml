@@ -1,6 +1,9 @@
 # Publishes @behivetech/agent-team (the `npx @behivetech/agent-team init` installer) to npmjs.
 # Trusted publishing: npm trusts this workflow through GitHub's OIDC token, so there is no npm token
-# anywhere. The package's trusted publisher on npmjs must name this repository and this file.
+# anywhere. The package's trusted publisher on npmjs must name this repository, this file and the
+# npm-release environment, so npm gives a token only to the publish job below. A copy of this file on a
+# branch cannot enter that environment: the repository's settings let only a v* tag in, and only after the
+# required reviewer approves (docs/updating.md, "Who can publish").
 # Runs only when a version tag is pushed or someone starts it by hand; never on an ordinary push.
 # A run started by hand only tests: pick a branch and run it to try the tests on the real runner before
 # a tag exists. Only a pushed version tag publishes, and only when its commit is on main.
@@ -54,6 +57,9 @@ jobs:
     # Only a pushed version tag publishes. A run started by hand cannot reach this job, on any branch or tag.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: test
+    # Only this job names the environment. The test job must not: a run started by hand on a branch would
+    # fail the environment's v* tag rule.
+    environment: npm-release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

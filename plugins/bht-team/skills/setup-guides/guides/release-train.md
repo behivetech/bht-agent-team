@@ -38,13 +38,21 @@ On a free GitHub plan, these rules only work on public repositories. A private r
 
 11. Tell the agent which flow you chose. It records the flow and the branch names in your repo's profile, `.claude/bht-profile.json`: `branches.flow` is `release-train` and `branches.base` is `dev`.
 
+**F. Protect release tags (only when a tag starts a release)**
+
+Skip this part unless a workflow in your repo publishes or deploys when a version tag (such as `v1.4.0`) is pushed. There, whoever can push such a tag can start a release, and the branch rules above do not cover tags.
+
+12. Open `https://github.com/<owner>/<repo>/settings/rules`, click **New ruleset** → **New tag ruleset**. Name it `release tags`, set **Enforcement status** to **Active**, and under **Target tags** add the pattern your release tags use, for example `v*`.
+13. Tick **Restrict creations**, **Restrict updates** and **Restrict deletions**. Under **Bypass list**, add the role or the people who release (for a person working alone, **Repository admin**). Click **Create**.
+14. If that workflow publishes to npm, the npm-publishing skill (part E) has the other half: a GitHub environment for the publish job, named on npm's trusted publisher. Ask the agent for it.
+
 **Main only instead**
 
 For a small repo, setup may offer the simpler flow: everything goes into `main`, with no `dev` or `staging`. Then skip parts A and B, and in part D protect only `main` (steps 5 to 7, with **Squash** as the allowed merge method).
 
 ## Check it worked
 
-Open `https://github.com/<owner>/<repo>/settings/rules`: you should see three rulesets, `main`, `staging` and `dev`, each marked **Active**. Then open a pull request from any branch: GitHub should suggest `dev` as the base, and once it can merge, the merge button should offer only **Squash and merge**. With main only instead, you should see one ruleset, `main`, marked **Active**.
+Open `https://github.com/<owner>/<repo>/settings/rules`: you should see three rulesets, `main`, `staging` and `dev`, each marked **Active**. Then open a pull request from any branch: GitHub should suggest `dev` as the base, and once it can merge, the merge button should offer only **Squash and merge**. With main only instead, you should see one ruleset, `main`, marked **Active**. If you did part F, the list also shows `release tags`, marked **Active**.
 
 ## Common errors
 
