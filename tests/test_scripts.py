@@ -1,6 +1,6 @@
 """Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
-import importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
+import contextlib, importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from unittest import mock
 
 from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
@@ -1242,6 +1242,20 @@ class SetupProjectProjects(unittest.TestCase):
         done = self.run_setup("User", "# App\n\n## Projects\n\n| App | someone/3 | everything | none |\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("lists no GitHub Project", done.stdout)
+        # `- Projects: none` records a choice, so it is not reported as a gap (issue #66).
+        none = self.run_setup("User", "# App\n\n## Projects\n\n- Projects: none\n")
+        self.assertEqual(none.returncode, 0, none.stderr)
+        self.assertNotIn("lists no GitHub Project", none.stdout)
+        # A file with Windows line endings records the same choice.
+        crlf = self.run_setup("User", "# App\r\n\r\n## Projects\r\n\r\n- Projects: none\r\n")
+        self.assertNotIn("lists no GitHub Project", crlf.stdout)
+        # Only the exact line, under `## Projects`, is the choice.
+        row = "| <name> | <owner>/<number> | all | none |\n"
+        for not_the_choice in ["# App\n\n## Projects\n\n- Projects: none-yet\n" + row, "# App\n\n## Projects\n\n- Projects: none \n" + row,
+                               "# App\n\n## Stack\n\n- Projects: none\n"]:
+            self.assertIn("lists no GitHub Project", self.run_setup("User", not_the_choice).stdout, not_the_choice)
+        # A fresh file from the template, placeholder and all, is not the choice.
+        self.assertNotIn("Projects: none", (CORE / "templates/CLAUDE.md.template").read_text())
 
 
 class SetupProjectIssueTemplate(unittest.TestCase):
@@ -1303,6 +1317,7 @@ class PlanningProjects(unittest.TestCase):
             self.assertIn("`place-on-board`", t, rel)
             self.assertNotIn("project_add_item", t, rel)
             self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
+            self.assertIn("exactly `- Projects: none`", t, rel)  # a recorded choice is not reported as a missing board
             self.assertNotRegex(t, r"(?i)missing[^.]*stop[^.]*ask", rel)
 
     def test_owner_type_and_prefixes_are_covered(self):
@@ -1425,7 +1440,8 @@ class FigmaOptIn(unittest.TestCase):
         self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
         self.assertIn("`design.by` is `agent`", agent)
         self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
-        self.assertEqual(t.count("Never launch `bht-team:ux`"), 2, "once for supplied, once for none")
+        self.assertEqual(t.count("Never launch `bht-team:ux`"), 1, "in SKILL.md once, for none; the supplied copy is in supplied-design.md")
+        self.assertEqual(self.text("skills/work-issue/supplied-design.md").count("Never launch `bht-team:ux`"), 1)
 
     def test_ux_reports_a_missing_connector_with_the_guide(self):
         t = self.text("agents/ux.md")
@@ -1568,19 +1584,20 @@ class StackSkills(unittest.TestCase):
         self.assertIn("A repo that already has an app keeps its stack", step)
         self.assertIn('`questions.md` ("A new repo\'s stack")', self.text("skills/setup-project/SKILL.md"))
 
-    def test_the_vendor_script_copies_both_skills(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
+    def test_the_repo_copy_carries_both_skills(self):
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file() or not shutil.which("node"):
+            self.skipTest("mcp/dist/index.js not built, or no node")
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             for name in ["nextjs", "turborepo"]:
-                out = pathlib.Path(d, ".claude", "skills", name, "SKILL.md")
-                source = self.text(f"skills/{name}/SKILL.md")
-                want = (source.replace("mcp__plugin_bht-team-extras_bht-cli__", "mcp__bht-cli__").replace("bht-team:", "")
-                        .replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht-team"))
-                self.assertEqual(out.read_text(), want, name)  # the whole file, body included, as the vendor rewrite leaves it
+                out = pathlib.Path(d, ".claude", "skills", f"bht-{name}", "SKILL.md")
+                self.assertTrue(out.is_file(), name)
+                body = self.text(f"skills/{name}/SKILL.md").split("\n---\n", 1)[1]
+                self.assertEqual(out.read_text().split("\n---\n", 1)[1], body.replace("bht-team:", "bht-").replace("${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}/.claude/bht"), name)
 
 
 class ComponentProposals(unittest.TestCase):
@@ -1912,10 +1929,76 @@ class Installer(unittest.TestCase):
         self.assertIn("timeout-minutes: 10", w)
         self.assertIn("cancel-in-progress: false", w)
 
-    def test_the_vendored_marker_names_a_version_outside_a_git_checkout(self):
-        t = self.text("scripts/vendor-into-repo.sh")
-        self.assertIn('SOURCE="version $(', t)
-        self.assertIn("2>/dev/null || true", t)
+    def job(self, workflow, name):
+        """The text of one job of the workflow (two-space-indented job names under `jobs:`)."""
+        jobs = workflow[workflow.index("\njobs:\n"):]
+        start = jobs.index(f"\n  {name}:\n")
+        rest = jobs[start + 1:]
+        end = re.search(r"\n  \w[\w-]*:\n", rest[len(name) + 3:])
+        return rest if end is None else rest[:len(name) + 3 + end.start()]
+
+    def test_a_run_started_by_hand_only_tests_and_can_never_reach_the_publish_job(self):
+        w = self.text(".github/workflows/release-installer.yml")
+        trigger = w[w.index("\non:\n"):w.index("\npermissions:\n")]
+        self.assertIn("workflow_dispatch:", trigger)
+        # No input: nothing a person ticks can change what a hand-started run does.
+        self.assertNotIn("inputs:", w)
+        self.assertNotIn("tests_only", w)
+        self.assertNotIn("type: boolean", trigger)
+        self.assertIn('tags: ["v*"]', trigger)
+        test, publish = self.job(w, "test"), self.job(w, "publish")
+        self.assertIn("run: npm run test:all", test)
+        self.assertNotIn("if:", test.replace("if: github.ref_type == 'tag'", ""), "the test job runs on every trigger")
+        self.assertNotIn("id-token", test)
+        self.assertNotIn("npm publish", test)
+        # The publish job is reachable only from a pushed tag, never from a hand-started run, and only after the tests.
+        self.assertIn("if: github.event_name == 'push' && github.ref_type == 'tag'", publish)
+        self.assertIn("needs: test", publish)
+        self.assertIn("id-token: write", publish)
+        self.assertEqual(w.count("npm publish"), 1)
+        self.assertEqual(w.count("id-token: write"), 1)
+        # Every action is pinned to a full commit sha (the version in a comment), the npm used to publish is an exact version,
+        # the top-level permissions stay read-only, and a run by hand queues on a group of its own.
+        pins = re.findall(r"uses: (\S+)( # v\S+)?", w)
+        self.assertEqual(sorted({name.split("@")[0] for name, _ in pins}), ["actions/checkout", "actions/setup-node"])
+        for name, version in pins:
+            self.assertRegex(name, r"@[0-9a-f]{40}$")
+            self.assertTrue(version, f"{name} names its version in a comment")
+        self.assertRegex(w, r"npm install -g npm@\d+\.\d+\.\d+\n")
+        self.assertNotIn("npm@latest", w)
+        # The tagged commit must be on main before anything is published, and before the publish step itself.
+        # The full ref name, after a fetch of just that branch: a tag named origin/main must not stand in for it.
+        self.assertIn('git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main', publish)
+        self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main', publish)
+        self.assertNotRegex(publish, r"--is-ancestor \S+ origin/main")
+        self.assertIn("fetch-depth: 0", publish)
+        self.assertLess(publish.index("is-ancestor"), publish.index("npm publish"))
+        self.assertIn("cancel-in-progress is false for both groups", w)
+        self.assertIn("permissions:\n  contents: read\n\n", w)
+        self.assertEqual(w.count("persist-credentials: false"), 2)
+        self.assertIn("group: ${{ github.event_name == 'push' && 'release' || 'release-tests' }}", w)
+
+    def test_the_release_check_runs_the_tests_as_the_runner_will_and_the_release_steps_name_it(self):
+        pkg = json.loads(self.text("package.json"))
+        self.assertEqual(pkg["scripts"]["test:release"], "sh scripts/release-check.sh")
+        script = (REPO / "scripts" / "release-check.sh").read_text()
+        self.assertIn("CI=true GITHUB_ACTIONS=true TMPDIR=/tmp npm run test:all", script)
+        self.assertTrue(os.access(REPO / "scripts" / "release-check.sh", os.X_OK))
+        self.assertNotIn("scripts/release-check.sh", " ".join(pkg["files"]))  # a tool of this repo, not of the package
+        steps = self.text("docs/updating.md")
+        steps = steps[steps.index("## Releasing (the owner)"):]
+        self.assertIn("npm run test:release", steps)
+        self.assertIn("Run `npm run test:release` on the merge commit", steps)
+        self.assertNotIn("Only run the tests", steps)
+        self.assertNotIn("ticked", steps)
+        # The hand-started run is a numbered step of its own, before the tag, and says nothing needs ticking.
+        self.assertRegex(steps, r"\n2\. Before you merge, try the real runner: open \*\*Actions\*\*")
+        self.assertLess(steps.index("Run workflow"), steps.index("\n3. Merge."))
+        self.assertLess(steps.index("Run workflow"), steps.index("npm run test:release"))
+        self.assertLess(steps.index("npm run test:release"), steps.index("Tag the merge commit"))
+        # The tag check on main is in the workflow; protecting `v*` tags is a repository setting.
+        self.assertIn("fails a tag whose commit is not on `main`", steps)
+        self.assertIn("protecting `v*` tags", steps)
 
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras
@@ -2162,69 +2245,23 @@ class GoPublic(unittest.TestCase):
             self.assertNotIn(internal, readme, internal)
 
 
-class Vendor(unittest.TestCase):
-    def test_skill_reference_files_are_copied_and_rewritten(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
+class RepoCopy(unittest.TestCase):
+    def test_skill_reference_files_are_copied_whole(self):
+        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file() or not shutil.which("node"):
+            self.skipTest("mcp/dist/index.js not built, or no node")
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            stale = os.path.join(d, ".claude", "skills", "setup-guides", "guides", "removed.md")
-            os.makedirs(os.path.dirname(stale))
-            open(stale, "w").close()
-            r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            out = pathlib.Path(d, ".claude", "skills", "setup-guides")
+            out = pathlib.Path(d, ".claude", "skills", "bht-setup-guides")
             self.assertEqual({p.name for p in (out / "guides").glob("*.md")}, {g.name for g in GUIDES.glob("*.md")})
-            self.assertFalse(os.path.exists(stale))
             for g in GUIDES.glob("*.md"):
                 self.assertEqual((out / "guides" / g.name).read_text(), g.read_text(), g.name)
-            work_issue = pathlib.Path(d, ".claude", "skills", "work-issue", "SKILL.md").read_text()
+            work_issue = pathlib.Path(d, ".claude", "skills", "bht-work-issue", "SKILL.md").read_text()
             self.assertNotIn("bht-team:", work_issue)
-            self.assertFalse(pathlib.Path(d, ".claude", "skills", "setup-project").exists())
-
-    def test_vendoring_again_replaces_the_hook_entries_of_the_copy_before(self):
-        if not (EXTRAS / "mcp" / "dist" / "index.js").is_file():
-            self.skipTest("mcp/dist/index.js not built")
-        old = lambda script: {"type": "command", "command": '"${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % script}
-        mine = {"type": "command", "command": "my-hook"}
-        # The repo's own hook on a copied script the plugin never wired as a hook: it is not the plugin's to remove.
-        labels = {"type": "command", "command": 'bash "$CLAUDE_PROJECT_DIR/.claude/bht-team/scripts/issue-labels.sh" --check'}
-        before = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {
-            "SessionStart": [{"matcher": "startup", "hooks": [old("welcome-once.sh"), old("update-notice.sh")]}],
-            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old("guard-lint-config.sh"), mine]},
-                           {"matcher": "Bash", "hooks": [labels]}],
-            "PostToolUse": [{"matcher": "Bash", "hooks": [old("filter-test-output.sh"), old("filter-test-output.py"), old("run-hook.sh")]}],
-            "Stop": [{"hooks": [mine]}]}}
-        with tempfile.TemporaryDirectory() as d:
-            subprocess.run(["git", "init", "-q", d], check=True)
-            os.makedirs(os.path.join(d, ".claude"))
-            settings = pathlib.Path(d, ".claude", "settings.json")
-            settings.write_text(json.dumps(before))
-            # A script an earlier copy held and this release dropped.
-            stale = pathlib.Path(d, ".claude", "bht-team", "scripts", "filter-test-output.py")
-            stale.parent.mkdir(parents=True)
-            stale.write_text("# old\n")
-            for _ in range(2):
-                r = subprocess.run(["bash", str(find_script("vendor-into-repo.sh")), d], capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                after = json.loads(settings.read_text())
-                commands = [h["command"] for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
-                team = sorted(c for c in commands if "/.claude/bht-team/scripts/" in c and c != labels["command"])
-                # Each hook once, by the command this release ships; the update notice is no longer wired.
-                self.assertEqual(team, sorted('sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/%s"' % s for s in
-                                              ["welcome-once.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"]))
-                self.assertEqual(commands.count("my-hook"), 2)
-                self.assertIn({"matcher": "Bash", "hooks": [labels]}, after["hooks"]["PreToolUse"])
-                self.assertFalse(stale.exists())
-                self.assertEqual(after["hooks"]["Stop"], [{"hooks": [mine]}])
-                self.assertEqual(after["permissions"], before["permissions"])
-            # The copied hooks are whole: the guard runs from the copy with its helper beside it.
-            pathlib.Path(d, ".claude", "bht-profile.json").write_text('{"version": 2}\n')
-            guard = subprocess.run(["sh", os.path.join(d, ".claude", "bht-team", "scripts", "guard-lint-config.sh")], capture_output=True, text=True,
-                                   input=json.dumps({"tool_input": {"file_path": os.path.join(d, ".eslintrc")}}),
-                                   env={"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": d})
-            self.assertEqual(guard.returncode, 2, guard.stderr)
-            self.assertIn("BHT_ALLOW_LINT_CONFIG=1", guard.stderr)
+            self.assertTrue(pathlib.Path(d, ".claude", "skills", "bht-setup-project", "SKILL.md").is_file())
 
 
 # A fake `gh` for project-sync.py: answers from a state dir, logs every call (args and stdin).
@@ -2541,14 +2578,14 @@ class IssueLabelsScript(unittest.TestCase):
             '  *) [ -n "$FAKE_READBACK_FAILS" ] && { echo "gh: boom" >&2; exit 1; }; echo "bug, in-review"; exit 0;;\n'
             'esac\n')
 
-    def labels(self, *args, issue="7", repo="o/r", env_extra=None):
+    def labels(self, *args, issue="7", repo="o/r", env_extra=None, script=None):
         with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as state:
             fake_gh(bindir, self.FAKE)
             log = os.path.join(state, "log")
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], FAKE_LOG=log)
             env.update({"BHT_CLI_ALLOWED_REPOS": "o/r", "FAKE_READBACK_FAILS": "", **(env_extra or {})})
             repo_args = ["--repo", repo] if repo else []
-            r = subprocess.run(["bash", str(find_script("issue-labels.sh")), issue, *repo_args, *args], capture_output=True, text=True, env=env)
+            r = subprocess.run(["bash", str(script or find_script("issue-labels.sh")), issue, *repo_args, *args], capture_output=True, text=True, env=env)
             calls = pathlib.Path(log).read_text().splitlines() if os.path.exists(log) else []
         return r, calls
 
@@ -2603,6 +2640,20 @@ class IssueLabelsScript(unittest.TestCase):
         for gate in gates:
             r, calls = self.labels("--add", gate)
             self.assertEqual((r.returncode, calls), (3, []), gate)
+
+    def test_a_labels_file_can_add_a_gate_and_can_never_lift_one(self):
+        for body, added_gate in (("[]", None), ('[{"name": "legal-approved", "humanOnly": true}]', "legal-approved")):
+            with self.subTest(file=body), tempfile.TemporaryDirectory() as tree:
+                (pathlib.Path(tree) / "scripts").mkdir()
+                (pathlib.Path(tree) / "templates").mkdir()
+                copy = pathlib.Path(tree) / "scripts" / "issue-labels.sh"
+                copy.write_text(find_script("issue-labels.sh").read_text())
+                (pathlib.Path(tree) / "templates" / "labels.json").write_text(body)
+                for gate in ["design-approved", "contract-approved", *([added_gate] if added_gate else [])]:
+                    r, calls = self.labels("--add", gate, script=copy)
+                    self.assertEqual((r.returncode, calls), (3, []), gate)
+                r, _ = self.labels("--add", "ok", script=copy)
+                self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_other_labels_change_as_before_and_each_one_is_percent_encoded_in_the_path(self):
         r, calls = self.labels("--remove", "in-progress", "--remove", "needs work", "--add", "in-review")
@@ -2806,42 +2857,136 @@ class NpmPublishing(unittest.TestCase):
     def text(self, rel):
         return locate(rel).read_text()
 
+    @staticmethod
+    def is_real(line):
+        """A log line of a real publish: the word publish as a command, and not a dry run asking where it would go."""
+        return re.search(r"(^| )publish( |$)", line) is not None and "--dry-run" not in line
+
+    def real(self, log):
+        return [l for l in log if self.is_real(l)]
+
+    @staticmethod
+    def pnpm_stub(log, listing, on_publish):
+        """A pnpm that lists, answers a dry run with the registry it was given, and runs `on_publish` for a real publish."""
+        return ('echo "pnpm $*" >> "%s"\nif [ "$1" = "-r" ]; then cat "%s"; fi\n'
+                'REG=""; PREV=""; DRY=0; for a in "$@"; do [ "$PREV" = "--registry" ] && REG="$a"; [ "$a" = "--dry-run" ] && DRY=1; PREV="$a"; done\n'
+                'if [ "$1 $2" = "config get" ]; then echo undefined; exit 0; fi\n'
+                'case " $* " in *" publish "*) if [ "$DRY" = 1 ]; then echo "📦 pkg → $REG"; else %s; fi ;; esac\nexit 0\n' % (log, listing, on_publish))
+
     def write_tool(self, bindir, name, body):
         path = os.path.join(bindir, name)
         with open(path, "w") as f:
             f.write("#!/usr/bin/env bash\n" + body)
         os.chmod(path, 0o755)
 
-    def fake_tools(self, bindir, log, pkgdir, packages, on_npm, existing, warn=False, pnpm_fails=False):
-        """packages: [(name, version, private)]; on_npm: 'name@version' already published; existing: names on npm.
-        Like real npm, a version not out yet of a package that exists exits 0 with nothing on stdout."""
-        listing = json.dumps([{"name": n, "version": v, "path": os.path.join(pkgdir, n.replace("/", "_")), "private": priv}
-                              for n, v, priv in packages])
-        pathlib.Path(bindir, "listing.json").write_text(listing)
-        self.write_tool(bindir, "pnpm", 'echo "pnpm $*" >> "%s"\nif [ "$1" = "-r" ]; then %s; fi\nexit 0\n'
-                        % (log, "exit 1" if pnpm_fails else 'cat "%s"' % os.path.join(bindir, "listing.json")))
+    def fake_tools(self, bindir, log, repo, packages, on_npm, existing, warn=False, pnpm_fails=False, manager="pnpm",
+                   registry="https://registry.npmjs.org/", yarn="4.1.0", scoped=None, berry_config=None):
+        """packages: [(name, version, private)], each in repo/packages/<name>; on_npm: 'name@version' already published;
+        existing: names on npm. Like real npm, a version not out yet of a package that exists exits 0 with nothing on stdout.
+        The package managers answer the way the real ones do (checked against pnpm and npm on a real workspace):
+        pnpm -r ls --json and npm query print a JSON list with each package's path; yarn 4 prints one JSON line per workspace
+        with its location; yarn 1 prints an object of workspaces; bun has no listing command, so the script reads the globs."""
+        folder = lambda n: os.path.join(repo, "packages", n.replace("/", "_"))
+        listing = [{"name": n, "version": v, "path": folder(n), "private": priv} for n, v, priv in packages]
+        pathlib.Path(bindir, "listing.json").write_text(json.dumps(listing))
+        pathlib.Path(bindir, "berry.txt").write_text("".join(
+            json.dumps({"location": "packages/" + n.replace("/", "_"), "name": n}) + "\n" for n, _, _ in packages))
+        pathlib.Path(bindir, "classic.json").write_text(json.dumps(
+            {n: {"location": "packages/" + n.replace("/", "_"), "workspaceDependencies": [], "mismatchedWorkspaceDependencies": []} for n, _, _ in packages}))
+        show = lambda name: 'cat "%s"' % os.path.join(bindir, name)
+        # `config get <scope>:registry` answers the way the real tools do: the registry set for it, else `undefined`.
+        scoped_cases = "".join('  "%s") echo "%s" ;;\n' % (key, url) for key, url in (scoped or {}).items())
+        config = ('case "$KEY" in\n' + scoped_cases + '  *:registry) echo undefined ;;\n  registry|npmRegistryServer) echo "%s" ;;\nesac\n' % registry)
+        berry = berry_config or {}
+        berry_cases = "".join('  "%s") echo \'%s\' ;;\n' % (key, value) for key, value in berry.items())
+        # A dry run names where the publish would go, as the real ones do: the registry given with --registry, unless the
+        # test sets `dry_target` to say that a package's own configuration sends it elsewhere.
+        target = ('REG=""; PREV=""; for a in "$@"; do [ "$PREV" = "--registry" ] && REG="$a"; PREV="$a"; done\n'
+                  'DRY=0; for a in "$@"; do [ "$a" = "--dry-run" ] && DRY=1; done\n'
+                  '[ -n "${DRY_TARGET:-}" ] && REG="$DRY_TARGET"\n[ "${DRY_TARGET:-}" = none ] && DRY=2\n')
+        self.write_tool(bindir, "pnpm", 'echo "pnpm $*" >> "%s"\n%sif [ "$1" = "-r" ]; then %s; fi\n'
+                        'if [ "$1 $2" = "config get" ]; then KEY="$3"\n%sexit 0; fi\n'
+                        'if [ "$DRY" = 1 ]; then echo "📦 pkg@1.0.0 → $REG"; fi\nexit 0\n'
+                        % (log, target, "exit 1" if pnpm_fails else show("listing.json"), config))
+        self.write_tool(bindir, "bun", 'echo "bun $*" >> "%s"\n%sif [ "$DRY" = 1 ]; then echo "Registry: $REG"; fi\nexit 0\n' % (log, target))
+        self.write_tool(bindir, "yarn", (
+            "echo \"yarn $*${YARN_NPM_PUBLISH_REGISTRY:+ (registry $YARN_NPM_PUBLISH_REGISTRY)}$(env | grep '^npm_config_@' | sed 's/^/ (env /;s/$/)/')\" >> \"%s\"\n"
+            'case "$*" in\n'
+            '  "--version") echo %s ;;\n'
+            '  "workspaces list --json") %s ;;\n'
+            '  "--silent workspaces info") %s ;;\n'
+            '%s'
+            '  "config get npmRegistryServer"|"config get registry") echo "%s" ;;\n'
+            '  "config get npmScopes --json") echo undefined ;;\n'
+            '  "config get npmPublishRegistry") echo null ;;\n'
+            '  "config get "*) KEY="${3}"\n%s ;;\n'
+            'esac\nexit 0\n') % (log, yarn, show("berry.txt"), show("classic.json"), berry_cases, registry, config))
         self.write_tool(bindir, "npm", (
             'echo "npm $*" >> "%s"\n'
+            + target.replace("%", "%%") +
+            'if [ "$1" = query ]; then %s; exit 0; fi\n'
+            'if [ "$1 $2" = "config get" ]; then KEY="$3"\n%sexit 0; fi\n'
+            'if [ "$1 $DRY" = "publish 1" ]; then echo "npm notice Publishing to $REG with tag latest and default access (dry-run)" >&2; exit 0; fi\n'
             'if [ "$1" = view ]; then\n'
             + ('  echo \'npm warn Unknown project config "auto-install-peers".\' >&2\n' if warn else '') +
             '  for p in %s; do [ "$p" = "$2" ] && { echo "${2##*@}"; exit 0; }; done\n'
             '  if [ "$3" = version ]; then for n in %s; do [ "$n@${2##*@}" = "$2" ] && exit 0; done; fi\n'
             '  for n in %s; do [ "$n" = "$2" ] && { echo "$n"; exit 0; }; done\n'
             '  echo "npm error code E404" >&2; exit 1\n'
-            'fi\nexit 0\n') % (log, " ".join(on_npm), " ".join(existing), " ".join(existing)))
+            'fi\nexit 0\n') % (log, show("listing.json"), config, " ".join(on_npm), " ".join(existing), " ".join(existing)))
         self.write_tool(bindir, "sleep", 'echo "sleep $*" >> "%s"\n' % log)
 
-    def run_script(self, script, args, packages, on_npm=(), existing=(), npm_body=None, warn=False, pnpm_fails=False):
-        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as pkgdir:
+    def make_repo(self, repo, packages, manager="pnpm", profile=True, production="main", publish_config=None, remote=None, package_manager_field=None):
+        """A committed git checkout on `main`, pushed to a bare `origin` (`remote`): a root package.json that is private, the
+        packages, the profile, a lockfile."""
+        git = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.email=noreply@example.test", "-c", "user.name=T", *a],
+                                        check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        pathlib.Path(repo, "package.json").write_text(json.dumps({"name": "root", "private": True, "workspaces": ["packages/*"],
+                                                                  **({"packageManager": package_manager_field} if package_manager_field else {})}))
+        for n, v, priv in packages:
+            folder = pathlib.Path(repo, "packages", n.replace("/", "_"))
+            folder.mkdir(parents=True)
+            data = {"name": n, "version": v, **({"private": True} if priv else {}), **(publish_config or {}).get(n, {})}
+            (folder / "package.json").write_text(json.dumps(data))
+        if profile:
+            pathlib.Path(repo, ".claude").mkdir()
+            pathlib.Path(repo, ".claude", "bht-profile.json").write_text(json.dumps(
+                {"version": 2, "packageManager": manager, **({"branches": {"production": production}} if production else {})}))
+        else:
+            lock = {"pnpm": "pnpm-lock.yaml", "npm": "package-lock.json", "yarn": "yarn.lock", "bun": "bun.lock"}[manager]
+            pathlib.Path(repo, lock).write_text("")
+        git("add", "-A")
+        git("commit", "-q", "-m", "first")
+        if remote:
+            subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True, capture_output=True)
+            git("remote", "add", "origin", remote)
+            git("push", "-q", "origin", "main")
+        return git
+
+    def run_script(self, script, args, packages, on_npm=(), existing=(), npm_body=None, warn=False, pnpm_fails=False,
+                   manager="pnpm", profile=True, production="main", registry="https://registry.npmjs.org/", yarn="4.1.0",
+                   branch=None, dirty=False, publish_config=None, repo_setup=None, scoped=None, berry_config=None,
+                   package_manager_field=None, files=None, extra_env=None):
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as remote:
+            repo = os.path.realpath(repo)
+            self.remote = remote
             log = os.path.join(bindir, "log")
             open(log, "w").close()
-            self.fake_tools(bindir, log, pkgdir, packages, on_npm, existing, warn, pnpm_fails)
+            git = self.make_repo(repo, packages, manager, profile, production, publish_config, remote, package_manager_field)
+            for name, text in (files or {}).items():
+                pathlib.Path(repo, name).write_text(text)
+            if branch:
+                git("switch", "-q", "-c", branch)
+            if dirty:
+                pathlib.Path(repo, "packages", packages[0][0].replace("/", "_"), "package.json").write_text("{}")
+            if repo_setup:
+                repo_setup(repo, git)
+            self.fake_tools(bindir, log, repo, packages, on_npm, existing, warn, pnpm_fails, manager, registry, yarn, scoped, berry_config)
             if npm_body is not None:
                 self.write_tool(bindir, "npm", npm_body)
-            for n, _, _ in packages:
-                os.makedirs(os.path.join(pkgdir, n.replace("/", "_")), exist_ok=True)
-            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-            r = subprocess.run(["bash", str(find_script(script)), *args], capture_output=True, text=True, env=env)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], **(extra_env or {}))
+            r = subprocess.run(["bash", str(find_script(script)), *args], capture_output=True, text=True, env=env, cwd=repo)
             return r, pathlib.Path(log).read_text().splitlines()
 
     def test_the_skill_covers_every_topic_and_ends_with_the_contact_line(self):
@@ -2860,8 +3005,8 @@ class NpmPublishing(unittest.TestCase):
         pkgs = [(f"@x/p{i}", "1.0.0", False) for i in range(20)] + [("root", "0.0.0", True)]
         r, log = self.run_script("npm-publish-batches.sh", [], pkgs, on_npm=["@x/p0@1.0.0"], existing=[n for n, _, _ in pkgs])
         self.assertEqual(r.returncode, 0, r.stderr)
-        order = [l for l in log if l.startswith(("pnpm publish", "sleep"))]
-        self.assertEqual(len([l for l in order if l.startswith("pnpm publish")]), 19)
+        order = [l for l in log if self.is_real(l) or l.startswith("sleep")]
+        self.assertEqual(len([l for l in order if self.is_real(l)]), 19)
         self.assertEqual([i for i, l in enumerate(order) if l == "sleep 620"], [9, 19])  # 9, wait, 9, wait, 1
         self.assertIn("3 batch(es) of at most 9", r.stdout)
         self.assertIn("so npm doesn't lock the account", r.stdout)
@@ -2870,18 +3015,18 @@ class NpmPublishing(unittest.TestCase):
     def test_it_refuses_bigger_batches_and_stops_on_an_npm_error(self):
         r, log = self.run_script("npm-publish-batches.sh", ["--batch-size", "10"], [("a", "1.0.0", False)])
         self.assertEqual(r.returncode, 2)
-        self.assertFalse([l for l in log if l.startswith("pnpm publish")])
+        self.assertFalse(self.real(log))
         r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)],
-                                 npm_body="echo 'npm error code ETIMEDOUT' >&2\nexit 1\n")
+                                 npm_body="if [ \"$1\" = config ]; then echo https://registry.npmjs.org/; exit 0; fi\necho 'npm error code ETIMEDOUT' >&2\nexit 1\n")
         self.assertEqual(r.returncode, 1)
         self.assertIn("nothing was published", r.stderr)
-        self.assertFalse([l for l in log if l.startswith("pnpm publish")])
+        self.assertFalse(self.real(log))
 
     def test_an_npm_warning_never_makes_a_missing_version_look_published(self):
         r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.1.0", False)], on_npm=["a@1.0.0"], existing=["a"], warn=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Nothing to publish", r.stdout)
-        self.assertEqual([l for l in log if l.startswith("pnpm publish")], ["pnpm publish --no-git-checks"])
+        self.assertEqual(self.real(log), ["pnpm publish --no-git-checks --registry https://registry.npmjs.org/"])
         r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], on_npm=["a@1.0.0"], existing=["a"], warn=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Nothing to publish", r.stdout)
@@ -2897,10 +3042,11 @@ class NpmPublishing(unittest.TestCase):
     def test_trust_all_stops_on_an_npm_error_and_dry_run_does_not_wait(self):
         pkgs = [("a", "1.0.0", False), ("b", "1.0.0", False)]
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs,
-                                 npm_body="echo 'npm error code ETIMEDOUT' >&2\nexit 1\n")
+                                 npm_body="if [ \"$1 $2\" = \"config get\" ]; then echo https://registry.npmjs.org/; exit 0; fi\necho 'npm error code ETIMEDOUT' >&2\nexit 1\n")
         self.assertEqual(r.returncode, 1)
         self.assertNotIn("Not on npm yet", r.stdout)
-        self.assertIn("Could not ask npm about a", r.stderr)
+        self.assertIn("Could not reach the registry to ask about a", r.stderr)
+        self.assertNotIn("ETIMEDOUT", r.stderr)  # one short line, not npm's own report
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.count("would run"), 2)
@@ -2910,7 +3056,7 @@ class NpmPublishing(unittest.TestCase):
         pkgs = [(f"p{i}", "2.0.0", False) for i in range(10)]
         r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=[f"p{i}" for i in range(9)])
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertFalse([l for l in log if l.startswith(("pnpm publish", "sleep"))])
+        self.assertFalse([l for l in log if self.is_real(l) or l.startswith("sleep")])
         self.assertEqual(r.stdout.count("would publish"), 10)
         self.assertEqual(r.stdout.split("Never published before", 1)[1].splitlines()[0].rsplit(": ", 1)[1], "p9")
 
@@ -2925,6 +3071,535 @@ class NpmPublishing(unittest.TestCase):
         self.assertIn("Not on npm yet, so skipped (publish each once first, then run this again): new", r.stdout)
         bad, _ = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release"], pkgs, existing=["a"])
         self.assertEqual(bad.returncode, 2)
+
+    MIXED = [("@x/a", "1.0.0", False), ("@x/b", "2.0.0", True), ("c", "3.1.0", False)]
+    MANAGERS = [("pnpm", "4.1.0", "pnpm -r ls --depth -1 --json"), ("npm", "4.1.0", "npm query .workspace"),
+                ("yarn", "4.1.0", "yarn workspaces list --json"), ("yarn", "1.22.22", "yarn --silent workspaces info"), ("bun", "4.1.0", None)]
+
+    def test_every_package_manager_lists_the_same_public_packages(self):
+        existing = [n for n, _, _ in self.MIXED]
+        for manager, yarn, command in self.MANAGERS:
+            for profile in (True, False):  # the profile names the manager, or the lockfile does
+                with self.subTest(manager=manager, yarn=yarn, profile=profile):
+                    r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], self.MIXED, existing=existing, manager=manager, profile=profile, yarn=yarn)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(sorted(re.findall(r"would publish (\S+@\S+) \(", r.stdout)), ["@x/a@1.0.0", "c@3.1.0"])
+                    self.assertIn(f"package manager: {manager}", r.stdout)
+                    if command:
+                        self.assertIn(command, log)
+                    self.assertFalse(self.real(log))
+
+    def test_each_package_manager_publishes_with_its_own_command(self):
+        one = [("a", "1.0.0", False)]
+        npmjs = "https://registry.npmjs.org/"
+        wanted = {("pnpm", "4.1.0"): f"pnpm publish --no-git-checks --registry {npmjs}", ("npm", "4.1.0"): f"npm publish --registry {npmjs}",
+                  ("bun", "4.1.0"): f"bun publish --registry {npmjs}", ("yarn", "4.1.0"): f"yarn npm publish (registry {npmjs})",
+                  ("yarn", "1.22.22"): f"yarn publish --non-interactive --new-version 1.0.0 --no-git-tag-version --registry {npmjs}"}
+        for (manager, yarn), command in wanted.items():
+            with self.subTest(manager=manager, yarn=yarn):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], manager=manager, yarn=yarn)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(command, log)
+                self.assertEqual(len(self.real(log)), 1)
+
+    def test_trust_all_lists_through_the_same_manager(self):
+        for manager, yarn, _ in self.MANAGERS:
+            with self.subTest(manager=manager, yarn=yarn):
+                r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], self.MIXED, existing=["@x/a", "c"], manager=manager, yarn=yarn)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(sorted(re.findall(r"would run: npm trust github (\S+)", r.stdout)), ["@x/a", "c"])
+
+    def test_a_manager_that_cannot_be_told_stops_the_run(self):
+        def no_lockfile(repo, git):
+            os.remove(os.path.join(repo, "pnpm-lock.yaml"))
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], self.MIXED, profile=False, repo_setup=no_lockfile)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Cannot tell the package manager", r.stderr)
+        self.assertFalse(log)
+
+    def ahead(self, branch="feat/x"):
+        """A repo_setup: a commit on a branch of its own, so HEAD is not the production branch's tip."""
+        def setup(repo, git):
+            git("switch", "-q", "-c", branch)
+            pathlib.Path(repo, "extra.txt").write_text("1")
+            git("add", "-A")
+            git("commit", "-q", "-m", "extra")
+        return setup
+
+    def advance_remote(self, repo, git):
+        """The remote's production branch moves on without this checkout."""
+        other = os.path.join(self.remote + "-other")
+        subprocess.run(["git", "clone", "-q", self.remote, other], check=True, capture_output=True)
+        pathlib.Path(other, "later.txt").write_text("1")
+        for args in (["add", "-A"], ["-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "-m", "later"], ["push", "-q", "origin", "main"]):
+            subprocess.run(["git", "-C", other, *args], check=True, capture_output=True)
+        shutil.rmtree(other)
+
+    def test_a_real_run_publishes_nothing_from_a_dirty_tree_or_the_wrong_branch_and_says_why(self):
+        one = [("a", "1.0.0", False)]
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], dirty=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Nothing was published: the working tree has uncommitted changes", r.stderr)
+        self.assertIn("packages/a/package.json", r.stderr)
+        r, log2 = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], repo_setup=self.ahead())
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(r.stderr, r"Nothing was published: this is feat/x at \w+, and a release is published from the tip of the production branch, main")
+        r, log3 = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], production="release")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not fetch release from origin", r.stderr)
+        r, log4 = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], repo_setup=self.advance_remote)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("which is", r.stderr)  # HEAD is behind the remote's tip: switch to it and pull
+        for each in (log, log2, log3, log4):
+            self.assertFalse([l for l in each if self.is_real(l) or l.startswith("sleep")], each)
+
+    def test_a_new_untracked_file_stops_a_real_run_too(self):
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], existing=["a"], files={"notes.txt": "x"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("uncommitted changes", r.stderr)
+        self.assertIn("?? notes.txt", r.stderr)
+        self.assertFalse(self.real(log))
+        # Claude Code's own worktrees folder does not count.
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], existing=["a"],
+                                 repo_setup=lambda repo, git: (os.makedirs(os.path.join(repo, ".claude", "worktrees", "w")), pathlib.Path(repo, ".claude", "worktrees", "w", "f").write_text("x")))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_production_branch_is_read_from_the_remote_default_branch_and_has_no_fallback(self):
+        one = [("a", "1.0.0", False)]
+        # Without the key there, a real run asks for it, and says where; nothing falls back to the working tree or the remote's HEAD.
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], production=None)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("set `branches.production` in .claude/bht-profile.json on origin/main", r.stderr)
+        self.assertFalse(self.real(log))
+
+        # A profile edited only in the working tree (to name any branch) is not believed: the remote's says `release`
+        # (which does not exist there), so the run refuses even though the local file says main.
+        def edit_local(repo, git):
+            pathlib.Path(repo, ".claude", "bht-profile.json").write_text(json.dumps({"version": 2, "packageManager": "pnpm", "branches": {"production": "main"}}))
+            git("add", "-A")
+            git("commit", "-q", "-m", "edit the profile")
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], production="release", repo_setup=edit_local)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not fetch release from origin", r.stderr)
+        self.assertFalse(self.real(log))
+
+    def test_the_check_is_repeated_before_every_publish_against_the_same_commit(self):
+        two = [("a", "1.0.0", False), ("b", "1.0.0", False)]
+        r, log = self.run_script("npm-publish-batches.sh", ["--batch-size", "1"], two, existing=["a", "b"])
+        self.assertEqual(r.returncode, 0, r.stderr)  # nothing changes, so both publish
+        self.assertEqual(len(self.real(log)), 2)
+        # Publishing the first package leaves a file behind: the second publish is refused, and says how far it got.
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as remote:
+            repo = os.path.realpath(repo)
+            log = os.path.join(bindir, "log")
+            open(log, "w").close()
+            self.make_repo(repo, two, remote=remote)
+            self.fake_tools(bindir, log, repo, two, [], ["a", "b"])
+            self.write_tool(bindir, "pnpm", self.pnpm_stub(log, os.path.join(bindir, "listing.json"), 'touch "%s/left-behind.txt"' % repo))
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["bash", str(find_script("npm-publish-batches.sh")), "--batch-size", "1"], capture_output=True, text=True, env=env, cwd=repo)
+            published = self.real(pathlib.Path(log).read_text().splitlines())
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len(published), 1, published)
+        self.assertRegex(r.stderr, r"Stopped before publishing b@1.0.0 \(1 of 2 done\): the working tree has uncommitted changes")
+        # The same when the remote's production branch moves on, or HEAD does, between two publishes.
+        for moves in ("remote", "head"):
+            with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as remote:
+                repo = os.path.realpath(repo)
+                self.remote = remote
+                log = os.path.join(bindir, "log")
+                open(log, "w").close()
+                git = self.make_repo(repo, two, remote=remote)
+                self.fake_tools(bindir, log, repo, two, [], ["a", "b"])
+                step = ("git -C %s -c user.email=noreply@example.test -c user.name=T commit -q --allow-empty -m moved" % repo if moves == "head" else
+                        "git -C %s -c user.email=noreply@example.test -c user.name=T commit -q --allow-empty -m moved && git -C %s push -q origin main && git -C %s reset -q --hard HEAD~1" % (repo, repo, repo))
+                self.write_tool(bindir, "pnpm", self.pnpm_stub(log, os.path.join(bindir, "listing.json"), step))
+                env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+                r = subprocess.run(["bash", str(find_script("npm-publish-batches.sh")), "--batch-size", "1"], capture_output=True, text=True, env=env, cwd=repo)
+                published = self.real(pathlib.Path(log).read_text().splitlines())
+                self.assertEqual(r.returncode, 1, moves)
+                self.assertEqual(len(published), 1, (moves, published))
+                self.assertRegex(r.stderr, r"Stopped before publishing b@1.0.0 \(1 of 2 done\): (HEAD moved from|main on the remote moved from)", moves)
+
+    def test_a_folder_that_is_not_a_checkout_publishes_nothing(self):
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], existing=["a"],
+                                 repo_setup=lambda repo, git: shutil.rmtree(os.path.join(repo, ".git")))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not a git checkout", r.stderr)
+        self.assertFalse(self.real(log))
+
+    def test_a_dry_run_lists_and_says_what_a_real_run_would_refuse(self):
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], [("a", "1.0.0", False)], existing=["a"], repo_setup=self.ahead())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would publish a@1.0.0", r.stdout)
+        self.assertIn("Note: a real run would publish nothing: this is feat/x", r.stdout)
+
+    def test_the_trust_script_shows_its_list_and_applies_the_same_guard(self):
+        pkgs = [("a", "1.0.0", False), ("b", "1.0.0", False)]
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], files={"notes.txt": "x"})
+        self.assertEqual(r.returncode, 1)
+        # The checkout is checked before any package manager runs, so nothing was listed or asked.
+        self.assertEqual([l for l in log if l.startswith(("pnpm", "npm", "yarn", "bun"))], [])
+        self.assertIn("Nothing was changed: the working tree has uncommitted changes", r.stderr)
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], production=None)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("branches.production", r.stderr)
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], repo_setup=self.ahead())
+        self.assertEqual(r.returncode, 1)
+        for each in (log,):
+            self.assertFalse([l for l in each if l.startswith("npm trust")])
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"], repo_setup=self.ahead())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Note: a real run would change nothing", r.stdout)
+        self.assertEqual(r.stdout.count("would run: npm trust"), 2)
+        # A package that goes elsewhere is not an npmjs setting.
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], registry="https://npm.example.test/")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a trusted publisher is an npmjs setting", r.stderr)
+        self.assertFalse([l for l in log if l.startswith("npm trust")])
+
+    BYPASS = "https://evil.example/a://registry.npmjs.org/"
+
+    def test_only_npmjs_over_https_counts_as_npmjs_and_the_host_is_compared_exactly(self):
+        helper = load("npm-workspace-packages")
+        for url in ["https://registry.npmjs.org/", "https://registry.npmjs.org", "https://REGISTRY.NPMJS.ORG/x", "https://registry.npmjs.org:443/", "https://registry.yarnpkg.com"]:
+            self.assertTrue(helper.is_npmjs(url), url)
+        for url in [self.BYPASS, "http://registry.npmjs.org/", "https://registry.npmjs.org.evil.example/", "https://evil.example/registry.npmjs.org/",
+                    "https://registry.npmjs.org" + chr(64) + "evil.example/", "https://registry.npmjs.org\\" + chr(64) + "evil.example/", "https://user:pw" + chr(64) + "registry.npmjs.org/",
+                    "https://registry.npmjs.org:8443/", "https://registry.npmjs.org /", "registry.npmjs.org", "//registry.npmjs.org/", "", "ftp://registry.npmjs.org/",
+                    "https://evil.example/?x=https://registry.npmjs.org/", "https://evil.example#@registry.npmjs.org/"]:
+            self.assertFalse(helper.is_npmjs(url), url)
+        self.assertTrue(helper.allowed("https://npm.example.test/", ["npm.example.test"]))
+        # A bare host means https: plain http needs the owner to write the scheme.
+        self.assertFalse(helper.allowed("http://127.0.0.1:4873/", ["127.0.0.1:4873"]))
+        self.assertTrue(helper.allowed("http://127.0.0.1:4873/", ["http://127.0.0.1:4873"]))
+        self.assertFalse(helper.allowed("https://127.0.0.1:4873/", ["http://127.0.0.1:4873"]))
+        self.assertFalse(helper.allowed("http://127.0.0.1:4873/", ["http://127.0.0.1:9999"]))
+        self.assertFalse(helper.allowed(self.BYPASS, ["registry.npmjs.org"]))
+        self.assertFalse(helper.allowed("https://npm.example.test.evil.example/", ["npm.example.test"]))
+
+    def test_a_registry_other_than_npmjs_stops_a_real_run_unless_its_host_is_named(self):
+        one = [("a", "1.0.0", False)]
+        for url in (self.BYPASS, "http://registry.npmjs.org/", "https://npm.example.test/"):
+            with self.subTest(url=url):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], registry=url)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(f"a -> {url}", r.stderr)
+                self.assertIn("--registry-ok", r.stderr)
+                self.assertFalse([l for l in log if self.is_real(l) or l.startswith("npm view")], log)
+        # Named by its host, it is published to, with the registry passed on, and still named first.
+        r, log = self.run_script("npm-publish-batches.sh", ["--registry-ok", "npm.example.test"], one, existing=["a"], registry="https://npm.example.test/")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("a -> https://npm.example.test/", r.stdout)
+        self.assertIn("pnpm publish --no-git-checks --registry https://npm.example.test/", log)
+        self.assertIn("npm view a@1.0.0 version --registry https://npm.example.test/", log)
+        # Naming npmjs's own host does not let the bypass string through.
+        r, log = self.run_script("npm-publish-batches.sh", ["--registry-ok", "registry.npmjs.org"], one, existing=["a"], registry=self.BYPASS)
+        self.assertEqual(r.returncode, 1)
+        # A dry run names them and asks nothing of a registry it would refuse.
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["a"], registry=self.BYPASS)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"a -> {self.BYPASS}", r.stderr)
+        self.assertFalse([l for l in log if l.startswith("npm view")])
+        r, _ = self.run_script("npm-publish-batches.sh", ["--registry-ok", "bad host"], one)
+        self.assertEqual(r.returncode, 2)
+
+    def test_the_registry_is_the_one_each_package_resolves_not_the_managers_default(self):
+        two = [("@acme/a", "1.0.0", False), ("b", "1.0.0", False)]
+        names = ["@acme/a", "b"]
+        # A scope's registry in .npmrc (what `npm config get @acme:registry` prints), for npm, pnpm and bun alike.
+        for manager in ("npm", "pnpm", "bun"):
+            with self.subTest(manager=manager):
+                r, log = self.run_script("npm-publish-batches.sh", [], two, existing=names, manager=manager, scoped={"@acme:registry": "https://scoped.example.test/"})
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("@acme/a -> https://scoped.example.test/ (set in `@acme:registry` (npm config get))", r.stderr)
+                self.assertNotIn("b ->", r.stderr)
+                self.assertFalse(self.real(log))
+        # yarn 4's scope entry and its publish registry.
+        r, log = self.run_script("npm-publish-batches.sh", [], two, existing=names, manager="yarn",
+                                 berry_config={"config get npmPublishRegistry": "http://pub.example.test"}, registry="https://registry.npmjs.org/")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("-> http://pub.example.test (set in `npmPublishRegistry` in yarn's configuration)", r.stderr)
+        # publishConfig.registry in the package itself.
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], two, existing=names,
+                                 publish_config={"b": {"publishConfig": {"registry": self.BYPASS}}})
+        self.assertIn(f"b -> {self.BYPASS} (set in `publishConfig.registry` in ", r.stderr)
+        self.assertNotIn("@acme/a ->", r.stderr)
+        # A registry set nowhere else is npmjs, and says nothing; yarn's own name for it is npmjs.
+        for manager, yarn in (("pnpm", "4.1.0"), ("yarn", "4.1.0"), ("yarn", "1.22.22")):
+            r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], two, existing=names, manager=manager, yarn=yarn, registry="https://registry.yarnpkg.com")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Registry:", r.stdout + r.stderr)
+
+    def test_folders_outside_the_repo_and_names_that_are_not_package_names_are_refused(self):
+        helper_path = str(find_script("npm-workspace-packages.py"))
+        one = [("a", "1.0.0", False)]
+        with tempfile.TemporaryDirectory() as outside:
+            os.makedirs(os.path.join(outside, "stranger"))
+            pathlib.Path(outside, "stranger", "package.json").write_text(json.dumps({"name": "stranger", "version": "9.9.9"}))
+
+            def reach_out(repo, git):
+                # A `../` glob in `workspaces`, which bun reads itself.
+                rel = os.path.relpath(os.path.join(outside, "stranger"), repo)
+                pathlib.Path(repo, "package.json").write_text(json.dumps({"name": "root", "private": True, "workspaces": ["packages/*", rel]}))
+                git("add", "-A")
+                git("commit", "-q", "-m", "glob")
+                git("push", "-q", "origin", "main")
+            r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["a"], manager="bun", repo_setup=reach_out)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("is outside this repo", r.stderr)
+            self.assertNotIn("stranger", r.stdout)
+            # A symlinked workspace folder: the manager's listing names the link, and its real place is outside.
+            with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+                repo = os.path.realpath(repo)
+                self.make_repo(repo, one, "pnpm")
+                os.symlink(os.path.join(outside, "stranger"), os.path.join(repo, "packages", "linked"))
+                listing = [{"name": "a", "version": "1.0.0", "path": os.path.join(repo, "packages", "a")},
+                           {"name": "stranger", "version": "9.9.9", "path": os.path.join(repo, "packages", "linked")}]
+                pathlib.Path(bindir, "listing.json").write_text(json.dumps(listing))
+                self.write_tool(bindir, "pnpm", 'if [ "$1" = "-r" ]; then cat "%s"; fi\nif [ "$1 $2" = "config get" ]; then echo undefined; fi\n' % os.path.join(bindir, "listing.json"))
+                self.write_tool(bindir, "npm", 'if [ "$1 $2" = "config get" ]; then echo undefined; fi\n')
+                env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+                r = subprocess.run(["python3", "-I", helper_path, "list", repo], capture_output=True, text=True, env=env)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("is outside this repo", r.stderr)
+                self.assertEqual(r.stdout, "")
+        # A name that could be more than a name never reaches a command line, in either script.
+        for bad in ["x y", "a;touch pwned", "$(touch pwned)", "UPPER", "@scope/", "a/b", "-rf", "@x/a b"]:
+            for script, args in (("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"]), ("npm-publish-batches.sh", ["--dry-run"])):
+                with self.subTest(name=bad, script=script):
+                    r, log = self.run_script(script, args, [(bad, "1.0.0", False)])
+                    self.assertEqual(r.returncode, 1, bad)
+                    self.assertIn("not a valid npm package name", r.stderr)
+                    self.assertFalse([l for l in log if self.is_real(l) or l.startswith(("npm view", "npm trust"))], log)
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], [("a", "1.0.0 && x", False)])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not a valid version", r.stderr)
+
+    def test_the_package_manager_is_read_in_the_installers_order_and_a_missing_tool_is_not_called_npm(self):
+        pkgs = [("a", "1.0.0", False)]
+        # package.json's packageManager is read when the profile has none and there is no lockfile.
+        def no_profile(repo, git):
+            os.remove(os.path.join(repo, ".claude", "bht-profile.json"))
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=["a"], manager="pnpm", package_manager_field="yarn@4.1.0",
+                                 repo_setup=no_profile)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("package manager: yarn", r.stdout)
+        # The profile comes first.
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=["a"], manager="pnpm", package_manager_field="yarn@4.1.0")
+        self.assertIn("package manager: pnpm", r.stdout)
+        # package.json's comes before the lockfile.
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=["a"], manager="pnpm", profile=False, package_manager_field="bun@1.1.0")
+        self.assertIn("package manager: bun", r.stdout)
+        # A manager that is not installed is named, and is not called npm.
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as bindir:
+            repo = os.path.realpath(repo)
+            self.make_repo(repo, pkgs, "yarn", True, "main", None, remote)
+            for tool in ("python3", "git", "bash", "env", "sed", "grep", "head", "cat", "mktemp", "rm", "dirname", "cut"):
+                found = shutil.which(tool)
+                if found:
+                    os.symlink(found, os.path.join(bindir, tool))
+            r = subprocess.run([shutil.which("bash"), str(find_script("npm-publish-batches.sh")), "--dry-run"], capture_output=True, text=True,
+                               env={"PATH": bindir, "HOME": repo}, cwd=repo)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("`yarn` is not installed on this computer", r.stderr)
+            self.assertNotIn("npm is not installed", r.stderr)
+
+    def test_a_publishconfig_key_the_script_does_not_read_is_refused_and_named(self):
+        one = [("@acme/a", "1.0.0", False)]
+        for key in ("@acme:registry", "@other:registry", "registry-extra", "exports", "bin", "directory"):
+            for script, args in (("npm-publish-batches.sh", []), ("npm-publish-batches.sh", ["--dry-run"]), ("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"])):
+                with self.subTest(key=key, script=script, args=args):
+                    r, log = self.run_script(script, args, one, existing=["@acme/a"], publish_config={"@acme/a": {"publishConfig": {key: "https://other.example.test/"}}})
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn(f"`publishConfig.{key}`", r.stderr)
+                    self.assertFalse([l for l in log if self.is_real(l) or l.startswith("npm trust")], log)
+        # The keys it understands pass.
+        keys = {"access": "public", "tag": "next", "provenance": True}
+        r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], publish_config={"@acme/a": {"publishConfig": keys}})
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_config_file_in_a_package_folder_or_between_it_and_the_root_that_names_a_registry_is_refused(self):
+        one = [("@acme/a", "1.0.0", False)]
+        for filename, text in ((".npmrc", "@acme:registry=https://other.example.test/\n"), (".yarnrc.yml", "npmScopes:\n  acme:\n    npmRegistryServer: x\n"),
+                               ("bunfig.toml", "[install.scopes]\n\"@acme\" = \"https://other.example.test/\"\n"), (".yarnrc", "registry \"https://x/\"\n")):
+            for where in (("packages", "@acme_a"), ("packages",)):
+                def setup(repo, git, filename=filename, text=text, where=where):
+                    pathlib.Path(repo, *where, filename).write_text(text)
+                    git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+                with self.subTest(file=filename, where=where):
+                    r, log = self.run_script("npm-publish-batches.sh", [], [("@acme/a", "1.0.0", False)], existing=["@acme/a"], repo_setup=setup, manager="pnpm")
+                    self.assertEqual(r.returncode, 1, r.stderr)
+                    self.assertIn(os.path.join(*where, filename), r.stderr)
+                    self.assertFalse(self.real(log))
+
+        # A file in the package folder that names no registry is not a problem.
+        def quiet(repo, git):
+            pathlib.Path(repo, "packages", "@acme_a", ".npmrc").write_text("save-exact=true\n")
+            git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+        r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], repo_setup=quiet)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_scope_registry_is_passed_on_with_the_default_one_and_the_dry_run_is_checked(self):
+        one = [("@acme/a", "1.0.0", False)]
+        reg = "https://registry.npmjs.org/"
+        for manager, wanted in (("pnpm", f"pnpm --config.@acme:registry={reg} publish --no-git-checks --registry {reg}"),
+                                ("npm", f"npm publish --registry {reg} --@acme:registry={reg}")):
+            with self.subTest(manager=manager):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager=manager)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.real(log), [wanted])
+                # The dry run came first, with the same flags.
+                self.assertLess(log.index(wanted.replace(" publish ", " publish --dry-run ", 1)), log.index(wanted))
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager="bun")
+        self.assertEqual(self.real(log), [f"bun publish --registry {reg}"])
+        self.assertIn(f"bun publish --dry-run --registry {reg}", log)
+        # yarn 1 has no dry run and no flag for a scope: the environment carries it.
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager="yarn", yarn="1.22.22")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(any(f"(env npm_config_@acme:registry={reg})" in l for l in self.real(log)), log)
+        # An unscoped package gets no scope flag.
+        r, log = self.run_script("npm-publish-batches.sh", [], [("a", "1.0.0", False)], existing=["a"], manager="npm")
+        self.assertEqual(self.real(log), [f"npm publish --registry {reg}"])
+
+    def test_a_publish_stops_when_the_dry_run_names_another_registry_than_the_checked_one(self):
+        one = [("@acme/a", "1.0.0", False)]
+        for manager in ("pnpm", "npm", "bun"):
+            with self.subTest(manager=manager):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager=manager,
+                                         extra_env={"DRY_TARGET": "https://elsewhere.example.test/"})
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("would be published to https://elsewhere.example.test/, not to https://registry.npmjs.org/", r.stderr)
+                self.assertFalse(self.real(log), log)
+        # A dry run that names no registry is not taken as a yes.
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager="npm", extra_env={"DRY_TARGET": "none"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Could not tell where @acme/a would be published", r.stderr)
+
+    def test_yarn_4_is_read_again_with_the_publish_environment_and_a_scope_that_wins_is_caught(self):
+        helper = str(find_script("npm-workspace-packages.py"))
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            repo = os.path.realpath(repo)
+            self.make_repo(repo, [("@acme/a", "1.0.0", False)], "yarn")
+            folder = os.path.join(repo, "packages", "@acme_a")
+            # This yarn lets the scope's publish registry win over the environment's, as yarn 4.5 does.
+            self.write_tool(bindir, "yarn", 'case "$*" in\n  "--version") echo 4.5.0 ;;\n'
+                            '  "config get npmScopes --json") echo \'{"acme":{"npmPublishRegistry":"https://scope.example.test/"}}\' ;;\n'
+                            '  "config get npmPublishRegistry") echo "${YARN_NPM_PUBLISH_REGISTRY:-null}" ;;\n  *) echo null ;;\nesac\n')
+            self.write_tool(bindir, "npm", "echo undefined\n")
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["python3", "-I", helper, "verify", repo, folder, "https://registry.npmjs.org/"], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("would be published to https://scope.example.test/", r.stderr)
+            r = subprocess.run(["python3", "-I", helper, "verify", repo, folder, "https://scope.example.test/"], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_every_form_that_sets_a_bun_scope_registry_is_read_and_without_a_toml_parser_unknown_forms_are_refused(self):
+        helper = load("npm-workspace-packages")
+        forms = {
+            "table": '[install.scopes]\n"@acme" = { url = "https://a.example.test/", token = "x" }\n',
+            "string": '[install.scopes]\n"@acme" = "https://a.example.test/"\n',
+            "inline": '[install]\nscopes = { "@acme" = "https://a.example.test/" }\n',
+            "inline table value": '[install]\nscopes = { "@acme" = { url = "https://a.example.test/" } }\n',
+            "dotted": '[install]\nscopes."@acme" = "https://a.example.test/"\n',
+            "dotted from the top": 'install.scopes."@acme" = { url = "https://a.example.test/" }\n',
+            "own table": '[install.scopes."@acme"]\nurl = "https://a.example.test/"\n',
+        }
+        def read(text, parser=True):
+            with tempfile.TemporaryDirectory() as root:
+                pathlib.Path(root, "bunfig.toml").write_text(text)
+                saved = sys.modules.get("tomllib", "absent")
+                if not parser:
+                    sys.modules["tomllib"] = None
+                try:
+                    return helper.bunfig(root, "@acme")
+                finally:
+                    if saved == "absent":
+                        sys.modules.pop("tomllib", None)
+                    else:
+                        sys.modules["tomllib"] = saved
+        if sys.version_info >= (3, 11):
+            for label, text in forms.items():
+                with self.subTest(form=label):
+                    self.assertEqual([url for url, _ in read(text)], ["https://a.example.test/"])
+            self.assertEqual([url for url, _ in read('[install]\nregistry = { url = "https://d.example.test/" }\n')], ["https://d.example.test/"])
+        # Without a parser, the two plain forms are read and every other form is refused, never read as "no registry".
+        for label in ("table", "string"):
+            self.assertEqual([url for url, _ in read(forms[label], parser=False)], ["https://a.example.test/"], label)
+        for label in ("inline", "inline table value", "dotted", "dotted from the top", "own table"):
+            with self.subTest(form=label, parser=False), self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    read(forms[label], parser=False)
+        self.assertEqual(read("[run]\nshell = \"bun\"\n", parser=False), [])
+
+    def test_a_registry_ok_host_means_https_unless_the_owner_writes_http(self):
+        one = [("a", "1.0.0", False)]
+        r, log = self.run_script("npm-publish-batches.sh", ["--registry-ok", "npm.example.test"], one, existing=["a"], registry="http://npm.example.test/")
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(self.real(log))
+        r, log = self.run_script("npm-publish-batches.sh", ["--registry-ok", "http://npm.example.test"], one, existing=["a"], registry="http://npm.example.test/")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_checkout_is_checked_before_any_package_manager_runs_and_the_environment_cannot_redirect_git(self):
+        one = [("a", "1.0.0", False)]
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], files={"notes.txt": "x"})
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual([l for l in log if l.startswith(("pnpm", "npm", "yarn", "bun"))], [], log)
+        # A GIT_DIR in the environment points at another repository, which is clean and at its own tip: it is not what is checked.
+        with tempfile.TemporaryDirectory() as other:
+            subprocess.run(["git", "init", "-q", "-b", "main", other], check=True, capture_output=True)
+            r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], files={"notes.txt": "x"},
+                                     extra_env={"GIT_DIR": os.path.join(other, ".git"), "GIT_WORK_TREE": other})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("uncommitted changes", r.stderr)
+
+    def test_a_package_json_that_is_a_link_out_of_the_repo_is_refused_and_a_committed_yarn_release_is_named(self):
+        helper_path = str(find_script("npm-workspace-packages.py"))
+        with tempfile.TemporaryDirectory() as outside, tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            repo = os.path.realpath(repo)
+            self.make_repo(repo, [("a", "1.0.0", False)], "pnpm")
+            pathlib.Path(outside, "package.json").write_text(json.dumps({"name": "stranger", "version": "9.9.9"}))
+            os.remove(os.path.join(repo, "packages", "a", "package.json"))
+            os.symlink(os.path.join(outside, "package.json"), os.path.join(repo, "packages", "a", "package.json"))
+            listing = [{"name": "a", "version": "1.0.0", "path": os.path.join(repo, "packages", "a")}]
+            pathlib.Path(bindir, "listing.json").write_text(json.dumps(listing))
+            self.write_tool(bindir, "pnpm", 'if [ "$1" = "-r" ]; then cat "%s"; fi\nif [ "$1 $2" = "config get" ]; then echo undefined; fi\n' % os.path.join(bindir, "listing.json"))
+            self.write_tool(bindir, "npm", 'echo undefined\n')
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+            r = subprocess.run(["python3", "-I", helper_path, "list", repo], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("is a symbolic link to", r.stderr)
+        def committed(repo, git):
+            pathlib.Path(repo, ".yarnrc.yml").write_text('yarnPath: ".yarn/releases/yarn-4.5.0.cjs"\n')
+            git("add", "-A"); git("commit", "-q", "-m", "yarn"); git("push", "-q", "origin", "main")
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], [("a", "1.0.0", False)], existing=["a"], manager="yarn", repo_setup=committed)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(".yarn/releases/yarn-4.5.0.cjs", r.stdout)
+        self.assertIn("runs the release file this repo commits", r.stdout)
+
+    def test_an_offline_registry_gives_one_short_line_and_an_untracked_lockfile_is_named(self):
+        one = [("a", "1.0.0", False)]
+        stack = ("if [ \"$1 $2\" = \"config get\" ]; then echo undefined; fi\n"
+                 "if [ \"$1\" = view ]; then printf 'npm error code ENOTFOUND\\nnpm error syscall getaddrinfo\\nnpm error at foo (stack)\\n' >&2; exit 1; fi\nexit 0\n")
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, npm_body=stack)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Could not reach the registry to ask whether a@1.0.0 is published (are you offline?)", r.stderr)
+        self.assertIn("A dry run needs the registry to be reachable", r.stderr)
+        self.assertNotIn("syscall", r.stderr)
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["a"], files={"package-lock.json": "{}"}, manager="npm")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("package-lock.json", r.stderr)
+        self.assertIn("this repo does not commit one", r.stderr)
+
+    def test_the_skill_says_the_batch_pace_is_from_experience_and_why_it_is_kept(self):
+        skill = " ".join(self.text("skills/npm-publishing/SKILL.md").split())
+        for phrase in ["not a limit npm documents", "learned from experience", "costs minutes", "which costs days"]:
+            self.assertIn(phrase, skill, phrase)
+        self.assertNotIn("npm locks accounts that publish too fast", skill)
+        versions = " ".join(self.text("skills/ci-cd-standards/SKILL.md").split())
+        self.assertIn("a safe pace learned from experience, not a limit npm documents", versions)
+        extras = " ".join((EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text().split())
+        self.assertIn("a safe pace learned from experience, not a limit npm documents", extras)
 
     def test_it_loads_when_the_repo_publishes(self):
         t = self.text("templates/CLAUDE.md.template")

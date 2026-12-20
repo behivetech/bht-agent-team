@@ -24,7 +24,7 @@ The team is opinionated on purpose: code then reads the same whichever agent wro
 
 | Group | What it asks for | Why |
 | --- | --- | --- |
-| `styling` | A component's styles are one block with BEM class names, design tokens only, no inline styles | One definition per component keeps class names from drifting, and a token is how one theme change reaches every page |
+| `styling` | A component's styles are one block, built to CSS with BEM class names on the web and to native styles on React Native, design tokens only, no inline styles | One definition per component keeps class names from drifting, and a token is how one theme change reaches every page |
 | `atomicLevels` | Atoms, molecules, organisms, templates, pages; a component imports only from its own level or below | An upward import makes a small component drag a large one into every page |
 | `codeShape` | Control flow, function and file limits, naming, a comment on every export | Code reads the same whichever agent wrote it |
 | `backendLayout` | A service split by business component into three layers that depend one way | A rule change touches one component, and business rules test without a database |

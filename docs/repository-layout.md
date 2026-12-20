@@ -15,13 +15,14 @@ plugins/bht-team/                   the core plugin
 plugins/bht-team-extras/            the optional extras plugin (it depends on bht-team)
   .claude-plugin/plugin.json        its manifest, at the same version
   mcp/, .mcp.json                   the bht-cli MCP server and its registration
-  scripts/                          codex-review, repo-profile, project-sync, vendoring, setup-project, the npm publishing helpers, issue-labels, the update notice
+  scripts/                          codex-review, repo-profile, project-sync, setup-project, the npm publishing helpers and their workspace lister, issue-labels, the update notice
   skills/extras-scripts/            where those scripts are, for the core plugin's agents and skills
   installer/                        the `npx @behivetech/agent-team` installer and its tests
   cloud/                            the cloud environment's setup script and notes
 package.json                        the installer's npm package; it ships both plugins' files
+scripts/                            release-check.sh, the tests run as the release runner will (`npm run test:release`); not part of the npm package
 tests/                              the Python tests of both plugins and of this layout (`npm run test:all`)
-.github/workflows/                  release-installer.yml publishes the installer to npmjs with trusted publishing
+.github/workflows/                  release-installer.yml tests on a tag or by hand, and publishes the installer to npmjs on a tag with trusted publishing
 LICENSE, CHANGELOG.md               MIT; what changed in each release
 SECURITY.md                         how to report a vulnerability in the plugin privately
 PRIVACY.md                          what the plugins read, where they send it, and every network call they make

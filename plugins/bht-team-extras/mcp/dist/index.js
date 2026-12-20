@@ -36801,11 +36801,15 @@ function repoSlug(given) {
 function allowedProjectOwners() {
   return (process.env.BHT_CLI_ALLOWED_PROJECT_OWNERS ?? "").split(/[\s,]+/).filter(Boolean).map((owner) => owner.toLowerCase());
 }
-function humanOnlyLabels() {
-  let names = FALLBACK_HUMAN_ONLY;
-  if (existsSync(LABELS_FILE)) {
-    const labels = JSON.parse(readFileSync(LABELS_FILE, "utf8"));
-    names = labels.filter((label) => label.humanOnly).map((label) => label.name);
+function humanOnlyLabels(file2 = LABELS_FILE) {
+  const names = [...FALLBACK_HUMAN_ONLY];
+  if (existsSync(file2)) {
+    const labels = JSON.parse(readFileSync(file2, "utf8"));
+    for (const label of labels) {
+      if (label.humanOnly && !names.includes(label.name)) {
+        names.push(label.name);
+      }
+    }
   }
   return names;
 }

@@ -12,7 +12,7 @@
     {
       "name": "bht-team-extras",
       "source": "./plugins/bht-team-extras",
-      "description": "Optional tools for the bht-team plugin that need programs on your computer: the bht-cli MCP server (GitHub over REST, Project placement, the repo profile), the second opinion (Codex, in a Docker container if you choose, or a command), the installer and repo vendoring, the cloud setup script and the npm publishing helpers.",
+      "description": "Optional tools for the bht-team plugin that need programs on your computer: the bht-cli MCP server (GitHub over REST, Project placement, the repo profile), the second opinion (Codex, in a Docker container if you choose, or a command), the installer that puts a copy of the team in a repo, the cloud setup script and the npm publishing helpers.",
       "category": "workflow"
     }
   ]

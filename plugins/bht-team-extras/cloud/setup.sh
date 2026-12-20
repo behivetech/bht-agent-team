@@ -2,8 +2,7 @@
 # Setup script for the Claude Code cloud environment (claude.ai/code -> Environments -> Setup script).
 # Runs once per environment build and is cached when it finishes in about five minutes.
 #
-# The agents, skills and hooks come from the repo's own .claude/ folder (put there by the bht-team-extras
-# plugin's installer or plugins/bht-team-extras/scripts/vendor-into-repo.sh), so nothing is cloned here.
+# The agents, skills and hooks come from the repo's own .claude/ folder (put there by `npx @behivetech/agent-team init`), so nothing is cloned here.
 # This script only installs the project's dependencies and the Playwright browser so the first turn is fast.
 #
 # Network secret (added after the environment exists): the Vercel protection bypass for *.vercel.app

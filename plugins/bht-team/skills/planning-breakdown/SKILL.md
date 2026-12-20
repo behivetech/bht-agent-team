@@ -27,7 +27,7 @@ Rules:
 - **A small Feature is the PR.** A Feature with Tasks directly under it and no Stories is built the same way: it is one PR, with the full body and the gate labels.
 - **Tasks chunk a large PR.** A normal Story needs no Tasks. When a Story (or small Feature) is large, Tasks break its one PR into smaller chunks: each Task is one commit, or a short run of commits, in that PR, so the work can be built, reviewed and resumed piece by piece. A Task carries no gate labels and is never run on its own. The builder works the Tasks in order, commits each with its number (`feat(#123): ...`), and the parent's PR closes them all with one `Closes #n` line per Task. A step too small to track at all is a checklist line in the parent's body instead.
 - **Containers.** An Epic, and a Feature with Stories, are never built directly; they are done when their children are closed.
-- **The follow-up of a review** (work-issue, "The follow-up issue") is a Story: it is one PR and carries `ready`. It sits under the Feature of the issue it came from, or, when that issue is a Feature or has no parent, under the Epic or under nothing. That is the one Story allowed directly under an Epic or with no parent, because it holds what one review deferred and belongs to no single Feature's plan.
+- **The follow-up of a review** (work-issue, `follow-up-issue.md`) is a Story: it is one PR and carries `ready`. It sits under the Feature of the issue it came from, or, when that issue is a Feature or has no parent, under the Epic or under nothing. That is the one Story allowed directly under an Epic or with no parent, because it holds what one review deferred and belongs to no single Feature's plan.
 - **Bugs** are their own type. A bug sits under the Feature or Story it breaks when there is one, or stands alone.
 - **Slice by what the user gets, not by layer.** No "backend Story" and "frontend Story" for the same capability. A Task may be one layer when it is a genuine step, such as a migration or a shared package.
 
@@ -57,7 +57,7 @@ The four types work in any tracker; only the way an issue carries its type diffe
 
 The default is that each Story branch starts from the base branch and its PR merges straight into it. A feature branch is the exception, chosen per Feature or Epic.
 
-A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this as "child pull requests into a feature branch": a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run once, on the final PR into the base.
+A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this (work-issue, `child-prs.md`, "Child pull requests into a feature branch"): a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run once, on the final PR into the base.
 
 Use one for either of two reasons:
 
@@ -81,6 +81,7 @@ A board is a view over issues, for people. On GitHub it is a Project, which can 
 
 The repo's CLAUDE.md holds the map under `## Projects`: each project's name, its `owner/number` (from its address), which modules or paths it covers, and the milestone names in use. Read it first and place work only where it says.
 
+- **`Projects: none` is a choice.** This is the one definition of the marker: a line under `## Projects` that is exactly `- Projects: none`, with nothing before or after it on the line; any other text (`- Projects: none-yet`) is not the choice. The repo then plans without a board: place nothing, say nothing about it, and never point to a guide as if something were missing. It is read like `Component registry: off`, as an answer.
 - **No board named, plan anyway.** When the section is missing, or still holds the template's placeholder, the repo names no board. Say so once, in one line ("This repo names no board, so nothing is placed on one"), and go on: do not stop and do not ask. Never guess a board from the owner's list of Projects. The owner names one in `## Projects` whenever they want one (setup-project writes it), and planning places new issues from then on.
 - **Placement is `place-on-board`**, an optional operation of the seams skill: one call per board per batch, at most 100 issues, with the board fields to set on every issue (such as `Status: Todo`). With the extras server it works in every session; without it, it runs through `gh` on a computer. Anywhere else it cannot be done, so it is skipped, and your report lists the issues, the board they belong on and how to place them later: from a session on a computer where `gh` is signed in with the `project` scope, with the extras plugin, or by hand on the board. It is never skipped silently, and a skipped placement never stops planning.
 

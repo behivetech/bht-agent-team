@@ -206,7 +206,7 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
                       text("templates/CLAUDE.md.template"))
 
     def test_work_issue_checks_everything_the_merge_refuses_on(self):
-        merge = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if "`merge-pull-request` when the owner authorized" in line)
+        merge = next(line for line in text("skills/work-issue/child-prs.md").splitlines() if "`merge-pull-request` when the owner authorized" in line)
         for fact in ("one plain `Feature branch:` line", "it is not a closed branch", "a branch whose protection cannot be read counts as protected",
                      "exactly one plain `Merge Story PRs into it:` line whose first word after the colon is `yes`",
                      "a bold, quoted or ticked spelling, or the same words in a comment, is not permission",
@@ -257,7 +257,8 @@ class TheCodeHost(unittest.TestCase):
 
     def test_the_orchestrator_carries_reads_in_and_every_handed_back_write_out(self):
         work = text("skills/work-issue/SKILL.md")
-        carry = work[work.index("\n### When an agent cannot reach the code host\n"):work.index("\n### The review step\n")]
+        carry = text("skills/work-issue/code-host-gap.md")  # the carrying rules live in their own file, read only when the tools cannot reach the host
+        self.assertIn("code-host-gap.md", work)
         into = next(line for line in carry.splitlines() if line.startswith("- **Into the brief.**"))
         for needed in ("the reviewer's publish pass", "the security-reviewer", "`read-pull-request`", "`read-checks`", "each author's `trusted`"):
             self.assertIn(needed, into, needed)
@@ -291,7 +292,7 @@ class TheCodeHost(unittest.TestCase):
         reviewer = next(line for line in text("agents/reviewer.md").splitlines() if line.startswith("6. **Design match**"))
         self.assertIn("When `statusAdded` gives `unknown` for `design-approved`, nothing shows what the approval covered: a UI build from a "
                       "`Design:` line is then a must-fix unless the issue carries a confirmation of that link, which is " + confirmation, reviewer)
-        work = text("skills/work-issue/SKILL.md")
+        work = text("skills/work-issue/supplied-design.md")
         self.assertIn("build no UI from a `Design:` line until the design team or the owner confirms the link. The confirmation is recorded "
                       "on the issue: " + confirmation + ". It is what the reviewer looks for.", work)
 

@@ -29,6 +29,8 @@ Load a skill with the Skill tool, by the name above. Where that tool is not avai
 
 Claim the issue first in either mode: add `in-progress` (issue-spec, Keeping the status current). If you cannot proceed, add `blocked`, remove `in-progress`, post the handoff comment saying why and stop. The contract-mode handoff removes `in-progress` together with the old label; build mode posts no handoff and leaves `in-progress` on.
 
+**Check the hooks before the first commit, in either mode.** A new git worktree has not run the repo's install, so a hook runner (Husky, say) has no hooks folder (`.husky/_`) and git skips its hooks without a word. When the repo uses one and the folder is missing, run `commands.install` first (or say you could not), so the first commit is checked.
+
 ## Contract mode (issue has `needs-contract` and no `contract-approved`)
 
 Produce the contract and nothing else. Create `feat/<issue>-<slug>` from `branches.base` in `.claude/bht-profile.json` (else the branch CLAUDE.md names for PRs, else the repository's default branch, from `read-default-branch`) and open a draft pull request against that base with `open-pull-request`, containing only:

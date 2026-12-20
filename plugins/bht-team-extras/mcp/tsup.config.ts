@@ -8,7 +8,7 @@ export default defineConfig({
   dts: false,
   sourcemap: false,
   clean: true,
-  // Unlike dev-tasks-mcp, every dependency is bundled: the plugin and the vendored copies in
+  // Unlike dev-tasks-mcp, every dependency is bundled: the plugin and the copies `init` makes in
   // each repo run dist/index.js with no node_modules beside it. dist/ is committed for that reason.
   noExternal: [/.*/],
   banner: {

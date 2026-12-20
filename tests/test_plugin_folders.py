@@ -194,12 +194,12 @@ class TheCoreNeedsNothingFromTheExtras(unittest.TestCase):
         self.assertIn("the App path below needs the same guard, so it is not tried", reviewer)
         npm = (CORE / "skills" / "npm-publishing" / "SKILL.md").read_text()
         self.assertIn("without it, use the website", npm)
-        self.assertIn("without that plugin, or in a repo on another manager, publish the same way by hand", npm)
+        self.assertIn("Without that plugin, publish the same way by hand", npm)
         self.assertIn("Only when they plan from cloud sessions with the extras plugin", (CORE / "skills" / "setup-project" / "repo-setup.md").read_text())
 
 
 class ThePluginsMeet(unittest.TestCase):
-    """Both installed: the server's tools, the Codex second opinion and vendoring work as before."""
+    """Both installed: the server's tools, the Codex second opinion and the repo copy work as before."""
 
     def test_the_marketplace_lists_both_folders(self):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
@@ -238,8 +238,9 @@ class ThePluginsMeet(unittest.TestCase):
             self.assertNotIn("mcp__plugin_bht-team_bht-cli__", text, path)
             grants += text.count(prefix)
         self.assertGreaterEqual(grants, 10)
-        self.assertNotIn("mcp__plugin_bht-team_bht-cli__", (EXTRAS / "scripts" / "vendor-into-repo.sh").read_text())
-        self.assertIn("s/mcp__plugin_bht-team-extras_bht-cli__/mcp__bht-cli__/g", (EXTRAS / "scripts" / "vendor-into-repo.sh").read_text())
+        copy = (EXTRAS / "installer" / "lib" / "team.mjs").read_text()
+        self.assertNotIn("mcp__plugin_bht-team_bht-cli__", copy)
+        self.assertIn('.replaceAll("mcp__plugin_bht-team-extras_bht-cli__", "mcp__bht-cli__")', copy)
 
     def test_the_skills_that_use_the_seams_grant_them(self):
         for name in ["plan-epic", "plan-feature", "refine-issue", "audit-planning", "status", "qa-release", "work-issue"]:
@@ -274,12 +275,13 @@ class ThePluginsMeet(unittest.TestCase):
             for mention in re.findall(r"bht-team-extras:([\w-]+)", path.read_text()):
                 self.assertTrue((EXTRAS / "skills" / mention / "SKILL.md").is_file(), (path, mention))
 
-    def test_vendoring_reads_the_core_beside_it(self):
-        script = (EXTRAS / "scripts" / "vendor-into-repo.sh").read_text()
-        self.assertIn('CORE="$(cd "$HERE/../bht-team"', script)
-        for each in ['"$CORE"/agents/*.md', '"$CORE"/skills/*/ "$HERE"/skills/*/', '"$CORE"/scripts/*.sh "$HERE"/scripts/*.sh "$HERE"/scripts/*.py',
-                     '"$CORE/hooks/hooks.json"', '"$HERE/mcp/dist/index.js"']:
-            self.assertIn(each, script)
+    def test_the_copy_reads_the_core_beside_it(self):
+        run = (EXTRAS / "installer" / "lib" / "run.mjs").read_text()
+        self.assertIn('export const CORE_ROOT = join(PACKAGE_ROOT, "plugins", "bht-team");', run)
+        team = (EXTRAS / "installer" / "lib" / "team.mjs").read_text()
+        for each in ['join(CORE_ROOT, "agents")', 'skillsIn(CORE_ROOT), ...skillsIn(EXTRAS_ROOT)', 'scriptsOf(CORE_ROOT, own), ...scriptsOf(EXTRAS_ROOT, extra)',
+                     'own("hooks/hooks.json")', 'extra("mcp/dist/index.js")']:
+            self.assertIn(each, team)
 
 
 class TheRepoDocsNameFilesThatExist(unittest.TestCase):
@@ -314,28 +316,34 @@ class TheRepoDocsNameFilesThatExist(unittest.TestCase):
         self.assertTrue((ROOT / link).is_dir(), link)
 
 
-class VendoringBothPlugins(unittest.TestCase):
-    """vendor-into-repo.sh, end to end: both plugins off in the repo, and the extras skill under a name of its own."""
+class TheCopyHasBothPlugins(unittest.TestCase):
+    """`init`, end to end: the extras plugin's skill and server are in the repo's copy under names of their own."""
 
-    @unittest.skipUnless((EXTRAS / "mcp" / "dist" / "index.js").is_file(), "mcp/dist/index.js not built")
-    def test_a_vendored_repo_turns_both_plugins_off_and_keeps_its_own_scripts_skill(self):
+    @unittest.skipUnless((EXTRAS / "mcp" / "dist" / "index.js").is_file() and shutil.which("node"), "mcp/dist/index.js not built, or no node")
+    def test_a_copy_carries_the_extras_skill_the_server_and_leaves_the_repos_own_skill(self):
         import tempfile
         with tempfile.TemporaryDirectory() as repo:
-            subprocess.run(["git", "init", "-q", repo], check=True)
+            git = lambda *args: subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True)
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "noreply@example.test")
+            git("config", "user.name", "T")
             own = pathlib.Path(repo, ".claude", "skills", "scripts", "SKILL.md")
             own.parent.mkdir(parents=True)
             own.write_text("---\nname: scripts\ndescription: the repo's own\n---\n")
-            r = subprocess.run(["bash", str(EXTRAS / "scripts" / "vendor-into-repo.sh"), repo], capture_output=True, text=True, timeout=120)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            settings = json.loads(pathlib.Path(repo, ".claude", "settings.json").read_text())
-            self.assertEqual(settings["enabledPlugins"], {"bht-team@bht-agent-team": False, "bht-team-extras@bht-agent-team": False})
+            git("add", "-A")
+            git("commit", "-q", "-m", "first")
+            env = {**os.environ, "HOME": repo, "CLAUDE_CONFIG_DIR": os.path.join(repo, "config")}
+            r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=repo, capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertIn("the repo's own", own.read_text())
-            copied = pathlib.Path(repo, ".claude", "skills", "extras-scripts", "SKILL.md").read_text()
-            self.assertIn("name: extras-scripts", copied)
-            self.assertIn("${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/codex-review.sh", copied)
-            reviewer = pathlib.Path(repo, ".claude", "agents", "reviewer.md").read_text()
-            self.assertIn("`extras-scripts` skill gives", reviewer.replace("the extras plugin's `extras-scripts`", "`extras-scripts`"))
+            copied = pathlib.Path(repo, ".claude", "skills", "bht-extras-scripts", "SKILL.md").read_text()
+            self.assertIn("name: bht-extras-scripts", copied)
+            self.assertIn("${CLAUDE_PROJECT_DIR}/.claude/bht/scripts/codex-review.sh", copied)
+            reviewer = pathlib.Path(repo, ".claude", "agents", "bht", "bht-reviewer.md").read_text()
+            self.assertIn("`bht-extras-scripts` skill gives", reviewer)
             self.assertNotIn("bht-team-extras:", reviewer)
+            self.assertTrue(pathlib.Path(repo, ".claude", "bht", "mcp", "bundle", "index.js").is_file())
+            self.assertEqual(json.loads(pathlib.Path(repo, ".mcp.json").read_text())["mcpServers"]["bht-cli"]["args"], ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"])
 
 
 class TheExtrasScriptsHandover(unittest.TestCase):

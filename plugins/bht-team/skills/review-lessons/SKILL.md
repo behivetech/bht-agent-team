@@ -8,7 +8,7 @@ user-invocable: false
 
 Every entry here is a defect that reached a second reviewer after the team's own reviewer had passed the pull request, in the agent team's own repository and the repos it was first used on. They are the checks the reviewer is demonstrably weakest at, and they apply to any repo. Run each one that applies to the diff, deliberately, before writing the review; do not rely on noticing them while reading.
 
-How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review. In any other repo the line goes into the handoff instead (work-issue, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
+How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review. In any other repo the line goes into the handoff instead (work-issue, `follow-up-issue.md`, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
 
 ## Who controls the input
 
@@ -90,7 +90,7 @@ For every native component in the diff, check the web habit it relies on still h
 - A list read with a cap silently drops the newest items when the API returns oldest first; read to the end or say it was truncated. [github.ts]
 - A fallback default (`main`, `npm`) is a claim about the repo; derive it (the remote's default branch, a manifest or lockfile) or leave it unset. [backend.md, repo-profile.py]
 - A shared fixed path (`/tmp/report.json`) is a race between concurrent runs; use a per-run name. [setup-project.sh]
-- A file appended to may lack a trailing newline. [vendor-into-repo.sh]
+- A file appended to may lack a trailing newline. [plan.mjs]
 - A check that tells "our packages" from third-party ones decides it from the workspace or the registry config, never from a hardcoded scope prefix.
 
 ## What a source check can see
@@ -115,7 +115,7 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 ## Rules read from the right place
 
 - Rules that govern a PR are read from its base branch; a tool that reads the working tree serves drift checks, never the rules. Additions the PR makes to an inventory are read from the head, with the base as the floor. [reviewer.md, scripts.ts]
-- A file that something outside a vendored copy executes (a launcher, a bundle, a hook) is reviewed, and must match its source at a commit on the source's main branch. [reviewer.md]
+- A file that something outside a repo's own copy of the team executes (a launcher, a bundle, a hook) is reviewed, and must match its source at the release tag the copy's `.claude/bht/manifest.json` names (`v<version>`), once that tag is shown to be a commit on the source's main branch: a tag alone proves nothing, since anyone who can push can make one. [reviewer.md]
 
 ## The description matches the diff
 

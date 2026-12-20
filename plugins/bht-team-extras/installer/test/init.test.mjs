@@ -42,7 +42,7 @@ test("outside a git repository, init stops and says how to start one", async () 
 });
 
 // Claude Code's own untracked worktrees live under .claude/worktrees/: they are not a change init would mix in.
-const dirtyOnly = (dirty) => ({ ...REPO, "git -C /repo status --porcelain": (args) => ({ stdout: args.includes("--untracked-files=no") ? dirty : "?? .claude/worktrees/\n" }) });
+const dirtyOnly = (dirty) => ({ ...REPO, "git -C /repo status --porcelain": (args) => ({ stdout: args.includes("--untracked-files=no") ? dirty : args.includes(".mcp.json") ? "" : "?? .claude/worktrees/\n" }) });
 
 test("untracked .claude/worktrees/ does not stop init", async () => {
   const { code, errors } = await run(["--dry-run"], { programs: dirtyOnly("") });
@@ -158,10 +158,12 @@ test("shared files only get lines added: settings.json keeps every key and hook 
   const stale = JSON.parse(merged.text);
   stale.hooks.Stop = [{ hooks: [{ type: "command", command: `sh "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh` }] }];
   const cleaned = mergeSettings(JSON.stringify(stale), hookGroups());
-  assert.deepEqual(cleaned.dropped, ["Stop gone.sh"]);
+  assert.deepEqual(cleaned.dropped, [`Stop: sh "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" gone.sh`]);
   assert.equal("Stop" in JSON.parse(cleaned.text).hooks, false);
   assert.equal(cleaned.text.includes("gone.sh"), false);
-  assert.match(mergeSettings("{ not json", hookGroups()).error, /isn't valid JSON/);
+  const refused = mergeSettings("{ not json", hookGroups());
+  assert.match(refused.skipped, /not valid JSON.*Nothing in it was changed/s);
+  assert.match(refused.snippet, /"SessionStart"/);
   const plan = buildPlan(fakeSystem({ files: { "/repo/.claude/CLAUDE.md": "# Mine\n", "/repo/.claude/settings.json": "{ not json" } }), "/repo", { version: "1.0.0" });
   assert.equal(plan.entries.find((each) => each.path === ".claude/settings.json").action, "skip");
   assert.equal(plan.entries.find((each) => each.path === ".claude/CLAUDE.md").content, "# Mine\n@bht/STANDARDS.md\n");
@@ -172,7 +174,7 @@ test("a copy made by an earlier release loses its old hook entries when it is up
   const old = ["welcome-once.sh", "update-notice.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"];
   const entry = (script) => ({ type: "command", command: `bash "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" ${script}` });
   const before = { hooks: { SessionStart: [{ matcher: "startup", hooks: [entry(old[0]), entry(old[1])] }], PreToolUse: [{ matcher: "Edit|Write|MultiEdit", hooks: [entry(old[2])] }, { matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }], PostToolUse: [{ matcher: "Edit|Write|MultiEdit", hooks: [entry(old[3])] }, { matcher: "Bash", hooks: [entry(old[4])] }] } };
-  const merged = mergeSettings(JSON.stringify(before), hookGroups());
+  const merged = mergeSettings(JSON.stringify(before, null, 2), hookGroups());
   assert.deepEqual(merged.dropped.map((each) => each.split(" ").pop()).sort(), [...old].sort());
   assert.equal(merged.added.length, 4);
   const commands = Object.values(JSON.parse(merged.text).hooks).flat().flatMap((group) => group.hooks.map((hook) => hook.command));

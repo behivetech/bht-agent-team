@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The bht-team root: the plugin checkout, or `.claude/bht-team` in a vendored repo. Both
+ * The bht-team root: the plugin checkout, or `.claude/bht` in a repo's own copy (made by `agent-team init`). Both
  * src/*.ts and the bundled dist/index.js sit two levels below it.
  */
 export const TEAM_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -120,12 +120,19 @@ export function allowedProjectOwners(): string[] {
     .map((owner) => owner.toLowerCase());
 }
 
-/** Labels only a human may add or remove (the gates), from the team's labels.json. */
-export function humanOnlyLabels(): string[] {
-  let names = FALLBACK_HUMAN_ONLY;
-  if (existsSync(LABELS_FILE)) {
-    const labels = JSON.parse(readFileSync(LABELS_FILE, "utf8")) as LabelDefinition[];
-    names = labels.filter((label) => label.humanOnly).map((label) => label.name);
+/**
+ * Labels only a human may add or remove (the gates): the fixed gates, plus any the team's labels.json marks
+ * humanOnly. The file can only add: in a repo's own copy it is an editable file, so it can never lift a gate.
+ */
+export function humanOnlyLabels(file: string = LABELS_FILE): string[] {
+  const names = [...FALLBACK_HUMAN_ONLY];
+  if (existsSync(file)) {
+    const labels = JSON.parse(readFileSync(file, "utf8")) as LabelDefinition[];
+    for (const label of labels) {
+      if (label.humanOnly && !names.includes(label.name)) {
+        names.push(label.name);
+      }
+    }
   }
   return names;
 }
