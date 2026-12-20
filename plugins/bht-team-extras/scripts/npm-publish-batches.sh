@@ -18,7 +18,8 @@
 # Before each real publish the package manager is asked, with a dry run, where this package would go (yarn 4 has no
 # dry run: its configuration is read again with the publish's environment), and the publish stops when that is not
 # the registry that was checked. A dry run of this script asks npm which versions are published, so it needs the
-# registry to be reachable.
+# registry to be reachable. A dry run of a checkout that fails the checks above lists nothing and says so: listing runs the
+# package manager there, which executes the checkout's own hooks.
 #
 # Usage: npm-publish-batches.sh [--dry-run] [--batch-size <1-9>] [--registry-ok <host[:port]>]...
 #   --registry-ok names a registry host that is not registry.npmjs.org. A bare host means https; write
@@ -40,7 +41,7 @@ while [ $# -gt 0 ]; do
         echo "--registry-ok needs a host name (and port), like npm.example.com (https), or http://host:port, not '$2'" >&2; exit 2
       fi
       OK_HOSTS+=("$2"); shift 2 ;;
-    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -65,6 +66,10 @@ if ! guard_first; then
     exit 1
   fi
   echo "Note: a real run would publish nothing: $GUARD_REASON"
+  # Listing the packages runs the package manager in this checkout, and that executes the checkout's own code (.pnpmfile.cjs,
+  # yarnPath, lifecycle scripts), which a checkout that fails these checks has not earned.
+  echo "The package listing was skipped, because the package manager would run this checkout's own hooks (.pnpmfile.cjs, yarnPath, lifecycle scripts) and it failed the checks above."
+  exit 0
 fi
 if [ "$MANAGER" = yarn ]; then
   yarn_path=$(python3 -I "$HELPER" yarn-path "$ROOT")
@@ -163,12 +168,14 @@ publish_one() {
       out=$(pnpm ${sc[@]+"${sc[@]}"} publish --dry-run --no-git-checks --registry "$reg" 2>&1 || true)
       target=$(printf '%s\n' "$out" | sed -n 's/.*→ \(.*\)$/\1/p' | head -1)
       confirm_target "$name" "$target" "$reg" || return 1
+      confirm_package "$name" "$version" "$out" || return 1
       pnpm ${sc[@]+"${sc[@]}"} publish --no-git-checks --registry "$reg" ;;
     npm)
       local sc=(); [ -n "$scope" ] && sc=("--$scope:registry=$reg")
       out=$(npm publish --dry-run --registry "$reg" ${sc[@]+"${sc[@]}"} 2>&1 || true)
       target=$(printf '%s\n' "$out" | sed -n 's/.*Publishing to \([^ ]*\) with.*/\1/p' | head -1)
       confirm_target "$name" "$target" "$reg" || return 1
+      confirm_package "$name" "$version" "$out" || return 1
       npm publish --registry "$reg" ${sc[@]+"${sc[@]}"} ;;
     bun)
       out=$(bun publish --dry-run --registry "$reg" 2>&1 || true)
@@ -190,6 +197,20 @@ publish_one() {
         YARN_NPM_PUBLISH_REGISTRY="$reg" yarn npm publish
       fi ;;
   esac
+}
+# The dry run of npm and pnpm prints a line "📦 name@version": the package that would be published. It must be the one listed.
+# bun's dry run prints no such line (only its registry), and yarn has no dry run, so nothing is compared for those two.
+confirm_package() {
+  local found
+  found=$(printf '%s\n' "$3" | sed -n 's/.*📦[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  if [ -z "$found" ]; then
+    echo "Could not tell which package and version $1@$2 would publish (the dry run named none), so it was not published." >&2
+    return 1
+  fi
+  if [ "$found" != "$1@$2" ]; then
+    echo "The dry run would publish $found, not $1@$2, the version that was listed, so it was not published." >&2
+    return 1
+  fi
 }
 confirm_target() {
   if [ -z "$2" ]; then

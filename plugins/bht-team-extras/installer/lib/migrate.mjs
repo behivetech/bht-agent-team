@@ -14,11 +14,13 @@ export const OLD_IGNORE_LINE = `${OLD_DIR}/mcp/bundle/`;
  * the plugin root rewritten to the old folder. A command that only mentions one of these paths (in a comment, an argument
  * or a longer command line) is the repo's own and is not one of them.
  */
-const OLD_SCRIPTS = ["welcome-once.sh", "update-notice.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh", "filter-test-output.py", "run-hook.sh"];
+const OLD_SCRIPTS = ["welcome-once.sh", "update-notice.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"];
 const OLD_HOOKS = new Set(
   OLD_SCRIPTS.flatMap((name) => ["sh", "bash", "python3"].map((tool) => `${tool} "\${CLAUDE_PROJECT_DIR}/${OLD_DIR}/scripts/${name}"`)),
 );
 export const isOldHook = (command) => OLD_HOOKS.has(command);
+/** Does a command run one of the old script's hook files, in any quoting? (A command that is not exactly one of the forms above is left in place.) */
+export const mentionsOldHook = (command) => OLD_SCRIPTS.some((name) => command.includes(`${OLD_DIR}/scripts/${name}`));
 /** The server entry's launcher as the old script wrote it. */
 export const OLD_LAUNCHER = `\${CLAUDE_PROJECT_DIR:-.}/${OLD_DIR}/mcp/bin/bht-cli.sh`;
 /** How much of a file's lines must be the team's for it to count as the old script's, once edited or from an older release. */
@@ -81,11 +83,16 @@ const tree = (system, dir) =>
     return system.isDir?.(path) ? [{ path, dir: true }, ...tree(system, path)] : [{ path }];
   });
 
+/** The environment git runs in: a GIT_DIR or GIT_WORK_TREE inherited from a hook or a script would point it at some other repository. */
+const GIT_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
+const gitOptions = (system) => ({ env: Object.fromEntries(Object.entries(system.env ?? process.env).filter(([name]) => !GIT_ENV.includes(name))) });
+const paths = (result) => (result.status === 0 ? new Set(result.stdout.split("\0").filter(Boolean)) : null);
+
 /** The paths git tracks under .claude/, or null when git cannot say (then nothing is removed, since nothing can be restored). */
-const trackedPaths = (system, root) => {
-  const result = system.capture("git", ["-C", root, "ls-files", "-z", "--", ".claude"]);
-  return result.status === 0 ? new Set(result.stdout.split("\0").filter(Boolean)) : null;
-};
+const trackedPaths = (system, root) => paths(system.capture("git", ["-C", root, "ls-files", "-z", "--", ".claude"], gitOptions(system)));
+
+/** The tracked paths under .claude/ with uncommitted edits (staged or not, deleted ones too), or null when git cannot say. */
+const editedPaths = (system, root) => paths(system.capture("git", ["-C", root, "diff", "HEAD", "--name-only", "-z", "--", ".claude"], gitOptions(system)));
 
 const NOT_TRACKED = "not tracked by git (untracked or ignored), so removing it could not be undone: init leaves it";
 
@@ -98,7 +105,7 @@ const differs = (what, verdict) =>
 /**
  * The old vendor script's copy in this repo, or null when there is none:
  * { remove: [{ path, why }], dirs: [path, deepest first], left: [{ path, why }], ignoreLine }.
- * Only files git tracks are removed (what git holds can always be restored); every other file is left for the person,
+ * Only files git tracks, with no uncommitted edits, are removed (what git holds can always be restored); every other file is left for the person,
  * and so is the folder that holds it. A link, even to a folder, is never followed.
  */
 export const planMigration = (system, root) => {
@@ -106,17 +113,22 @@ export const planMigration = (system, root) => {
     return null;
   }
   const tracked = trackedPaths(system, root);
+  const edited = tracked ? editedPaths(system, root) : null;
   const rel = (path) => path.slice(root.length + 1);
   const remove = [];
   const dirs = [];
   const left = [];
   /** Remove `path` when git tracks it; otherwise it is left, and the folders above it stay. */
   const take = (path, why) => {
-    if (tracked?.has(path)) {
+    if (tracked?.has(path) && edited?.has(path) === false) {
       remove.push({ path, why });
       return true;
     }
-    left.push({ path, why: tracked === null ? "git could not say whether this is tracked, so init leaves it" : NOT_TRACKED });
+    if (tracked?.has(path)) {
+      left.push({ path, why: edited === null ? "git could not say whether this has uncommitted edits, so init leaves it" : "tracked, but it has uncommitted edits that removing it would lose: commit or discard them, then remove it by hand if it is not yours" });
+    } else {
+      left.push({ path, why: tracked === null ? "git could not say whether this is tracked, so init leaves it" : NOT_TRACKED });
+    }
     return false;
   };
   const keepers = [];

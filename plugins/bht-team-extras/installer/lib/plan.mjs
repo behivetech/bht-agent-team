@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { CannotPlace, openDoc, render, valueOf } from "./json-edit.mjs";
 import { prettierFormat } from "./json-format.mjs";
-import { OLD_LAUNCHER, isOldHook, planMigration } from "./migrate.mjs";
+import { OLD_LAUNCHER, isOldHook, mentionsOldHook, planMigration } from "./migrate.mjs";
 import { GITIGNORE_LINE, HOOK_RUNNER, IMPORT_LINE, MANIFEST, MCP_SERVER, PACKAGE_NAME, PRETTIER_IGNORE, hookGroups, isTeamPath, sha256, teamFiles } from "./team.mjs";
 
 const SETTINGS = ".claude/settings.json";
@@ -162,7 +162,12 @@ export const mergeSettings = (existing, groups, { format = FORMAT, dropIf = () =
   }
 };
 
-/** The env names the team documents for its server; any other name on its entry is dropped, since an env value can run code. */
+/**
+ * The env names the server reads from its environment (its allowlists). They are not kept on the committed `.mcp.json` entry:
+ * a value there is read by everyone who clones the repo, and the server's own text says the allowlist comes from the environment
+ * Claude Code starts from. Init removes them and says so by name, never by value. Any other env name is dropped too, since an
+ * env value can run code.
+ */
 const TEAM_ENV = ["BHT_CLI_ALLOWED_REPOS", "BHT_CLI_ALLOWED_PROJECT_OWNERS"];
 const LAUNCHERS = [MCP_SERVER.args[0], OLD_LAUNCHER];
 
@@ -174,7 +179,7 @@ const isTeamServer = (value) =>
 /**
  * .mcp.json with the team's bht-cli server added, edited in place. An entry named bht-cli that is exactly the team's
  * (`bash` on this release's or the old script's launcher) has only its command, args and missing timeout brought up
- * to date; of its other keys, `env` names the team documents stay and every other `env` name goes, and the rest stay.
+ * to date, and its `env` removed (`moved` names the allowlist variables that were there, for the owner to set in the environment); its other keys stay.
  * Anything else named bht-cli is not the team's and is left alone. Returns { text, added, said }, or { skipped } or
  * { skipped, snippet }; `said` lists in words what was changed on a recognised entry.
  */
@@ -204,6 +209,7 @@ export const mergeMcp = (existing, { format = FORMAT } = {}) => {
       return { skipped: `${MCP_JSON} already has a server named "bht-cli" that is not the team's (its keys: ${keys}), so the team's was not added and yours was not touched. The agents' tools need that name for the team's server: rename yours (or remove it if it is a leftover), then run init again.` };
     }
     const said = [];
+    const moved = [];
     const entry = () => doc.member(doc.member(doc.root(), "mcpServers").value, "bht-cli").value;
     for (const [name, value] of Object.entries(MCP_SERVER)) {
       const member = doc.member(entry(), name);
@@ -221,24 +227,24 @@ export const mergeMcp = (existing, { format = FORMAT } = {}) => {
         throw new CannotPlace('its "env" is not an object');
       }
       const names = env.value.members.map((member) => member.key);
-      const gone = names.filter((name) => !TEAM_ENV.includes(name));
-      const kept = names.filter((name) => TEAM_ENV.includes(name));
-      if (gone.length === 0) {
-        // nothing to drop
-      } else if (gone.length === names.length) {
+      moved.push(...names.filter((name) => TEAM_ENV.includes(name)));
+      if (names.length > 0) {
         doc.remove(entry(), [entry().members.findIndex((member) => member.key === "env")]);
-      } else if (gone.length > 0) {
-        doc.remove(doc.member(entry(), "env").value, names.flatMap((name, at) => (TEAM_ENV.includes(name) ? [] : [at])));
       }
-      kept.forEach((name) => said.push(`keeps env ${name}`));
-      gone.forEach((name) => said.push(`removes env ${name} (the team documents only ${TEAM_ENV.join(" and ")}; a value in env can run code in the server)`));
+      names.forEach((name) =>
+        said.push(
+          TEAM_ENV.includes(name)
+            ? `removes env ${name} (set it in the environment Claude Code starts from, not in the committed file; its value is not shown here)`
+            : `removes env ${name} (a value in env can run code in the server)`,
+        ),
+      );
     }
     for (const member of entry().members) {
       if (!["command", "args", "timeout", "env", "type"].includes(member.key)) {
         said.push(`keeps its key ${member.key}`);
       }
     }
-    return { text: doc.text, added: doc.text !== existing, said };
+    return { text: doc.text, added: doc.text !== existing, said, moved };
   } catch (error) {
     if (error instanceof CannotPlace) {
       return couldNot(MCP_JSON, error, "the bht-cli server", snippet);
@@ -343,7 +349,14 @@ export const buildPlan = (system, root, { update = false, version }) => {
     const made = (read(SETTINGS) ?? "").trim() === "";
     notes.push(...(changed && made ? format.notes : []));
     // An entry of yours that runs a script from the old folder: init does not edit it, and the script goes with the folder.
-    for (const command of migration ? [...new Set(settings.text.match(/"(?:[^"\\]|\\.)*\.claude\/bht-team\/(?:[^"\\]|\\.)*"/g) ?? [])] : []) {
+    const mentioned = migration ? [...new Set(settings.text.match(/"(?:[^"\\]|\\.)*\.claude\/bht-team\/(?:[^"\\]|\\.)*"/g) ?? [])] : [];
+    // A command of an older release that runs one of the old script's hook files but is not one of the exact forms init removes
+    // (the quoting differs): named in one line, and left in place.
+    const lookalikes = mentioned.filter((command) => mentionsOldHook(JSON.parse(command)));
+    if (lookalikes.length > 0) {
+      left.push({ path: SETTINGS, why: `these hook commands look like an older release's but are quoted differently from the exact forms init removes, so it leaves them (they stop working once the old folder is gone: remove them by hand if they are the team's): ${lookalikes.join(" | ")}` });
+    }
+    for (const command of mentioned.filter((each) => !lookalikes.includes(each))) {
       left.push({ path: SETTINGS, why: `your entry ${command} runs a file from the old folder, which init removes: point it at the new copy (.claude/bht/scripts/) or at a file of your own` });
     }
     entries.push({ path: SETTINGS, action: changed ? "merge" : "same", content: settings.text, why: changed ? `${said.join("; ")}${made ? "" : " (only these lines change; everything else in the file stays byte for byte)"}` : null, created: read(SETTINGS) === null });
@@ -354,6 +367,9 @@ export const buildPlan = (system, root, { update = false, version }) => {
   } else {
     const made = (read(MCP_JSON) ?? "").trim() === "";
     notes.push(...(mcp.added && made ? format.notes : []));
+    if (mcp.moved?.length > 0) {
+      notes.push(`${MCP_JSON}: init removed ${mcp.moved.join(" and ")} from the bht-cli entry. Set ${mcp.moved.length > 1 ? "them" : "it"} in the environment Claude Code starts from instead (the values are not shown here; the old ones are in this file's git history), or the server acts only on this checkout's own repository and the Projects of the repo's owner and the signed-in user.`);
+    }
     entries.push({ path: MCP_JSON, action: mcp.added ? "merge" : "same", content: mcp.text, why: mcp.added ? `${mcp.said.length > 0 ? `the team's bht-cli server entry: ${mcp.said.join("; ")}` : "adds the bht-cli server"} (the tools the agents use for GitHub; your other servers stay as they are)` : null, created: read(MCP_JSON) === null });
   }
   const ignoreNote = "# The BEhive Tech agent team's copies: generated, so Prettier leaves them alone";

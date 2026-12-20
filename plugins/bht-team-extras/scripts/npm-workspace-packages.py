@@ -24,8 +24,8 @@ then the registry set for its scope, then the manager's publish registry. Any ot
 `@scope:registry` key there sends a publish elsewhere), and so is a config file (.npmrc, .yarnrc, .yarnrc.yml,
 bunfig.toml) in a package's folder, or in a folder between it and the repo root, that names a registry or scopes. Where
 two places name different registries and one is not npmjs, that is refused as a conflict (yarn 4 excepted: it has one
-documented order, which is followed).
-Python 3 standard library only.
+documented order, which is followed). Escapes in a key (such as `regi\\u0073try`) are decoded before the check, and a bunfig.toml
+is refused on a Python older than 3.11, which has no TOML reader. Python 3 standard library only.
 """
 import glob
 import json
@@ -198,9 +198,8 @@ def url_of(value):
 
 
 def read_bunfig(path):
-    """bunfig.toml as a dict. With Python's own TOML parser (3.11 and later) every form is read; without it only the few forms
-    this script understands are, and a file that mentions `scopes` or `registry` in any other form is refused rather than read as
-    if it named no registry."""
+    """bunfig.toml as a dict, read with Python's own TOML parser (3.11 and later). A bunfig.toml that exists is refused on an
+    older Python: a parser of this script's own would read only the forms it knows, and could read a registry as if there were none."""
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
@@ -209,40 +208,11 @@ def read_bunfig(path):
     try:
         import tomllib
     except ImportError:
-        tomllib = None
-    if tomllib is not None:
-        try:
-            return tomllib.loads(text)
-        except ValueError:
-            fail("%s is not valid TOML, so the registry bun would use could not be read. Nothing was published." % path)
-    install, scopes, section = {}, {}, ""
-    for line in text.splitlines():
-        line = line.split("#")[0].strip()
-        header = re.match(r"^\[([^\]]+)\]$", line)
-        mentions = re.search(r"scopes|registry", line, re.I)
-        if header:
-            section = header.group(1).strip()
-            if mentions and section not in ("install", "install.scopes"):
-                fail("%s has the section [%s], a form of bun's registry settings this computer's Python (older than 3.11) cannot read. "
-                     "Nothing was published: use Python 3.11 or newer." % (path, section))
-            continue
-        key = re.match(r'^("[^"]+"|\'[^\']+\'|[\w@./-]+)\s*=\s*(.*)$', line)
-        if section == "install" and key and key.group(1) == "registry":
-            value = key.group(2)
-            found = quoted(value[value.find("url"):]) if value.startswith("{") and "url" in value else quoted(value)
-            if found:
-                install["registry"] = found
-                continue
-        elif section == "install.scopes" and key and key.group(1).strip("\"'").startswith("@"):
-            value = key.group(2)
-            found = quoted(value[value.find("url"):]) if value.startswith("{") and "url" in value else quoted(value)
-            if found:
-                scopes[key.group(1).strip("\"'")] = found
-                continue
-        if mentions:
-            fail("%s has a line about bun's registry settings in a form this computer's Python (older than 3.11) cannot read: %s. "
-                 "Nothing was published: use Python 3.11 or newer." % (path, line[:80]))
-    return {"install": dict(install, scopes=scopes)}
+        fail("%s exists, and this computer's Python is older than 3.11, which cannot read it safely. Nothing was published: use Python 3.11 or newer." % path)
+    try:
+        return tomllib.loads(text)
+    except ValueError:
+        fail("%s is not valid TOML, so the registry bun would use could not be read. Nothing was published." % path)
 
 
 def bunfig(root, scope):
@@ -282,6 +252,20 @@ def check_publish_config(folder, data):
                  % (os.path.join(folder, "package.json"), key, ", ".join(PUBLISH_KEYS)))
 
 
+ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2}))")
+
+
+def unescaped(text):
+    """The text with \\uXXXX, \\UXXXXXXXX and \\xNN escapes decoded, as YAML, TOML and .npmrc readers do in a key (`regi\\u0073try` is
+    `registry`). Both forms are searched, so a file that hides a word this way is refused like one that spells it out."""
+    def one(match):
+        try:
+            return chr(int(match.group(1) or match.group(2) or match.group(3), 16))
+        except (ValueError, OverflowError):
+            return match.group(0)
+    return text + "\n" + ESCAPE.sub(one, text)
+
+
 def check_folder_config(root, folder):
     """A config file in the package's folder, or between it and the repo root, that names a registry: refused, since which
     manager reads it, and whether it beats the root's, differs by manager and version."""
@@ -294,7 +278,7 @@ def check_folder_config(root, folder):
                     text = handle.read()
             except OSError:
                 continue
-            if re.search(r"registry|scopes", text, re.I):
+            if re.search(r"registry|scopes", unescaped(text), re.I):
                 fail("%s names a registry (or scopes). A package's own config file is not read by this script's check the way the "
                      "publish may read it, so nothing was published: move the setting to the repo root, or publish this package by hand." % path)
         here = os.path.dirname(here)
@@ -315,9 +299,16 @@ def registry_for(root, name, folder, data):
         # yarn 4's one documented order: publishConfig, the scope's publish registry, the scope's registry, the publish registry, the registry.
         mine = {}
         if scope:
-            text = ask(folder, "yarn", "config", "get", "npmScopes", "--json").strip()
-            scopes = json_in(text) if text.startswith("{") else {}
-            mine = scopes.get(scope[1:]) or {} if isinstance(scopes, dict) else {}
+            text = ask(folder, "yarn", "config", "get", "npmScopes", "--json")
+            # The JSON is read wherever it starts (a line printed before it must not read as "no scope registries"), and
+            # anything that is not an object stops the run.
+            scopes = json_in(text)
+            if not isinstance(scopes, dict):
+                fail("yarn's answer to `yarn config get npmScopes --json` was not a JSON object, so the registries set per scope could not "
+                     "be read. Nothing was published:\n%s" % text.strip()[:400])
+            mine = scopes.get(scope[1:]) or {}
+            if not isinstance(mine, dict):
+                fail("yarn's `npmScopes.%s` is not an object, so its registry could not be read. Nothing was published." % scope[1:])
         for key in ("npmPublishRegistry", "npmRegistryServer"):
             if config_value(mine.get(key)):
                 found.append((mine[key], "`npmScopes.%s.%s` in yarn's configuration" % (scope[1:], key)))

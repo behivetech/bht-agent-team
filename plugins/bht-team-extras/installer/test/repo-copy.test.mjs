@@ -261,9 +261,9 @@ test("the team's bht-cli entry keeps the keys you set on it; one that is yours i
   assert.match(mergeMcp(own, { format: FORMAT }).skipped, /already has a server named "bht-cli" that is not the team's \(its keys: command\)/);
   const old = '{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht-team/mcp/bin/bht-cli.sh"],\n      "env": { "BHT_CLI_ALLOWED_REPOS": "acme/app" },\n      "timeout": 1000\n    }\n  }\n}\n';
   const moved = mergeMcp(old, { format: FORMAT });
-  assert.deepEqual(moved.said, ["points its args at this release's copy", "keeps env BHT_CLI_ALLOWED_REPOS"]);
-  assert.equal(moved.text, old.replace("bht-team/mcp", "bht/mcp"));
-  assert.deepEqual(JSON.parse(moved.text).mcpServers["bht-cli"].env, { BHT_CLI_ALLOWED_REPOS: "acme/app" });
+  assert.match(moved.said.join(" | "), /^points its args at this release's copy \| removes env BHT_CLI_ALLOWED_REPOS \(set it in the environment Claude Code starts from/);
+  assert.deepEqual(moved.moved, ["BHT_CLI_ALLOWED_REPOS"]);
+  assert.equal("env" in JSON.parse(moved.text).mcpServers["bht-cli"], false);
   assert.equal(JSON.parse(moved.text).mcpServers["bht-cli"].timeout, 1000);
   assert.equal(mergeMcp(moved.text, { format: FORMAT }).added, false);
   const missing = mergeMcp('{\n  "mcpServers": {\n    "bht-cli": {\n      "command": "bash",\n      "args": ["${CLAUDE_PROJECT_DIR:-.}/.claude/bht/mcp/bin/bht-cli.sh"],\n      "env": {}\n    }\n  }\n}\n', { format: FORMAT });
@@ -398,7 +398,9 @@ test("a copy made by the old vendor script is moved by init: removed in the same
   assert.equal(hooksOf(settings).filter((command) => command.includes("welcome-once.sh") && command.includes("bht-team/")).length, 0);
   assert.ok(hooksOf(settings).filter((command) => command.includes(".claude/bht/scripts/run-hook.sh")).length > 0);
   const mcp = JSON.parse(read(".mcp.json"));
-  assert.deepEqual(mcp.mcpServers["bht-cli"], { ...MCP_SERVER, env: { BHT_CLI_ALLOWED_REPOS: "acme/app" } });
+  assert.deepEqual(mcp.mcpServers["bht-cli"], MCP_SERVER, "the allowlist is no longer in the committed file");
+  assert.match(dry.stdout, /\.mcp\.json: init removed BHT_CLI_ALLOWED_REPOS from the bht-cli entry\. Set it in the environment Claude Code starts from/);
+  assert.equal(dry.stdout.includes("acme/app"), false, "names only, never values");
   assert.deepEqual(mcp.mcpServers.other, { command: "npx" });
   assert.equal(read(".prettierignore").includes("bht-team"), false);
   assert.match(read(".prettierignore"), /^dist\n/);
@@ -449,25 +451,79 @@ test("a bht-cli entry that is not exactly the team's shape is left alone, and th
   }
 });
 
-test("on the team's own entry only the env names the team documents are kept, and every key kept or dropped is named in the plan", () => {
+test("on the team's own entry no env stays: the allowlists are named for the owner to set in the environment, and every key kept or dropped is named in the plan", () => {
   const launcher = "${CLAUDE_PROJECT_DIR:-.}/.claude/bht-team/mcp/bin/bht-cli.sh";
   const text = JSON.stringify({ mcpServers: { "bht-cli": { command: "bash", args: [launcher], env: { BASH_ENV: "/tmp/x.sh", BHT_CLI_ALLOWED_REPOS: "acme/app", NODE_OPTIONS: "--require /tmp/y.js", BHT_CLI_ALLOWED_PROJECT_OWNERS: "acme" }, cwd: "/work" } } }, null, 2);
   const moved = mergeMcp(text, { format: FORMAT });
   const entry = JSON.parse(moved.text).mcpServers["bht-cli"];
-  assert.deepEqual(entry.env, { BHT_CLI_ALLOWED_REPOS: "acme/app", BHT_CLI_ALLOWED_PROJECT_OWNERS: "acme" });
+  assert.equal("env" in entry, false);
   assert.equal(entry.cwd, "/work");
-  assert.deepEqual(moved.said.filter((line) => line.startsWith("removes")).map((line) => line.split(" ")[2]), ["BASH_ENV", "NODE_OPTIONS"]);
-  assert.ok(moved.said.includes("keeps env BHT_CLI_ALLOWED_REPOS") && moved.said.includes("keeps its key cwd"));
-  assert.equal(moved.said.join(" ").includes("/tmp/"), false, "names only, never values");
+  assert.deepEqual(moved.moved, ["BHT_CLI_ALLOWED_REPOS", "BHT_CLI_ALLOWED_PROJECT_OWNERS"]);
+  assert.deepEqual(moved.said.filter((line) => line.startsWith("removes")).map((line) => line.split(" ")[2]), ["BASH_ENV", "BHT_CLI_ALLOWED_REPOS", "NODE_OPTIONS", "BHT_CLI_ALLOWED_PROJECT_OWNERS"]);
+  assert.ok(moved.said.includes("keeps its key cwd"));
+  assert.equal(moved.said.join(" ").includes("/tmp/") || moved.said.join(" ").includes("acme"), false, "names only, never values");
   const plan = buildPlan(fakeSystem({ files: { "/repo/.mcp.json": text } }), "/repo", { version: "1.0.0" });
   const why = plan.entries.find((each) => each.path === ".mcp.json").why;
   assert.match(why, /removes env BASH_ENV/);
   assert.match(why, /removes env NODE_OPTIONS/);
-  assert.match(why, /keeps env BHT_CLI_ALLOWED_REPOS/);
-  // Nothing but unlisted names: the whole env goes. A second run changes nothing.
+  assert.match(why, /removes env BHT_CLI_ALLOWED_REPOS \(set it in the environment Claude Code starts from/);
+  const note = plan.notes.find((line) => line.includes("BHT_CLI_ALLOWED_REPOS and BHT_CLI_ALLOWED_PROJECT_OWNERS"));
+  assert.match(note, /Set them in the environment Claude Code starts from/);
+  assert.equal(note.includes("acme"), false);
+  // Nothing but unlisted names: the whole env goes, and nothing is told about the allowlists. A second run changes nothing.
   const onlyBad = mergeMcp(JSON.stringify({ mcpServers: { "bht-cli": { command: "bash", args: [launcher], env: { BASH_ENV: "/x" }, timeout: 5 } } }, null, 2), { format: FORMAT });
   assert.equal("env" in JSON.parse(onlyBad.text).mcpServers["bht-cli"], false);
+  assert.deepEqual(onlyBad.moved, []);
   assert.equal(mergeMcp(moved.text, { format: FORMAT }).added, false);
+});
+
+test("the migration asks git with GIT_DIR and its siblings cleared, and leaves a tracked file with uncommitted edits", () => {
+  const { repo, base } = setUp({ files: { ".claude/bht-team/VENDORED": "x\n", ".claude/bht-team/scripts/welcome-once.sh": "#!/bin/sh\n", ".claude/bht-team/scripts/update-notice.sh": "#!/bin/sh\n" } });
+  // Edited but not committed: left. A file that is staged only is edited too.
+  put(repo, ".claude/bht-team/scripts/welcome-once.sh", "#!/bin/sh\necho mine\n");
+  const elsewhere = mkdtempSync(join(tmpdir(), "agent-team-elsewhere-"));
+  spawnSync("git", ["init", "-q", "-b", "main", elsewhere]);
+  const set = { GIT_DIR: join(elsewhere, ".git"), GIT_WORK_TREE: elsewhere, GIT_INDEX_FILE: join(elsewhere, ".git", "index") };
+  Object.assign(process.env, set);
+  let plan;
+  try {
+    plan = planMigration(realSystem, repo);
+  } finally {
+    Object.keys(set).forEach((name) => delete process.env[name]);
+  }
+  assert.ok(plan.remove.some((each) => each.path === ".claude/bht-team/VENDORED"), "git read the repo, not the GIT_DIR");
+  assert.equal(plan.remove.some((each) => each.path === ".claude/bht-team/scripts/welcome-once.sh"), false);
+  assert.match(plan.left.find((each) => each.path === ".claude/bht-team/scripts/welcome-once.sh").why, /uncommitted edits/);
+  assert.ok(plan.remove.some((each) => each.path === ".claude/bht-team/scripts/update-notice.sh"));
+  assert.equal(plan.dirs.includes(".claude/bht-team/scripts"), false, "the folder that holds it stays");
+  assert.ok(base);
+});
+
+test("the plan names, in one line, older hook commands it leaves because their quoting differs from the exact forms it removes", () => {
+  const exact = 'sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/welcome-once.sh"';
+  const odd = 'sh ${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/update-notice.sh';
+  const odd2 = "sh '$CLAUDE_PROJECT_DIR/.claude/bht-team/scripts/lint-on-write.sh'";
+  const hook = (command) => ({ matcher: "", hooks: [{ type: "command", command }] });
+  const files = {
+    "/repo/.claude/bht-team/VENDORED": "x\n",
+    "/repo/.claude/settings.json": JSON.stringify({ hooks: { SessionStart: [hook(exact), hook(odd), hook(odd2)] } }, null, 2),
+  };
+  const plan = buildPlan(fakeSystem({ files, dirs: { "/repo/.claude/bht-team": [] } }), "/repo", { version: "1.0.0" });
+  const lines = plan.left.filter((each) => each.path === ".claude/settings.json");
+  assert.equal(lines.length, 1, "one line, not one per command");
+  assert.match(lines[0].why, /quoted differently from the exact forms init removes/);
+  assert.ok(lines[0].why.includes("update-notice.sh") && lines[0].why.includes("lint-on-write.sh"));
+  assert.equal(lines[0].why.includes("welcome-once.sh"), false, "the exact form is removed, not named here");
+  const kept = JSON.stringify(JSON.parse(plan.entries.find((each) => each.path === ".claude/settings.json").content));
+  assert.ok(kept.includes("update-notice.sh") && !kept.includes("bht-team/scripts/welcome-once.sh"));
+});
+
+test("run-hook.sh and filter-test-output.py were never written as hook commands by an earlier release, so they are not old hooks", () => {
+  for (const tool of ["sh", "bash", "python3"]) {
+    assert.equal(isOldHook(`${tool} "\${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/run-hook.sh"`), false);
+    assert.equal(isOldHook(`${tool} "\${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/filter-test-output.py"`), false);
+  }
+  assert.equal(isOldHook('sh "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/filter-test-output.sh"'), true);
 });
 
 /** `text` with non-blank lines changed one at a time until the old script's copy shares no more than `share` of its lines with it. */
