@@ -14,7 +14,7 @@ For a single feature, `/bht-team:plan-feature` is enough. This skill is for one 
 ## 1. Read
 
 - The plan: the file, issue or description given. Note what it calls decided, open, phased and out of scope.
-- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Never guess a Project.
+- The repo's `## Projects` section in CLAUDE.md (projects with their `owner/number`, the modules they cover, milestone names). If it says `Projects: none`, the repo plans without a board by choice: say nothing about it and go on. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Never guess a Project.
 - The design step: read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
   - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
   - `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.

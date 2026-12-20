@@ -115,7 +115,10 @@ if [ ! -f "$DIR/CLAUDE.md" ]; then
 else
   echo "CLAUDE.md exists; add the 'Agent team', 'Repo facts for the agents', 'Projects', 'Deploy', 'Component registry' and 'Release and QA' sections from templates/CLAUDE.md.template if missing"
 fi
-if ! grep -q '^## Projects' "$DIR/CLAUDE.md" || grep -q '<owner>/<number>' "$DIR/CLAUDE.md"; then
+# `- Projects: none` is the owner's answer (a repo that plans without a board), not a gap.
+if grep -q '^- Projects: none' "$DIR/CLAUDE.md"; then
+  :
+elif ! grep -q '^## Projects' "$DIR/CLAUDE.md" || grep -q '<owner>/<number>' "$DIR/CLAUDE.md"; then
   echo "Projects: CLAUDE.md lists no GitHub Project yet. Planning still runs and places nothing on a board; add '## Projects' (owner/number) to have issues placed."
 fi
 # '## Component registry' belongs to one component source, `behivetech`, so the line is printed only

@@ -21,7 +21,7 @@
 
 ## Projects
 
-Planning puts every issue in the GitHub Project this section assigns it to. A board is optional: while the section still holds the placeholder, the repo names no board, and planning says so once and goes on. `owner/number` comes from the Project's address (`github.com/orgs/<owner>/projects/<number>`, or `github.com/users/<owner>/projects/<number>` for a personal account).
+Planning puts every issue in the GitHub Project this section assigns it to. A board is optional. While the section still holds the placeholder, the repo has not named one: planning says so once and goes on. A repo that plans without a board says so with the one line `- Projects: none` in place of the table; that is a choice, and nothing reports it as missing. `owner/number` comes from the Project's address (`github.com/orgs/<owner>/projects/<number>`, or `github.com/users/<owner>/projects/<number>` for a personal account).
 
 | Project | owner/number | Covers | Milestones |
 | --- | --- | --- | --- |

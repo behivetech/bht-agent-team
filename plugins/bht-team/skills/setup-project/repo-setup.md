@@ -30,7 +30,8 @@ A label that fails is reported with its name and the reason (the signed-in accou
 - Ask which Project or Projects the repo plans in, what each covers (everything, or which modules or paths) and the milestone names in use. Never record a Project the person did not name.
 - When none fits and they want one, only on their yes: `gh project create --owner <owner> --title "<title>" --format json --jq .number`, then `gh project link <number> --owner <owner> --repo <repo name>`. In a cloud session, walk them through setup-guides `github.md`, part F.
 - Placing issues on the board from a cloud session works only through the extras plugin's server, which starts the project sync workflow and needs the `BHT_PROJECT_TOKEN` repo secret (setup-guides `github.md`, part E). Without that server a cloud session skips placement with a note that says how to place the issues later. Only when they plan from cloud sessions with the extras plugin, and on their yes, copy `${CLAUDE_PLUGIN_ROOT}/templates/.github/workflows/bht-project-sync.yml` to `.github/workflows/bht-project-sync.yml` and the extras plugin's `project-sync.py` (its `bht-team-extras:extras-scripts` skill gives the path) to `.github/bht-project-sync.py`. The workflow runs only when it is started.
-- Either way, suggest the free baseline: in the Project, **Workflows**, then **Auto-add to project**, with the filter `is:issue label:epic`.
+- When they say no board: that is a full answer. Record it as `- Projects: none` under `## Projects` in the starter `CLAUDE.md` below (or, when `CLAUDE.md` exists and its section holds the placeholder, show that change first like any other), and say that running setup again names a board. On a re-run, a section that says `Projects: none` is answered: do not ask again unless the person brings it up.
+- Otherwise suggest the free baseline: in the Project, **Workflows**, then **Auto-add to project**, with the filter `is:issue label:epic`.
 
 ## The files
 
@@ -56,7 +57,7 @@ When the doc exists, keep everything in it; add rows for new fields or vendors t
 - `Publishes to npm:` is `no` when the package, or every workspace package, is `"private": true`; otherwise ask, and write `yes` with the scope.
 - A placeholder the repo has no value for is not filled with a guess: delete its line, and say in your summary which lines you left out.
 - `## Component registry` is kept only when `components` is `behivetech`; with any other value leave the section out.
-- `## Projects` gets one row per Project the person named above. With no board, leave the placeholder and say that planning goes on without one, and that naming a Project here later is all it takes.
+- `## Projects` gets one row per Project the person named above. When the person says the repo plans without a board, replace the placeholder table with the one line `- Projects: none` (like `Component registry: off`, it records a choice, so welcome and planning do not report a missing board), and say that naming a Project here later is all it takes. When the question was not answered, leave the placeholder as it is: that means "not set up yet".
 - When `CLAUDE.md` already exists, add the "Agent team" and "Repo facts for the agents" sections from the template and leave the rest alone, with one exception: when Commands has no `Lint config:` line, add it from the template and fill it in, because coding-standards sends the agents there.
 - The template holds no setting the profile holds. Do not write the design choice, the QA settings, the host or the branch flow into `CLAUDE.md`: each lives in the profile, in one place.
 
