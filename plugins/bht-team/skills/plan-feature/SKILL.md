@@ -15,7 +15,7 @@ Before asking the user anything the code can answer, look: the stack and layout 
 
 Then three planning facts (planning-breakdown):
 
-- **The board.** Read CLAUDE.md `## Projects`. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on to the interview. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Do not guess one.
+- **The board.** Read CLAUDE.md `## Projects`. If it holds the line exactly `- Projects: none` (planning-breakdown, Projects), the repo plans without a board by choice: say nothing about it and go on. If it is missing, or still holds the template's placeholder, the repo names no board: say so once, in one line, and go on to the interview. Nothing is placed, and planning does not stop for it (planning-breakdown, Projects). Do not guess one.
 - **The types.** Every issue is created with its `type` (`Feature`, `Story`, `Task`). How the tracker carries it is not yours to work out (planning-breakdown, Org or personal repo).
 - **The design step.** Read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
   - `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
