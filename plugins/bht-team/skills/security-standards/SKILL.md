@@ -91,3 +91,28 @@ SLSA build track:
 - **L1:** packages are built by a scripted CI build, never published by hand.
 - **L2:** the build runs on a hosted platform and emits signed provenance (`npm publish --provenance` where the registry supports it, `actions/attest-build-provenance` otherwise).
 - **L3:** the publish job is isolated from PR-controlled code, and its signing identity cannot be used by other workflows. A change that lowers the repo's current level is must-fix; one that misses the next level is a should-fix at most.
+
+## Post-quantum: transport first (NIST IR 8547, NSA PP-26-4956)
+
+**Why:** an attacker can record encrypted traffic now and decrypt it once a quantum computer exists ("harvest now, decrypt later"). NIST IR 8547 (final, October 2026) deprecates RSA, ECDSA, EdDSA and finite-field and elliptic-curve Diffie-Hellman after 2030 and disallows them after 2035. For transport the target today is the hybrid key exchange `X25519MLKEM768` in TLS 1.3. Post-quantum certificates and signatures wait on certificate authorities, browsers and identity vendors; this section does not ask for them.
+
+**No change needed:** AES-256, SHA-384 and SHA-512, HMAC and shared-key tokens. A finding that asks to replace them is wrong. The new risk is public-key exchange and signatures only.
+
+Checks against a diff:
+- **Pins that drop the hybrid group.** A TLS cipher list, a groups list (Node `ecdhCurve`, an OpenSSL `Groups` setting or groups string), or a `minVersion`/`maxVersion` is must-fix unless it keeps `X25519MLKEM768` offered and TLS 1.3 allowed. In Node, `ecdhCurve: 'X25519'` or `'P-256'` offers those groups only. Reason: a pin replaces the library's default list, so "hardening" removes the protection the runtime gave. Name the setting and what it drops.
+- **Runtime pins.** In a repo that makes outbound TLS calls, pinning or lowering the runtime below one that offers the hybrid group is a should-fix, must-fix if the diff is the hardening itself. Neon names Node 24.5 and newer, OpenSSL 3.5 and newer (libpq built on it), Go 1.24 and newer. Vercel says earlier Node 22 and 24 releases needed an update, and recommends Node 24 or later. Check the vendor page for the exact version of the runtime in use; do not guess.
+- **New long-lived RSA or elliptic-curve keys** (signing, key wrapping, tokens, certificates): ask why that algorithm, and where the note says how the key is replaced (algorithm named in config, key id in the token header, no key size hard-coded in stored data). This is a question and a should-fix, not a block: signatures and certificates wait on others (above).
+- **A new third-party endpoint or vendor that receives sensitive data:** ask whether it negotiates TLS 1.3 with the hybrid group, and how it was checked. The check: `openssl s_client -connect HOST:443 -servername HOST -tls1_3 -brief < /dev/null`, run with OpenSSL 3.5 or newer, prints `Negotiated TLS1.3 group: X25519MLKEM768` when it does. The TLS version and cipher suite do not show it. The setup helper `pq-handshake.sh` in the extras plugin prints this for a list of hosts.
+- **Data that must stay secret for years** (credentials, health and legal records, keys for stored backups): name "harvest now, decrypt later" in the finding and ask where that data crosses a link that is classical only (the vendor does not offer the hybrid group, or a pin removed it). A vendor that cannot offer it goes in the "waits on the vendor" column below, with the date it was asked.
+
+Inventory template, for the PR or the compliance doc when a change adds a dependency on public-key crypto:
+
+| Area | Item | Today | Ours to fix | Waits on the vendor |
+| --- | --- | --- | --- | --- |
+| Transport in | each public host | group negotiated | pins, runtime | host's TLS setup |
+| Transport out | each endpoint called | group negotiated | pins, runtime, driver build | endpoint's TLS setup |
+| Tokens and signatures | each signing key or token | algorithm, key size | key replaceable without a rewrite | identity vendor's roadmap |
+| Data at rest | each store with long-lived secrets | AES-256 stays | key wrapping, KMS key type | cloud KMS options |
+| Vendors | each with sensitive data | answer to the handshake question | contract or choice of vendor | their migration plan |
+
+Sources: NIST IR 8547 (final, October 2026), on the NIST computer security resource center; OpenSSL 3.5 release notes (default groups include and prefer hybrid groups; default key shares are `X25519MLKEM768` and `X25519`); Node `tls` documentation (`ecdhCurve` sets the groups offered in TLS 1.3); Vercel, Neon and Clerk post-quantum pages. The NSA advisory PP-26-4956 (December 2026) and the joint ONCD, NSA and CISA statement are the prompt for this section; their text was not checked when it was written.
