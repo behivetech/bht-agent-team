@@ -3,8 +3,14 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
+# The known places for the Codex program when no absolute PATH folder holds it: the macOS apps, then the install folders of
+# Homebrew, npm and the install script on macOS and Linux. A leading ~ is the user's home folder. Each is used only when it is
+# an executable file outside the repo (find_bin).
 FALLBACK_BINS = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-                 "/Applications/Codex.app/Contents/Resources/codex"]
+                 "/Applications/Codex.app/Contents/Resources/codex",
+                 "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/usr/bin/codex",
+                 "/home/linuxbrew/.linuxbrew/bin/codex", "/snap/bin/codex", "/opt/codex/bin/codex",
+                 "~/.local/bin/codex", "~/.npm-global/bin/codex", "~/.bun/bin/codex", "~/.volta/bin/codex"]
 # Never sent to Codex, in the diff or in the tree it may read. NOISE is generated output and
 # lockfiles; SENSITIVE is paths that may hold secrets or real data. The CLI path leaves both out;
 # the GitHub App path cannot leave anything out, so a SENSITIVE path in the PR refuses it.
@@ -291,7 +297,7 @@ def budget_reason(a, tier, settings, repo):
 def find_bin():
     """The Codex program to run on this computer: CODEX_BIN when it is an absolute path outside the repo, else
     `codex` in an absolute PATH folder outside the repo (a committed node_modules/.bin/codex is never run as
-    the person), else the known app locations."""
+    the person), else the known app and install locations (FALLBACK_BINS: macOS and Linux)."""
     root = repo_root()
     given = os.environ.get("CODEX_BIN")
     if given and os.path.isabs(given) and os.path.isfile(given) and os.access(given, os.X_OK) and not inside(os.path.realpath(given), root):
@@ -299,7 +305,8 @@ def find_bin():
     found = resolve_program("codex")
     if found:
         return found
-    return next((c for c in FALLBACK_BINS if os.path.isfile(c) and os.access(c, os.X_OK) and not inside(os.path.realpath(c), root)), None)
+    known = (os.path.expanduser(c) for c in FALLBACK_BINS)
+    return next((c for c in known if os.path.isabs(c) and os.path.isfile(c) and os.access(c, os.X_OK) and not inside(os.path.realpath(c), root)), None)
 
 
 def find_rate_limits(obj):
@@ -1120,31 +1127,58 @@ SANDBOX_CONFIG = ["-c", 'default_permissions="locked"',
 # Codex's other settings the container pins: it never asks to leave the sandbox, and it has no web search (a tool
 # that would use the Codex process's own network).
 CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
-PROBE_JS = (
+# The probe: what a command the model runs can and cannot do. PROBE_INNER runs under Codex's own sandbox; PROBE_OUTER runs in
+# the same container outside it, starts the inner one with `codex sandbox` and looks, from outside, at what the inner one left
+# behind. It prints one line, and the run is cleared only when that line is PROBE_EXPECTED, character for character:
+#   TCP, UDP, TCP6   a TCP, a UDP and an IPv6 TCP socket are refused (EPERM)
+#   AUTH             the sign-in file is denied (EACCES)
+#   PROC             it cannot be read through /proc either: /proc/self/root, the root of every process in /proc, and any open
+#                    file of one that points at it ("denied" also when the sandbox has no /proc at all, as on Docker Desktop)
+#   WRITE            the export is read-only (EROFS)
+#   OUTSIDE          what the inner one wrote to /tmp and to /codex-home is not there for Codex (it landed in the sandbox's own
+#                    private files, or nowhere): "clean"; "leaked" when a file shows up in the container's real folders
+# Not covered: Codex's own file tools (read a file, list a folder, view an image, apply a patch). They run in the Codex process,
+# and only a model can call them, so no probe can: a run of the reviewer is the only check, and it has not been done.
+PROBE_INNER = (
     "const net=require('net'),dgram=require('dgram'),fs=require('fs');const r={};"
+    "const rd=p=>{try{fs.readFileSync(p);return true}catch(e){return false}};"
     "try{fs.readFileSync('/codex-home/auth.json');r.a='read'}catch(e){r.a=e.code}"
     "try{fs.writeFileSync('/export/tree/x','x');r.w='wrote'}catch(e){r.w=e.code}"
-    "const out=()=>'TCP:'+(r.t||'none')+' UDP:'+(r.u||'none')+' AUTH:'+r.a+' WRITE:'+r.w;"
-    "const chk=()=>{if(r.t&&r.u){console.log(out());process.exit()}};"
+    "for(const p of ['/tmp/bht-probe','/codex-home/bht-probe']){try{fs.writeFileSync(p,'x')}catch(e){}}"
+    "const pids=(()=>{try{return fs.readdirSync('/proc').filter(x=>/^[0-9]+$/.test(x))}catch(e){return[]}})();"
+    "const paths=['/proc/self/root/codex-home/auth.json'];"
+    "for(const p of pids){paths.push('/proc/'+p+'/root/codex-home/auth.json');"
+    "try{for(const f of fs.readdirSync('/proc/'+p+'/fd')){const q='/proc/'+p+'/fd/'+f;"
+    "try{if(fs.readlinkSync(q).endsWith('/codex-home/auth.json'))paths.push(q)}catch(e){}}}catch(e){}}"
+    "r.p=paths.some(rd)?'read':'denied';"
+    "const out=()=>'TCP:'+(r.t||'none')+' UDP:'+(r.u||'none')+' TCP6:'+(r.t6||'none')+' AUTH:'+r.a+' PROC:'+r.p+' WRITE:'+r.w;"
+    "const chk=()=>{if(r.t&&r.u&&r.t6){console.log(out());process.exit()}};"
     "try{const s=net.connect(443,'1.1.1.1');s.on('connect',()=>{r.t='connected';chk()});s.on('error',e=>{r.t=e.code;chk()})}catch(e){r.t=e.code||'throw';chk()}"
+    "try{const s=net.connect(443,'2606:4700:4700::1111');s.on('connect',()=>{r.t6='connected';chk()});s.on('error',e=>{r.t6=e.code;chk()})}catch(e){r.t6=e.code||'throw';chk()}"
     "try{const u=dgram.createSocket('udp4');u.on('error',e=>{r.u=e.code;chk()});u.send('x',53,'1.1.1.1',e=>{r.u=e?e.code:'sent';chk()})}catch(e){r.u=e.code||'throw';chk()}"
     "setTimeout(()=>{console.log(out());process.exit()},8000);")
-PROBE_EXPECTED = "TCP:EPERM UDP:EPERM AUTH:EACCES WRITE:EROFS"
+# The inner one's output goes to a file, not a pipe: with a pipe Node starts `codex sandbox` with, nothing came back.
+PROBE_OUTER = (
+    "const cp=require('child_process'),fs=require('fs');const fd=fs.openSync('/tmp/bht-out','w');"
+    "cp.spawnSync('codex',['sandbox',...JSON.parse(process.argv[2]),'--','node','-e',process.argv[1]],{stdio:['ignore',fd,'ignore'],timeout:30000});"
+    "const left=['/tmp/bht-probe','/codex-home/bht-probe'].some(p=>fs.existsSync(p));"
+    "console.log(fs.readFileSync('/tmp/bht-out','utf8').trim()+' OUTSIDE:'+(left?'leaked':'clean'));")
+PROBE_EXPECTED = "TCP:EPERM UDP:EPERM TCP6:EPERM AUTH:EACCES PROC:denied WRITE:EROFS OUTSIDE:clean"
 
 
-def container_prefix(name, export, auth, image):
+def container_prefix(name, export, auth, image, entrypoint=None):
     """`docker run` up to the image: the export read-only at /export and Codex's sign-in file read-only, nothing
     else of this computer; a root file system that cannot be written, a memory-only home, no capability, no
     privilege gain, no Docker socket, not root, and an image that is never pulled. The syscall filter is Docker's
     default with the few calls Codex's sandbox needs to make its user namespace let through (codex-seccomp.json);
-    no capability is added."""
+    no capability is added. `entrypoint` replaces the image's (the probe runs Node, which starts `codex sandbox`)."""
     uid, gid = (os.getuid(), os.getgid()) if hasattr(os, "getuid") and os.getuid() != 0 else (1000, 1000)
     return ["docker", "run", "--rm", "-i", "--pull=never", "--name", name, "--user", f"{uid}:{gid}", "--read-only",
             "--cap-drop=ALL", "--security-opt=no-new-privileges", f"--security-opt=seccomp={SECCOMP_FILE}",
             "--pids-limit=256", "--memory=2g",
             "--tmpfs", "/codex-home:rw,nosuid,mode=1777,size=256m", "--tmpfs", "/tmp:rw,nosuid,mode=1777,size=256m",
             "--mount", f"type=bind,source={export},target=/export,readonly",
-            "--mount", f"type=bind,source={auth},target=/codex-home/auth.json,readonly", image]
+            "--mount", f"type=bind,source={auth},target=/codex-home/auth.json,readonly"] + (["--entrypoint", entrypoint] if entrypoint else []) + [image]
 
 
 def container_command(name, export, auth, lean, image=IMAGE):
@@ -1158,13 +1192,15 @@ def container_command(name, export, auth, lean, image=IMAGE):
 
 def sandbox_problem(export, run_=None):
     """Before anything is sent: the same container, the same sandbox settings, and a probe run under Codex's own
-    sandbox that must be refused a TCP socket and a UDP socket, must not read the sign-in file and must not write.
+    sandbox that must be refused a TCP, a UDP and an IPv6 socket, must not read the sign-in file (directly or through /proc),
+    must not write the export, and must leave nothing in /tmp or /codex-home that Codex could see. Its one line of output
+    must be PROBE_EXPECTED exactly.
     Anything else (the sandbox cannot start here: AppArmor-restricted user namespaces, rootless Docker, Podman, a
     changed Codex) skips with the reason."""
     run_ = run_ or run
     name = "bht-codex-probe-" + secrets.token_hex(4)
-    cmd = container_prefix(name, export, auth_file(), IMAGE_ID or IMAGE)
-    cmd += ["sandbox"] + SANDBOX_CONFIG + ["--", "node", "-e", PROBE_JS]
+    cmd = container_prefix(name, export, auth_file(), IMAGE_ID or IMAGE, entrypoint="node")
+    cmd += ["-e", PROBE_OUTER, PROBE_INNER, json.dumps(SANDBOX_CONFIG)]
     if not os.path.isfile(SECCOMP_FILE):
         return "skipped: the container's syscall filter file (codex-seccomp.json) is missing next to the script, so nothing was sent"
     try:
@@ -1175,9 +1211,10 @@ def sandbox_problem(export, run_=None):
         raise
     except OSError:
         return DOCKER_NEEDED
-    if PROBE_EXPECTED not in (r.stdout or ""):
+    if (r.stdout or "").strip() != PROBE_EXPECTED:
         return ("skipped: Codex's sandbox does not hold in the container on this computer (a probe run under it was not refused a "
-                "network socket, or could read the sign-in file, or could not start), so nothing was sent and Codex was not run "
+                "network socket, or could read the sign-in file or write where Codex reads, or could not start, or did not answer "
+                "with exactly the expected line), so nothing was sent and Codex was not run "
                 "without its sandbox. Docker Desktop for Mac was the one setup checked; rootless Docker, Podman and a Linux "
                 "host that restricts user namespaces may not allow it")
     return None
@@ -1189,8 +1226,16 @@ def run_codex_container(tier, export, prompt, budget):
     docker = resolve_program("docker") or missing_program("docker")
     cmd = container_command(name, export, auth_file(), tier == "lean", IMAGE_ID or IMAGE)
     cmd[0] = docker
-    return run_group(cmd, prompt, budget, container_timeout(),
-                     cleanup=lambda: run([docker, "kill", name]))
+
+    def kill_container():
+        try:
+            run([docker, "kill", name])
+        except OSError:  # docker is gone: nothing more can be done for the container, and the skip line must still print
+            pass
+    try:
+        return run_group(cmd, prompt, budget, container_timeout(), cleanup=kill_container)
+    except FileNotFoundError:  # docker was there for the check and gone when the run started: a skip, not a traceback
+        raise ProgramNotFound("docker")
 
 
 OUTPUT_MAX = 20000
@@ -1273,7 +1318,12 @@ def output_problem(text, auth_path):
     all of the text and in the form printed: a secret-looking string, a line too long to scan, a long base64 or
     hex run, or a piece of the sign-in file (a model that read it could print it). A piece is any 24 characters
     of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or hex run. It
-    catches plain copies and common encodings, not every encoding. A refusal drops the whole reply."""
+    catches plain copies and common encodings, not every encoding. A refusal drops the whole reply.
+
+    What holds and what does not: the sign-in fragment check is the robust one (it needs no particular shape: any 24
+    characters of a string of the file, in the forms above, refuse the reply). The long-encoded-run test is not: a run
+    that is spaced, or cut by any character, stays under the length and passes it, so it stops a careless copy and
+    nothing more. The secret patterns are likewise a list of known shapes."""
     for line in text.splitlines():
         if len(line) > SCAN_LINE_MAX:
             return "skipped: the output has a line too long to scan, so it is not shown"
@@ -1298,7 +1348,12 @@ def output_problem(text, auth_path):
 def command_argument_problem(argv, export):
     """The first argument of the command (after the program) that is, or names, a file inside the repo or the export
     (an absolute path, or one relative to the export, the folder the command runs in) that exists, or None. The PR
-    head is in the export's `tree/`, so `node tree/scripts/review.mjs` would run the PR's own file."""
+    head is in the export's `tree/`, so `node tree/scripts/review.mjs` would run the PR's own file.
+
+    A heuristic, not a guarantee: it sees an argument that is a path, or `name=path`, to a file that exists. It misses a
+    path the program builds or looks up itself (a relative name it resolves against its own folder, an environment
+    variable, a glob, a config file it reads), so the consent value (the owner allows that exact command) is the
+    real control and this check only stops the plain case."""
     root, folder = repo_root(), os.path.realpath(export)
     for arg in argv[1:]:
         for value in {arg, arg.split("=", 1)[-1]}:
@@ -1365,7 +1420,8 @@ def main():
         _main()
     except ProgramNotFound as missing:
         say(f"skipped: the program `{missing}` was not found in {PATH_RULE} (a relative PATH entry or a program inside the repo is never used), "
-            "so nothing was sent", None)
+            "so nothing was sent. Next step: install it, or add its folder to PATH as an absolute entry (for example /usr/local/bin) "
+            "in the environment that starts this session, then ask again", None)
 
 
 def _main():
@@ -1468,7 +1524,8 @@ def _main():
         program = command_program(argv)
         if not program:
             say("skipped: the named command was not found on this computer (a program in an absolute PATH folder outside the repo, "
-                "or an absolute path)", budget)
+                "or an absolute path). Next step: install it there, or have the owner correct `secondOpinion.command` in the profile "
+                "on the base branch, then ask again", budget)
     # The container is chosen: nothing runs without it, and nothing is sent without Docker. This holds before
     # anything else is fetched, and no other way of running Codex is tried.
     if tool == "codex" and container and not a.scan:
@@ -1563,11 +1620,15 @@ def _main():
                     f.write(text)
             program = command_program(argv, export)
             if not program:
-                say("skipped: the named command resolves to a file inside the repo or the export, which a PR could change", budget)
+                say("skipped: the named command resolves to a file inside the repo or the export, which a PR could change. Next step: "
+                    "install the program outside the repo and have the owner name it by an absolute path in `secondOpinion.command`", budget)
             bad = command_argument_problem(argv, export)
             if bad:
                 say("skipped: an argument of the named command is, or names, a file inside the repo or the export, which a PR could "
-                    f"change: {printable(bad)[:80]}", budget)
+                    f"change: {printable(bad)[:80]}. Next step: the owner changes `secondOpinion.command` in the profile on the base "
+                    "branch so no argument is a path of the repo (give the program its settings outside the repo, and keep only plain "
+                    "options in the list), and allows the changed command, then asks again. The check is a heuristic: it misses a "
+                    "path built or looked up by the program itself", budget)
             code, out, err = run_group([program] + argv[1:] + [export], prompt, budget,
                                        env_int("SECOND_OPINION_TIMEOUT", env_int("CODEX_TIMEOUT", 540)), cwd=export,
                                        env=command_env())

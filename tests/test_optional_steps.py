@@ -260,11 +260,15 @@ class SecondOpinionNone(unittest.TestCase):
     def test_the_codex_settings_are_named_where_a_version_2_profile_holds_them(self):
         """The script reads `extras.codex.*` (test_scripts.py, ScanMode); the reviewer and the README name the same keys."""
         # The README's Codex section moved to docs/review-and-compliance.md (#31).
-        for rel in [self.REVIEWER, "docs/review-and-compliance.md"]:
+        # The reviewer's section 6 is its own file plus the side file its Codex App steps moved to (#89).
+        for rel, body in [(self.REVIEWER, text(self.REVIEWER) + text("skills/seams/codex-app.md")),
+                          ("docs/review-and-compliance.md", text("docs/review-and-compliance.md"))]:
             for key in ["`extras.codex.app", "`extras.codex.accounts`", "`extras.codex.appWeekly`", "`extras.codex.pausedUntil`",
                         "`extras.codex.copilotFallback`"]:
-                self.assertIn(key, text(rel), (rel, key))
-            self.assertNotRegex(text(rel), r"compliance\.(codex|copilot)", rel)
+                self.assertIn(key, body, (rel, key))
+            self.assertNotRegex(body, r"compliance\.(codex|copilot)", rel)
+        for key in ["`extras.codex.accounts`", "`extras.codex.appWeekly`", "`extras.codex.pausedUntil`"]:
+            self.assertIn(key, text("skills/seams/codex-app.md"), key)
 
     def test_health_data_never_goes_to_the_app_or_to_copilot(self):
         fallback = line(self.REVIEWER, "**The Copilot fallback.**")

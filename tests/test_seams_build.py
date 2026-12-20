@@ -103,7 +103,9 @@ class CommandsLiveInOnePlace(unittest.TestCase):
         self.assertIn("## Not an operation: a component proposal", REFERENCE[1].read_text())
         self.assertIn("## Not an operation: the second opinion's own calls", REFERENCE[2].read_text())
         self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/SKILL.md"))
-        self.assertEqual(text("agents/reviewer.md").count("The second opinion's own calls"), 2)
+        # The App path's steps moved to a side file of the seams skill (#89); its citation moved with them.
+        self.assertEqual(text("agents/reviewer.md").count("The second opinion's own calls"), 1)
+        self.assertEqual(text("skills/seams/codex-app.md").count("The second opinion's own calls"), 1)
 
 
 class EveryActionIsAnOperation(unittest.TestCase):
@@ -360,7 +362,7 @@ class TheSkillShips(unittest.TestCase):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
         table = CORE[CORE.index("| File | What it holds |"):CORE.index("## Words used here")]
         self.assertEqual(sorted(re.findall(r"^\| `([a-z-]+\.md)` \|", table, re.M)), beside)
-        self.assertEqual(beside, ["adapters.md", "code-host.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
+        self.assertEqual(beside, ["adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")
