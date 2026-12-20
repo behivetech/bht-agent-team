@@ -72,7 +72,7 @@ RULES = {
             "Blocks": [[G], [G], [G, EVERY], [G, EVERY], [G], [G]],
             "Components written before blocks": [[G]] * 3,
             "Stylesheets": [[G]] * 4,
-            "Markup and accessibility": [[EVERY]] * 3 + [[C]],
+            "Markup and accessibility": [[EVERY]] * 3 + [[C], [EVERY], [C]],
             "Text, styles and tokens": [["key:standards.i18n"], [G], [G], [G, EVERY], [D]],
             "Components": [["key:generators"], [A], [C], [C], [C], ["key:components"], [A]],
             "Atomic design": [[A]] * 3,
@@ -97,7 +97,9 @@ def text(rel):
 
 def line(rel, start):
     """The one line of a file that starts with `start`: a Markdown paragraph or list item is one line."""
-    found = [each for each in text(rel).splitlines() if each.startswith(start)]
+    # A table row is read by its words, whatever padding the table's alignment gives its cells.
+    found = [re.sub(r" {2,}", " ", each) if each.startswith("|") else each for each in text(rel).splitlines()]
+    found = [each for each in found if each.startswith(start)]
     assert len(found) == 1, (rel, start, len(found))
     return found[0]
 
@@ -290,7 +292,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                     self.assertIn(", because ", tail, (rel, heading, item[:70]))
                 counted[rel] = counted.get(rel, 0) + 1
         # Every rule was read: a list the parser missed would pass by holding nothing.
-        self.assertEqual(counted, {CODING: 42, FRONT: 38, BACK: 23, PERF: 16})
+        self.assertEqual(counted, {CODING: 42, FRONT: 40, BACK: 23, PERF: 16})
 
     def test_a_section_of_steps_gives_the_reason_of_the_rule_it_carries_out(self):
         for rel, headings in STEPS.items():
@@ -367,7 +369,7 @@ class CodeShapeOff(unittest.TestCase):
                     else:
                         self.assertTrue(raised(part, self.OFF), item[:60])
                         other += 1
-        self.assertEqual(shape, 27)
+        self.assertEqual(shape, 28)
         self.assertGreater(other, 90)
         for start in ["- **Lookup objects, not branches.**", "- **One return per function.**", "| Function length | 40 lines |", "- **JSDoc on every export**",
                       "- Builds fail on any warning.", "- Name tests as sentences"]:
@@ -623,9 +625,9 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
     def test_under_every_list_every_rule_a_skill_marks_as_holding_in_every_repo_is_still_raised(self):
         every = [(rel, item, belongs) for rel in STANDARDS for _, item, belongs in rules(rel)]
         marked = [(rel, item, belongs) for rel, item, belongs in every if EVERY in belongs]
-        self.assertEqual(len(marked), 41)
+        self.assertEqual(len(marked), 42)
         size = {group: sum(belongs.count(group) for _, _, belongs in every) for group in rule_groups()}
-        self.assertEqual({group: count for group, count in size.items() if count}, {"styling": 19, "atomicLevels": 5, "codeShape": 27, "backendLayout": 12, "darkFirst": 1, "performance": 16})
+        self.assertEqual({group: count for group, count in size.items() if count}, {"styling": 19, "atomicLevels": 5, "codeShape": 28, "backendLayout": 12, "darkFirst": 1, "performance": 16})
         total = sum(len(belongs) for _, _, belongs in every)
         for off in every_profile():
             left = [(item, part) for _, item, belongs in every for part in belongs if raised(part, off)]

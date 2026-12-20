@@ -7,10 +7,10 @@ Claude Code cloud sessions (`claude --cloud`, the web app, and routines) run on 
 Cloud sessions load a repo's own `.claude/agents/`, `.claude/skills/` and `.claude/settings.json` hooks from the clone, and nothing from your machine. So each repo that runs in the cloud carries a generated copy of the team:
 
 ```
-plugins/bht-team-extras/scripts/vendor-into-repo.sh /path/to/the-repo
+npx @behivetech/agent-team init
 ```
 
-That writes `.claude/agents/*.md`, `.claude/skills/*/SKILL.md`, `.claude/bht-team/scripts/` and merges the hooks into `.claude/settings.json`, and disables the plugin for that repo so nothing loads twice. Commit the result. In a vendored repo the names are bare: agents `ux`, `frontend`, `backend`, `reviewer`, `security-reviewer`, `re-reviewer`, `test-runner`, `e2e-runner`, `qa`; skills `/work-issue`, `/plan-epic`, `/audit-planning`, `/plan-feature`, `/refine-issue`, `/status`, `/qa-release`, `/welcome`. Re-run the script after every change here; the `.claude/bht-team/VENDORED` file records which commit a repo carries.
+Run in the repo's folder, it writes `.claude/agents/bht/`, `.claude/skills/bht-*/` and `.claude/bht/` (the hook scripts, the bht-cli server and the record of the release), adds the hook entries to `.claude/settings.json` and the bht-cli entry to `.mcp.json`, and opens a pull request; merge it. In that copy the names carry a `bht-` prefix: agents `bht-ux`, `bht-frontend`, `bht-backend`, `bht-reviewer`, `bht-security-reviewer`, `bht-re-reviewer`, `bht-test-runner`, `bht-e2e-runner`, `bht-qa`; skills `/bht-work-issue`, `/bht-plan-epic`, `/bht-audit-planning`, `/bht-plan-feature`, `/bht-refine-issue`, `/bht-status`, `/bht-qa-release`, `/bht-welcome`. After a new release run `npx @behivetech/agent-team@latest init --update`; `.claude/bht/manifest.json` records which release a repo carries.
 
 ## One-time setup, per environment (claude.ai/code → Environments)
 

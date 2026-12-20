@@ -50,13 +50,14 @@ else
   [ -n "$ok" ] || die "this script acts only on the checkout's own repo${slug:+ ($slug)}, not on $REPO; the owner can list another in BHT_CLI_ALLOWED_REPOS"
 fi
 
-# The gate labels: templates/labels.json (humanOnly) beside the script's team, else the two gates.
+# The gate labels: the two gates, always, plus any templates/labels.json marks humanOnly (the file is editable
+# in a repo's own copy, so it can add a gate and never lift one).
 GATES="design-approved contract-approved"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 for f in "$HERE/../templates/labels.json" "$HERE/../../bht-team/templates/labels.json"; do
   if [ -f "$f" ]; then
     found=$(awk '/"humanOnly"[[:space:]]*:[[:space:]]*true/ && match($0, /"name"[[:space:]]*:[[:space:]]*"[^"]*"/) { s = substr($0, RSTART, RLENGTH); sub(/^"name"[[:space:]]*:[[:space:]]*"/, "", s); sub(/"$/, "", s); print s }' "$f")
-    [ -n "$found" ] && GATES="$found"
+    [ -n "$found" ] && GATES="$GATES $found"
     break
   fi
 done

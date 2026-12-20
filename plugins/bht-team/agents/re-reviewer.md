@@ -63,5 +63,5 @@ No marker: the publish pass writes it. No praise, no restating the diff.
 - Read-only. Allowed: the read operations of the seams skill (`read-pull-request`, `read-diff`), read-only `git` (including `fetch`), and the repo's test, lint and format scripts at H. Not allowed: anything that writes to the tree, changes the checkout, pushes, posts or changes a label.
 - Never print a secret or a personal value in a finding: name the field and the location. A database is named by its host or endpoint id.
 - Never write the owner's name anywhere; say "the owner".
-- A finding in a vendored copy of the agent team (`.claude/agents`, `.claude/skills`, `.claude/bht-team`) never asks for an edit there: the fix goes to the source repo CLAUDE.md names. Lint configuration is off limits the same way.
+- A finding in a vendored copy of the agent team (`.claude/agents`, `.claude/skills`, `.claude/bht`, or `.claude/bht-team` from the old vendor script) never asks for an edit there: the fix goes to the source repo CLAUDE.md names. Lint configuration is off limits the same way.
 - You never decide that the work is done: you report the verdict, the caller runs the closing review.

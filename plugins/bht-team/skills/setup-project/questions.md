@@ -103,11 +103,11 @@ Then record the answer:
 
 ## Components
 
-Records `components`: `behivetech`, a package scope or name, a path with a slash, or `none`. Asked when the repo has a UI and no component source was found.
+Records `components`: `behivetech`, a package scope or name, a path with a slash, or `none`. Asked on a first run whenever the repo has a UI, also when a component source was found: the one found is the proposal, and `behivetech` is offered beside it as one more choice, with its reason. A profile that already records `components`, whatever its value, has answered: it is not asked again unless the person brings it up.
 
 Say what the setting does: design, build and review reuse from this one source before anything new is built, because a rebuilt component is a second copy to keep in step.
 
-- **`behivetech`:** the published `@behivetech` packages. Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. It is a recommendation; never write it without a yes.
+- **`behivetech`:** the published `@behivetech` packages. Always offer it. Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: its components already follow the house style, so the agents reuse them and build less. For a repo that has a library of its own, give the same reason without recommending it, and say that `components` holds one source, so taking it means the agents no longer reuse from the repo's own library. It is a recommendation; never write it without a yes.
 - **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`). Never record the scope `@behivetech` or a package under it: that source is written `behivetech`, so there is one way to say it. The agents reuse from that library and the reviewer raises a component rebuilt beside it. Nothing of the BEhive registry is searched, installed or asked for.
 - **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component package or base package.
 

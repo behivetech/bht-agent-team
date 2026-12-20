@@ -58,7 +58,7 @@ The QA labels live on the release pull request, not on an issue: `qa-review` is 
 
 ## Rule groups
 
-The team has a coding style, and it is an opinionated one on purpose: a component's styles are one block with BEM class names, components sit at atomic levels, code keeps one shape, a service keeps one layout, and a design is dark first. The style is on by default, every rule gives its reason beside it so that anyone can weigh it, and a repo that does not want a group of rules turns the group off in its profile, `.claude/bht-profile.json`, under `standards.off`. Reason: the style is the point of the team, and a team that declines part of it is owed the why and a way out, not a surprise in its first review.
+The team has a coding style, and it is an opinionated one on purpose: a component's styles are one block, built to CSS with BEM class names on the web and to native styles on React Native, components sit at atomic levels, code keeps one shape, a service keeps one layout, and a design is dark first. The style is on by default, every rule gives its reason beside it so that anyone can weigh it, and a repo that does not want a group of rules turns the group off in its profile, `.claude/bht-profile.json`, under `standards.off`. Reason: the style is the point of the team, and a team that declines part of it is owed the why and a way out, not a surprise in its first review.
 
 | Group | Kind | Its rules are in |
 | --- | --- | --- |

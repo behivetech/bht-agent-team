@@ -51,15 +51,19 @@ const list = (items) => (items.length > 0 ? items.map((item) => `\`${item}\``).j
 export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
   const merged = plan.entries.filter((entry) => entry.action === "merge");
   const skipped = plan.entries.filter((entry) => entry.action === "skip");
-  const removed = plan.entries.filter((entry) => entry.action === "remove");
+  const removed = plan.entries.filter((entry) => entry.action === "remove" && !entry.old);
+  const old = plan.entries.filter((entry) => entry.action === "remove" && entry.old);
+  const oldFolder = old.filter((entry) => entry.path.startsWith(".claude/bht-team/"));
   const written = plan.entries.filter((entry) => ["create", "update"].includes(entry.action));
   return [
     `Adds the BEhive Tech agent team (${PACKAGE_NAME} ${plan.version}) to this repo's \`.claude/\` folder: ${agentNames().length} agents, ${skillNames().length} skills and ${hookList().length} hooks that work through GitHub issues up to a reviewed pull request. Opened by \`npx ${PACKAGE_NAME} init\`.`,
     "",
     "### What this changes",
-    `- Adds or updates ${written.length} files, all inside the team's own folders: \`${AGENTS_DIR}/\`, \`.claude/skills/bht-*/\` and \`${NS}/\`. Nothing outside \`.claude/\` is touched.`,
+    `- Adds or updates ${written.length} files, all inside the team's own folders: \`${AGENTS_DIR}/\`, \`.claude/skills/bht-*/\` and \`${NS}/\`. Outside \`.claude/\` only \`.mcp.json\` (the bht-cli server entry) and, in a repo that uses Prettier, \`.prettierignore\` get lines added; nothing else is touched. In the files it shares with you (\`.claude/settings.json\`, \`.mcp.json\`) only the team's own entries are inserted, in place: every other byte of the file stays, and a file init cannot place an entry in is left alone.`,
     ...merged.map((entry) => `- \`${entry.path}\`: ${entry.why}.`),
     ...(removed.length > 0 ? [`- Removes ${removed.length} of the team's own files that the new release no longer ships: ${list(removed.map((entry) => entry.path))}.`] : []),
+    ...(old.length > 0 ? [`- Removes the old vendor script's copy of the team, so the agents and hooks do not load twice: ${old.length} files (${oldFolder.length} in \`.claude/bht-team/\`, ${old.length - oldFolder.length} bare-named agent and skill files the old script wrote), and the old copy's hook entries in \`.claude/settings.json\` and its \`.prettierignore\` line.`] : []),
+    ...((plan.left ?? []).length > 0 ? [`- Left for you to check, not deleted, because init was not sure they are the old script's: ${list(plan.left.map((entry) => entry.path))}.`] : []),
     ...(skipped.length > 0 ? [`- Left alone, because they're yours: ${list(skipped.map((entry) => entry.path))}.`] : []),
     `- Coding standards load from \`${NS}/STANDARDS.md\` through \`.claude/CLAUDE.md\`. The root \`CLAUDE.md\` is not changed.`,
     "",
@@ -69,6 +73,9 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     ...hookTable(),
     "",
     "No hook needs a secret, token or environment variable. The agents themselves use `gh` with your own sign-in when you ask them to work an issue.",
+    "",
+    "### The bht-cli server",
+    `\`.mcp.json\` gets one server entry, \`bht-cli\` (your other servers stay as they are). It runs \`${NS}/mcp/bin/bht-cli.sh\`, which starts the committed bundle \`${NS}/mcp/bundle/index.js\` with the node already on the computer: no install, no download. The agents use its tools for GitHub (issues, labels, pull request context, reviews, the Codex second opinion). It uses \`GH_TOKEN\` or \`GITHUB_TOKEN\` when set, else your own \`gh\` sign-in, writes nothing in the repo, and talks only to GitHub (and to Codex when the repo's profile names it as the second opinion).`,
     "",
     "### Repo setup, only when you run it",
     `\`/${SKILL_PREFIX}setup-project\` sets up the repo itself, outside the team's own folders, and runs only when someone types it: Claude can't start that skill on its own. It is a conversation and runs no script: it reads the repo, asks what it could not read, and writes the repo profile (\`.claude/bht-profile.json\`) only after showing it and getting your yes. Then, each shown first and only on your yes, it can create or update the workflow labels on GitHub (a label you already have with the same name gets the team's color and description), add \`.github/ISSUE_TEMPLATE/feature.yml\` unless you already have your own, write the profile's guide (\`.claude/bht-profile.md\`) and, when missing, \`.claude/bht-compliance.md\` and a root \`CLAUDE.md\`, create or link a GitHub Project, add the project sync workflow (\`.github/workflows/bht-project-sync.yml\` and \`.github/bht-project-sync.py\`; it runs only when started by hand or by the agents from a cloud session, and needs a \`BHT_PROJECT_TOKEN\` secret you add yourself), create \`dev\` and \`staging\` branches, add the \`@behivetech\` base packages, and add Vercel and QA files (\`vercel.json\`, \`.github/workflows/deploy.yml\`, QA notes). None of it is in this pull request.`,
