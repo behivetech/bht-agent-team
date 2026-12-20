@@ -14,7 +14,7 @@ Replace `<version>` with the release you want, such as `3.0.0`.
 | Folder | What it is |
 | --- | --- |
 | `mcp/`, `.mcp.json` | the bht-cli MCP server (below) |
-| `scripts/codex-review.sh`, `codex-review.py` | the reviewer's second opinion: Codex (on the computer, or in a Docker container that sees only the export, built with `--build-image`), a command the profile names, and the guards for Copilot (`--scan`); run only for the tool the repo profile names in `secondOpinion.tool` |
+| `scripts/codex-review.sh`, `codex-review.py` | the reviewer's second opinion: Codex (on the computer, or in a Docker container that sees only the export, built with `--build-image`), a command the profile names, and the guards for Copilot (`--scan`); run only for the tool the repo profile names in `secondOpinion.tool`; a command runs only where you set `SECOND_OPINION_COMMAND_ALLOWED` in your own environment (never a repo file; the skip prints the value), and existing Codex users set no new variable |
 | `scripts/repo-profile.py` | the repo profile next to live detection, for the server's `repo_profile` tool; it writes nothing (the profile is the setup-project skill's) |
 | `scripts/project-sync.py` | GitHub Project placement; setup copies it to a repo as `.github/bht-project-sync.py` for cloud sessions |
 | `scripts/npm-publish-batches.sh`, `npm-trust-all.sh` | the npm-publishing skill's helpers |

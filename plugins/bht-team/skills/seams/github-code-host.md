@@ -40,9 +40,19 @@ The second-opinion step exists only where its tool does, and its tool lives on G
 
 | Need | `gh` | `connector` | `server` |
 | --- | --- | --- | --- |
-| Ask Copilot for a review | `gh api -X POST repos/{owner}/{repo}/pulls/N/requested_reviewers -f 'reviewers[]=copilot-pull-request-reviewer[bot]'` | `request_copilot_review` with `pullNumber` | **Cannot.** The server has no tool that asks for a review. |
+| Ask Copilot for a review | `gh api -X POST repos/{owner}/{repo}/pulls/N/copilot-code-review`, or `gh pr edit N --add-reviewer @copilot` | `request_copilot_review` with `pullNumber` | **Cannot.** The server has no tool that asks for a review. |
 | A bot's inline findings on a pull request | `gh api --paginate repos/{owner}/{repo}/pulls/N/comments` | `pull_request_read` with `method` `get_review_comments`, `perPage` 100 and `after` | `github_get` with `repos/<owner>/<repo>/pulls/N/comments?per_page=100&page=<page>` |
 
-The request to Copilot is GitHub's documented REST call for it (a review requested from the user `copilot-pull-request-reviewer[bot]`); GitHub refuses it when Copilot code review is not enabled for the repo or account, and the second-opinion step then says so and tries nothing else. It serves the chosen tool `copilot` and Codex's fallback alike.
+The request to Copilot is GitHub's documented REST call for it, `POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review` (read from GitHub's published OpenAPI description), and `gh pr edit N --add-reviewer @copilot` is the same request through `gh` (`gh` 2.106 documents it; with the first call the reply status is visible, so use that when the end state matters). It serves the chosen tool `copilot` and Codex's fallback alike. Note the head sha and the UTC time of the request; they go on the Second opinion line. Each reply ends the request in one way, and nothing else is tried after a refusal:
+
+- `201`: requested. The line reads `requested from Copilot at <sha7>, pending`.
+- `409` (already requested): treat it as requested, with the same line (the sha7 of the earlier request when its line has one, else the current head).
+- `422`: `skipped: Copilot could not be asked: not eligible` (the repo or account has Copilot code review off, or the pull request is not one it can review), or `no quota` (premium requests used up).
+- `429`: `skipped: Copilot could not be asked: rate limit; ask again later`.
+- `503`: `skipped: Copilot could not be asked: the service cannot be serviced right now; ask again later`.
+- `403`: `skipped: Copilot could not be asked: no permission to request a review`.
+- `404`: `skipped: Copilot could not be asked: the repo or pull request was not found, or Copilot code review is not available to it`.
+- `401`: `skipped: Copilot could not be asked: not signed in to GitHub`.
+- A session with only the `server` form: it cannot request a review, so `skipped: Copilot could not be asked: only the \`server\` form can reach GitHub here`; nothing else is tried.
 
 The bot's summary comment and the request comments are ordinary comments: `read-pull-request` returns them, and `comment-on-pull-request` posts a request.
