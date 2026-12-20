@@ -1239,6 +1239,9 @@ class SetupProjectProjects(unittest.TestCase):
         none = self.run_setup("User", "# App\n\n## Projects\n\n- Projects: none\n")
         self.assertEqual(none.returncode, 0, none.stderr)
         self.assertNotIn("lists no GitHub Project", none.stdout)
+        # A file with Windows line endings records the same choice.
+        crlf = self.run_setup("User", "# App\r\n\r\n## Projects\r\n\r\n- Projects: none\r\n")
+        self.assertNotIn("lists no GitHub Project", crlf.stdout)
         # Only the exact line, under `## Projects`, is the choice.
         row = "| <name> | <owner>/<number> | all | none |\n"
         for not_the_choice in ["# App\n\n## Projects\n\n- Projects: none-yet\n" + row, "# App\n\n## Projects\n\n- Projects: none \n" + row,
