@@ -12,7 +12,7 @@ The workflow needs a short list of things from a tracker (where issues live) and
 
 **Name an operation, never a command.** A skill or an agent says `set-status`; this skill says how that is done with the tools the repo and the session have. Reason: a command ties the workflow to one tool, and a name lets the same skill run on GitHub through three kinds of access, or on a tracker the team wrote an adapter for.
 
-Six files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs.
+Seven files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs.
 
 | File | What it holds |
 | --- | --- |
@@ -21,6 +21,7 @@ Six files beside this one, in this skill's own folder, hold the detail. Read onl
 | `github.md` | GitHub, which is built in: its three forms, how to read the two tables below, and what a session does without the form the profile names. |
 | `github-tracker.md` | The exact command or tool for each tracker operation on GitHub, form by form. |
 | `github-code-host.md` | The same for each code-host operation. |
+| `codex-app.md` | The reviewer's Codex GitHub App steps: when the path may be taken, the scan, the two `@codex` comments, how the bot's answer is read, and its end states. Read only on that path. |
 | `adapters.md` | How a team's adapter for another tracker or code host is named, found and read. |
 
 ## Words used here

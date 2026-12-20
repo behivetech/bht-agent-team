@@ -294,6 +294,7 @@
     "renameat",
     "renameat2",
     "restart_syscall",
+    "riscv_hwprobe",
     "rmdir",
     "rseq",
     "rt_sigaction",
@@ -371,6 +372,7 @@
     "sigprocmask",
     "sigreturn",
     "socketcall",
+    "socketpair",
     "splice",
     "stat",
     "stat64",
@@ -826,32 +828,6 @@
   },
   {
    "names": [
-    "socketpair"
-   ],
-   "action": "SCMP_ACT_ALLOW",
-   "args": [
-    {
-     "index": 0,
-     "value": 1,
-     "op": "SCMP_CMP_EQ"
-    }
-   ]
-  },
-  {
-   "names": [
-    "socketpair"
-   ],
-   "action": "SCMP_ACT_ALLOW",
-   "args": [
-    {
-     "index": 0,
-     "value": 30,
-     "op": "SCMP_CMP_EQ"
-    }
-   ]
-  },
-  {
-   "names": [
     "personality"
    ],
    "action": "SCMP_ACT_ALLOW",
@@ -985,8 +961,7 @@
   },
   {
    "names": [
-    "riscv_flush_icache",
-    "riscv_hwprobe"
+    "riscv_flush_icache"
    ],
    "action": "SCMP_ACT_ALLOW",
    "includes": {
@@ -1183,14 +1158,81 @@
   },
   {
    "names": [
-    "clone",
-    "clone3",
+    "clone"
+   ],
+   "action": "SCMP_ACT_ALLOW",
+   "args": [
+    {
+     "index": 0,
+     "value": 100663296,
+     "op": "SCMP_CMP_MASKED_EQ"
+    }
+   ],
+   "excludes": {
+    "arches": [
+     "s390",
+     "s390x"
+    ]
+   }
+  },
+  {
+   "names": [
+    "clone"
+   ],
+   "action": "SCMP_ACT_ALLOW",
+   "args": [
+    {
+     "index": 1,
+     "value": 100663296,
+     "op": "SCMP_CMP_MASKED_EQ"
+    }
+   ],
+   "includes": {
+    "arches": [
+     "s390",
+     "s390x"
+    ]
+   }
+  },
+  {
+   "names": [
+    "clone3"
+   ],
+   "action": "SCMP_ACT_ERRNO",
+   "errnoRet": 38
+  },
+  {
+   "names": [
+    "unshare"
+   ],
+   "action": "SCMP_ACT_ALLOW",
+   "args": [
+    {
+     "index": 0,
+     "value": 1845624960,
+     "op": "SCMP_CMP_MASKED_EQ"
+    }
+   ]
+  },
+  {
+   "names": [
+    "umount2"
+   ],
+   "action": "SCMP_ACT_ALLOW",
+   "args": [
+    {
+     "index": 1,
+     "value": 2,
+     "op": "SCMP_CMP_EQ"
+    }
+   ]
+  },
+  {
+   "names": [
     "mount",
     "pivot_root",
     "setns",
-    "umount",
-    "umount2",
-    "unshare"
+    "umount"
    ],
    "action": "SCMP_ACT_ALLOW"
   }

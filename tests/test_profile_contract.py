@@ -677,6 +677,8 @@ class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
     KEY = re.compile(r"extras\.[a-z][A-Za-z0-9-]*")
     # setup's upgrade moves old keys into `extras` and its questions say where the budget lives; neither decides by it.
     MOVES_ONLY = {"skills/setup-project/upgrade.md", "skills/setup-project/questions.md"}
+    # Section 6's Codex App steps live in a side file the reviewer opens on that path (#89): still the reviewer's section 6.
+    SECTION_6_FILES = {"skills/seams/codex-app.md"}
 
     def test_the_claim_names_the_extras_path_and_its_conditions(self):
         schema = SCHEMA["properties"]["extras"]["description"]
@@ -698,10 +700,12 @@ class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
         self.assertTrue(all(start < at < end for at in found), "an extras key is read outside the reviewer's section 6")
         self.assertIn("`extras.codex.app: true`", reviewer[start:end])
         self.assertIn("`extras.codex.copilotFallback`", reviewer[start:end])
+        for rel in sorted(self.SECTION_6_FILES):
+            self.assertIn(f"`{rel.rsplit('/', 1)[1]}`", reviewer[start:end], f"section 6 must open {rel}")
         readers = []
         for path in sorted(list((ROOT / "agents").glob("*.md")) + list((ROOT / "skills").rglob("*.md")) + list((ROOT / "hooks").rglob("*"))):
             rel = str(path.relative_to(ROOT))
-            if path.is_file() and rel != "agents/reviewer.md" and rel not in self.MOVES_ONLY and self.KEY.search(path.read_text()):
+            if path.is_file() and rel != "agents/reviewer.md" and rel not in self.MOVES_ONLY | self.SECTION_6_FILES and self.KEY.search(path.read_text()):
                 readers.append(rel)
         self.assertEqual(readers, [])
 
