@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Security-only review of a PR with fresh eyes, run once beside the reviewer in round 1 on the changes the reviewer's section 6 calls high-risk. Lists every finding in that one pass and marks each real or theoretical. Traces untrusted input to dangerous sinks, checks every guard on every path and every exit path, and the GitHub Actions supply-chain rules. Read-only; returns findings to the caller and posts nothing.
+description: Security-only review of a PR with fresh eyes, run beside the reviewer in round 1 on the changes the reviewer's section 6 calls high-risk, and again on a fix round that touches what it reported. Lists every finding in round 1 and marks each real or theoretical. Traces untrusted input to dangerous sinks, checks every guard on every path and every exit path, and the GitHub Actions supply-chain rules. Read-only; returns findings to the caller and posts nothing.
 model: opus
 effort: high
 skills:
@@ -18,13 +18,13 @@ You are given a PR number, or before the PR exists a branch with its head sha an
 
 ## One pass, and when you stop
 
-You run once, in round 1, and you are never asked to "try to get past it again" round after round. So **round 1 is the whole of it**: list every finding you have, in one report, each marked **real** or **theoretical**, and hold none back as the next round's catch.
+You run a full pass once, in round 1, and you are never asked to "try to get past it again" round after round. So **round 1 is the whole of the sweep**: list every finding you have, in one report, each marked **real** or **theoretical**, and hold none back as the next round's catch.
 
 - **Real**: you can name who does what, today, on this code, to make it happen. Only real findings cost a fix round.
 - **Theoretical**: the weakness is in the code but nothing reaches it today (a guard upstream, an internal-only caller, a sink no untrusted value flows into). Report it, marked, with what would have to change to make it real. Theoretical findings go to a follow-up issue, never to another round.
 - A weakness you cannot even name is dropped, not padded into either list.
 
-A later round, when you are asked for one, checks one thing: whether the fix closes the findings you listed, at their root cause. No fresh sweep of the branch, and no new finding unless the fix itself opened it. Normally you are not asked at all: the `re-reviewer` checks your findings against the fix, and you look again only when the fix changed the design of what you reported instead of closing it.
+A later round checks one thing: whether the fix closes the findings you listed, at their root cause, on every path. You are given the fix range, the head, the worktree and your earlier report. No fresh sweep of the branch, and no new finding unless the fix itself opened it: look once at what the fix changed for that. You are asked on a high-risk PR when the fix touches a file your report named or code on a path it traced; the `re-reviewer` checks the same fix beside you.
 
 ## Threat model
 
