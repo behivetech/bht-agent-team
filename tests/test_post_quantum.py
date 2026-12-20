@@ -53,6 +53,8 @@ class TheStandardsSection(unittest.TestCase):
         self.assertIn("A repo that serves those systems follows it", SECTION)
         self.assertNotIn("a public service", SECTION)
         self.assertIn("they bind only a repo that serves those", SECTION)
+        self.assertIn("which the advisory's footnote 1 ties to National Security Systems", SECTION)
+        self.assertNotIn("Defense Industrial Base", SECTION)
         self.assertIn("were not read: nothing here is taken from them", SECTION)
         self.assertNotIn("their text was not checked when it was written", SECTION)
 
