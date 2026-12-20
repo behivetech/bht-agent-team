@@ -101,7 +101,7 @@ Five steps run only when the repo's profile, `.claude/bht-profile.json`, names a
 | Key | The step | When it is `none` |
 | --- | --- | --- |
 | `design` | A design before the build: `{ "by": "agent" }`, the ux agent designs in Figma (`design.file` is the file); `{ "by": "supplied" }`, the repo's design team supplies it as a `Design:` link on the issue, which counts only from an author who may write to the repo | No design gate. Planning never applies `needs-design`, and work goes straight to the build |
-| `secondOpinion` | An outside review of a pull request by a second tool (`{ "tool": "codex" }`), asked for by the reviewer | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company |
+| `secondOpinion` | An outside review of a pull request by a second tool (`{ "tool": "codex" }`, `copilot` or `command`, the owner's choice), asked for by the reviewer | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company |
 | `e2e` | End-to-end tests on a pull request | The pull request is marked ready without waiting for an end-to-end run, and the handoff says the step was skipped |
 | `qa` | The qa agent checks the release pull request on the staging site | Release preparation (`/bht-team:qa-release`) reports QA as skipped |
 | `hosting` | Where the app is hosted, and the commands that deploy | Release preparation reports the deploy step as skipped, and no agent looks for a preview |

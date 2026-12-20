@@ -20,7 +20,7 @@ If you can't use that form, write to us through https://www.behivetech.com/conta
 - A way for the content of an issue, a pull request or a diff to make an agent leak a secret or act outside its job.
 - A secret or personal data sent somewhere the documentation doesn't name.
 
-A problem in Claude Code itself goes to Anthropic, and one in GitHub, npm or Codex goes to its own maintainers.
+A problem in Claude Code itself goes to Anthropic, and one in GitHub, npm, Docker, Copilot or Codex goes to its own maintainers.
 
 ## Supported versions
 

@@ -37231,7 +37231,7 @@ server.registerTool(
   "codex_review",
   {
     title: "Codex second opinion",
-    description: "The reviewer's once-per-PR Codex second opinion (scripts/codex-review.py): checks the budget and the base branch's profile, strips lockfiles, build output and sensitive paths, refuses diffs with secret-like strings or health data, runs Codex read-only without the user's config (no MCP servers, plugins or hooks), and returns the CODEX and BUDGET lines plus findings JSON. A skip is a normal result, not an error.",
+    description: "The reviewer's once-per-PR second opinion (scripts/codex-review.py), for the tool the base branch's profile names (secondOpinion.tool): checks the profile, strips lockfiles, build output and sensitive paths, refuses diffs with secret-like strings or health data without a recorded agreement, then runs Codex (read-only without the user's config, or in a Docker container that sees only the export when secondOpinion.container is true; with Docker missing nothing is sent) or the command the profile names, and returns the CODEX or COMMAND line, the BUDGET line (Codex only) plus findings JSON. With scan it only runs the guards, for Copilot and the Codex GitHub App. A skip is a normal result, not an error.",
     inputSchema: {
       pr,
       risk: external_exports.enum(["high", "normal"]).optional().describe("Default normal"),
