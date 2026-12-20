@@ -29,14 +29,34 @@ class TheStandardsSection(unittest.TestCase):
     def test_a_runtime_that_cannot_offer_a_hybrid_group_is_a_question_not_must_fix(self):
         self.assertIn('ask for the reason and the "waits on the vendor" row instead of must-fix', SECTION)
 
+    def test_a_host_with_no_runtime_that_offers_the_hybrid_group_is_a_question_not_must_fix(self):
+        self.assertIn('Where the host or the vendor offers no runtime with the hybrid group, ask for the reason and the "waits on the vendor" row in place of a must-fix', SECTION)
+
+    def test_the_data_that_makes_a_runtime_pin_must_fix_is_the_list_of_the_check_it_names(self):
+        self.assertIn("**Data that must stay secret for years** (personal data, health and legal records, credentials, keys for stored backups)", SECTION)
+
+    def test_the_section_says_it_is_not_a_cnsa_compliance_check(self):
+        self.assertIn("**What this section is not:** a CNSA 2.0 compliance check", SECTION)
+        self.assertIn("instead of calling a hybrid handshake compliant", SECTION)
+        self.assertIn("on top of this section", SECTION)
+        self.assertNotIn("not this section", SECTION)
+
+    def test_a_larger_key_is_not_an_answer_and_the_firmware_reason_is_nsa_s_own_words(self):
+        self.assertIn("A larger RSA modulus or a bigger curve is not an answer", SECTION)
+        self.assertIn("the validation algorithm is not easily updated", SECTION)
+        self.assertIn("this skill's own extension, not NSA's words", SECTION)
+
+    def test_the_sources_say_what_was_read_and_what_was_not(self):
+        self.assertIn("Executive Order 14412", SECTION)
+        self.assertIn("both read in full", SECTION)
+        self.assertIn("nothing here is taken from them", SECTION)
+
     def test_runtime_pins_are_flagged(self):
         self.assertIn("Runtime pins", SECTION)
-        self.assertIn("must-fix when those calls carry data that must stay secret for years", SECTION)
-        self.assertIn("When the diff does not show what the calls carry, treat it as must-fix and ask", SECTION)
+        self.assertIn('must-fix when those calls carry data named in the check "Data that must stay secret for years" below', SECTION)
+        self.assertIn("a should-fix when the repo carries none of that data", SECTION)
+        self.assertIn("when the base branch does not show it, treat it as must-fix and ask", SECTION)
         self.assertNotIn("is a should-fix, must-fix if the diff is the hardening itself", SECTION)
-        self.assertIn("a CNSA 2.0 compliance check", SECTION)
-        self.assertIn("A larger RSA modulus or a bigger curve is not an answer", SECTION)
-        self.assertIn("nothing here is taken from them", SECTION)
         self.assertIn("outbound TLS", SECTION)
         self.assertIn("OpenSSL 3.5", SECTION)
 
