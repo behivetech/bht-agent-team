@@ -31,6 +31,12 @@ class TheStandardsSection(unittest.TestCase):
 
     def test_runtime_pins_are_flagged(self):
         self.assertIn("Runtime pins", SECTION)
+        self.assertIn("must-fix when those calls carry data that must stay secret for years", SECTION)
+        self.assertIn("When the diff does not show what the calls carry, treat it as must-fix and ask", SECTION)
+        self.assertNotIn("is a should-fix, must-fix if the diff is the hardening itself", SECTION)
+        self.assertIn("a CNSA 2.0 compliance check", SECTION)
+        self.assertIn("A larger RSA modulus or a bigger curve is not an answer", SECTION)
+        self.assertIn("nothing here is taken from them", SECTION)
         self.assertIn("outbound TLS", SECTION)
         self.assertIn("OpenSSL 3.5", SECTION)
 
