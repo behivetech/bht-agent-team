@@ -1,0 +1,74 @@
+# Writing an adapter, one operation at a time
+
+For a session whose repo's profile names a tracker or a code host that is not `github` (`tracker: jira`, `codeHost: gitlab`). It walks the owner through writing the adapter file. Read `adapters.md` first: it says how an adapter is named, found and read, what the file holds, how "not supported" is told, and the refusals the file repeats. This guide does not say them again. The rules cited by number are the numbered rules of `SKILL.md`.
+
+Reason it goes one operation at a time: each operation has its own failures and its own refusals, and an adapter written all at once is one where the tenth section was guessed.
+
+## Before you start
+
+1. Read the name from the profile and check it against `^[a-z0-9][a-z0-9-]*$` before it becomes a path (`adapters.md`). One file per seam: a tool that is both makes two files.
+2. Ask the owner which command-line tool, connector or API the team uses, and where its sign-in lives (the environment variable or the connector). Never ask for the value and never write one (rule 8).
+3. Copy the template to the adapter's path, and change nothing in it but the placeholders:
+
+   | Seam | Template, in the plugin's `templates` folder | The adapter file, in the team's repo |
+   | --- | --- | --- |
+   | Tracker | `adapter-tracker.md.template` | `.claude/bht-adapters/tracker-<name>.md` |
+   | Code host | `adapter-code-host.md.template` | `.claude/bht-adapters/code-host-<name>.md` |
+
+4. Fill the opening facts, then `Setup`. `Contract` stays as the template has it. `Tested` is filled last.
+
+## The operations, in the order of the file
+
+The template has one section per operation, in the order of this table, which is the order of `SKILL.md`, of `tracker.md` and `code-host.md`, and of the built-in reference. For each one:
+
+1. Read its entry in the contract file (its inputs, result, failures and what "not supported" means).
+2. Read the same operation's row in the GitHub reference. It shows the level of detail a section needs: the exact call, the field of the answer, the end of a list.
+3. Write the section's items for the owner's tool. Where the tool has no way to do it, make `Not supported.` the first line and give the reason. Do not invent a call that nearly does it.
+4. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones.
+
+The last column is the one thing a tool other than GitHub most often does differently. Settle it in the section.
+
+### Tracker
+
+Contract file `tracker.md`, GitHub's row in `github-tracker.md`.
+
+| Operation | Settle |
+| --- | --- |
+| `read-issue` | Every comment, to the last page. Whether the author may write (`trusted`). What the tool answers for a pull request's number. |
+| `list-issues` | How a status, a type, a phase and words are filtered, and how the list is read to its end. |
+| `create-issue` | Where the type and the statuses go, and the refusal of a gate status and of a guarded line. |
+| `update-issue` | How the current body is read first, and the refusal when a guarded line would change. |
+| `set-status` | Where a set of status names is held (a tool with one status column needs labels or tags too), that an unknown name fails, and the refusal of `design-approved` and `contract-approved`. |
+| `comment-on-issue` | How the whole body is passed, from a file where the tool takes one. |
+| `link-child` | The tool's own hierarchy, or `Not supported.` |
+| `list-phases` | What the tool calls a phase (a milestone, a version, a sprint). |
+| `set-phase` | That an unknown phase is created by the same call, and how an issue is taken out. |
+| `place-on-board` | The board's name as the repo's instructions give it, and the limit per call. |
+
+### Code host
+
+Contract file `code-host.md`, GitHub's row in `github-code-host.md`.
+
+| Operation | Settle |
+| --- | --- |
+| `read-default-branch` | Where the host says it, never `main` by assumption. |
+| `find-branch` | The commit of each branch, and how a protected branch is told. When it cannot be, every branch is `unknown`. |
+| `compare-branches` | Ahead, behind and the files that differ, for a branch or a commit. |
+| `list-pull-requests` | The filters by state, head, base and label, and the end of the list. |
+| `open-pull-request` | Draft or ready, and that the caller always passes the base. |
+| `read-pull-request` | Files, commits, reviews and comments, each to the last page. |
+| `read-diff` | The whole diff and the diff since a commit. |
+| `read-checks` | Each check's state mapped to the contract's words; never a combined state. |
+| `post-review` | A review that only comments. The refusal of an approving one. |
+| `comment-on-pull-request` | The whole body, from a file where the tool takes one. |
+| `update-pull-request` | Title, body and base. |
+| `label-pull-request` | The refusal of the gate statuses, or `Not supported.` |
+| `mark-ready` | How a draft becomes ready, or `Not supported.` |
+| `merge-pull-request` | The four conditions and the refusals, written out. Often best left `Not supported.`: then the owner merges. |
+
+## When the file is written
+
+1. Search the file for a `<`: a placeholder left in is a section nobody finished.
+2. Fill `Tested` with today's date and the tool's version.
+3. Put the file on a branch and open a pull request. The adapter takes effect only when it is on the repo's base branch (rule 7), and a pull request that touches it is the owner's to merge, never a Story's (`merge-pull-request`, condition 3).
+4. Tell the owner that the adapter can be tried before it is merged: they ask, in their own message, for the adapter self-test (`adapter-self-test.md`). The guide never starts it, and a session never offers to run it on its own.

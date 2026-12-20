@@ -1,6 +1,6 @@
 # Adapters
 
-An adapter is how a team uses a tracker or a code host that is not GitHub. The plugin ships none. A team's own session writes one, from the template below. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
+An adapter is how a team uses a tracker or a code host that is not GitHub. The plugin ships none. A team's own session writes one, following `adapter-guide.md`, which copies one of the two templates in the plugin's `templates` folder (`adapter-tracker.md.template`, `adapter-code-host.md.template`). The shape they follow is below. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 ## How an adapter is named and found
 
@@ -10,7 +10,7 @@ An adapter is how a team uses a tracker or a code host that is not GitHub. The p
   - tracker: `.claude/bht-adapters/tracker-<name>.md`
   - code host: `.claude/bht-adapters/code-host-<name>.md`
 - A tool that is both (issues and merge requests in one place) still gets two files, `tracker-gitlab.md` and `code-host-gitlab.md`. Reason: the two seams are chosen separately, and a team may later move one of them.
-- The session reads the file from the repo's base branch (rule 7) with its own file tools. It looks nowhere else. Reason: one fixed path means a session never has to guess, and nothing needs to be installed or loaded for an adapter to work.
+- The session reads the file from the repo's base branch (rule 7) with its own file tools. It looks nowhere else. The one exception is the adapter self-test, which the owner starts and which reads the working tree (`adapter-self-test.md`). Reason: one fixed path means a session never has to guess, and nothing needs to be installed or loaded for an adapter to work.
 - `github` is reserved. A file named `tracker-github.md` or `code-host-github.md` is never read. Reason: the built-in implementation holds the refusals, and a repo must not be able to replace it.
 - When the profile names an adapter and its file is not on the base branch, the session stops before any operation and says the path it looked for and that this file says how to write one. It never falls back to GitHub. Reason: the team's issues are not there.
 
