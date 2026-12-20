@@ -49,18 +49,33 @@ class TheStandardsSection(unittest.TestCase):
     def test_the_december_advisory_is_read_and_its_stricter_rule_is_named_not_adopted(self):
         self.assertIn('"Immediate Actions to Push Toward Post-Quantum" (PP-26-4956, December 2026), the prompt for this section, read in full', SECTION)
         self.assertIn("leave no default that is not post-quantum", SECTION)
-        self.assertIn("This section does not ask a public service to refuse classical clients", SECTION)
+        self.assertIn("for any other repo this section does not ask a service to refuse classical clients, it asks that the hybrid group stays offered", SECTION)
+        self.assertIn("A repo that serves those systems follows it", SECTION)
+        self.assertNotIn("a public service", SECTION)
+        self.assertIn("they bind only a repo that serves those", SECTION)
         self.assertIn("were not read: nothing here is taken from them", SECTION)
         self.assertNotIn("their text was not checked when it was written", SECTION)
 
     def test_hardening_drops_weak_groups_and_keeps_the_hybrid_group(self):
+        self.assertIn("Removing deprecated finite-field Diffie-Hellman groups is right", SECTION)
         self.assertIn("the fix is a list that drops those and keeps the hybrid group, never a return to the old list", SECTION)
+        self.assertIn("`X25519` and `P-256` stay as the classical fallback and are not a finding here", SECTION)
+        self.assertIn("applies only to a repo that serves National Security Systems", SECTION)
+        self.assertNotIn("Removing weak curves", SECTION)
         self.assertIn("RFC 10024", SECTION)
 
     def test_a_new_classical_root_has_a_floor_and_an_inventory_row_has_an_owner(self):
-        self.assertIn("RSA 3072 or P-384 as the base size for roots", SECTION)
-        self.assertIn("is not an answer to the quantum threat", SECTION)
-        self.assertIn("Name the owner of each item in its row", SECTION)
+        self.assertIn("For a repo that serves National Security Systems and stands up its own root of trust, PP-26-4956 names RSA 3072 or P-384 as the base size for roots", SECTION)
+        self.assertIn("for any other repo this section sets no key size", SECTION)
+        self.assertNotIn("root or long-lived key still has a floor", SECTION)
+        self.assertIn("Owner (team or role, never a person's name)", SECTION)
+
+    def test_the_advisory_s_other_sentences_say_no_more_than_it_does(self):
+        self.assertIn("orders its actions the way this section does: inventory first", SECTION)
+        self.assertIn("names updates as a way to enable post-quantum", SECTION)
+        self.assertIn("asks to contact the vendor of a product with no update about its post-quantum readiness", SECTION)
+        self.assertIn("goes in a mitigation plan (product, affected algorithm, mission criticality, path forward)", SECTION)
+        self.assertNotIn("flagged first", SECTION)
 
     def test_the_sources_say_what_was_read_and_what_was_not(self):
         self.assertIn("Executive Order 14412", SECTION)
@@ -108,6 +123,8 @@ class TheStandardsSection(unittest.TestCase):
     def test_the_inventory_has_both_columns(self):
         table = [line for line in SECTION.splitlines() if line.startswith("|")]
         self.assertIn("Ours to fix", table[0])
+        self.assertIn("Owner (team or role, never a person's name)", table[0])
+        self.assertTrue(all(line.count("|") == table[0].count("|") for line in table))
         self.assertIn("Waits on the vendor", table[0])
         areas = " ".join(line.split("|")[1] for line in table[2:])
         for area in ("Transport in", "Transport out", "Tokens and signatures", "Data at rest", "Vendors"):
