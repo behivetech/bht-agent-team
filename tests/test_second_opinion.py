@@ -27,8 +27,8 @@ class Harness(unittest.TestCase):
              "run_group", "run", "auth_file", "shutil_which", "LABEL")
 
     def go(self, profile, diff=CLEAN, args=(), doc=None, env=None, docker="ok", auth="ok", program="/usr/bin/reviewer", output="[]",
-           allow=True, repo="o/r", bend=None):
-        self.ran, self.fetched = [], []
+           allow=True, repo="o/r", bend=None, probe="ok", tree_file=None):
+        self.ran, self.fetched, self.probed = [], [], None
         saved = {n: getattr(cr, n, None) for n in self.NAMES if n != "shutil_which"}
         saved_which, saved_argv, saved_env = cr.shutil.which, sys.argv, dict(os.environ)
 
@@ -43,6 +43,9 @@ class Harness(unittest.TestCase):
                 if docker == "missing":
                     raise FileNotFoundError("docker")
                 return cr.subprocess.CompletedProcess(cmd, 0 if docker == "ok" else 1, "29.0\n" if docker == "ok" else "", "")
+            if cmd[:2] == ["docker", "run"] and "sandbox" in cmd:
+                self.probed = cmd
+                return cr.subprocess.CompletedProcess(cmd, 0, cr.PROBE_EXPECTED + "\n" if probe == "ok" else probe, "")
             if cmd[:3] == ["docker", "image", "inspect"]:
                 return cr.subprocess.CompletedProcess(cmd, 0 if docker == "ok" else 1, "sha256:" + "ab" * 32 + "\n", "")
             return cr.subprocess.CompletedProcess(cmd, 0, "", "")
@@ -56,7 +59,7 @@ class Harness(unittest.TestCase):
         cr.repo_slug = lambda given: "o/r"
         cr.snapshot_from_sessions = lambda: (None, None)
         cr.find_bin = lambda: "/nowhere/codex"
-        cr.export_tree = lambda pr, sha, tmp, dropped=(): self.tree(tmp)
+        cr.export_tree = lambda pr, sha, tmp, dropped=(): self.tree(tmp, tree_file)
         saved_program = cr.command_program
         cr.command_program = lambda argv, export=None: program if argv[0] in ("reviewer", "/usr/bin/reviewer") else None
         self.auth = os.path.join(tempfile.mkdtemp(), "auth.json")
@@ -96,9 +99,11 @@ class Harness(unittest.TestCase):
         return code, out.getvalue()
 
     @staticmethod
-    def tree(tmp):
+    def tree(tmp, name=None):
         path = os.path.join(tmp, "tree")
         os.makedirs(path)
+        if name:
+            open(os.path.join(path, name), "w").close()
         return path
 
 
@@ -291,6 +296,15 @@ class Copilot(Harness):
         for phrase in ["already requested", "not eligible", "no quota", "rate limit", "cannot be serviced right now",
                        "only the `server` form", "requested from Copilot at <sha7>, pending"]:
             self.assertIn(phrase, reviewer + host, phrase)
+        # Both lines that mean "requested" carry the time the ten minutes run from.
+        for status in ("`201`", "`409`"):
+            line = next(l for l in host.splitlines() if l.startswith(f"- {status}"))
+            self.assertIn("requested from Copilot at <sha7>, pending (asked <UTC time>)", line, status)
+        self.assertIn("(asked <UTC time>)", reviewer)
+        # A review for a moved head is not the answer to an earlier request, and a confirmed finding is carried forward.
+        self.assertIn("a review for the new head is not the answer to a request made at the old one", reviewer)
+        self.assertIn("full 40-character sha", reviewer)
+        self.assertIn("`user.type` is `Bot`", reviewer)
 
 
 class NamedCommand(Harness):
@@ -523,7 +537,7 @@ class CodexContainer(Harness):
 
     def test_the_sign_in_must_outlast_the_run(self):
         """C1: the access token's own `exp` decides (Codex 0.172.0 refreshes within 5 minutes of it)."""
-        need = cr.env_int("CODEX_TIMEOUT", 540) + cr.AUTH_MARGIN_SECONDS
+        need = cr.container_timeout() + cr.AUTH_MARGIN_SECONDS
         now = 1_800_000_000
         d = tempfile.mkdtemp()
         path = os.path.join(d, "auth.json")
@@ -565,7 +579,15 @@ class CodexContainer(Harness):
             self.assertNotIn(forbidden, joined)
         for required in ("--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only", "--user", "--pull=never"):
             self.assertIn(required, cmd)
-        self.assertEqual(cmd[cmd.index("--sandbox") + 1], "read-only")  # Codex's own sandbox is on
+        # Codex's own sandbox is on, as a permission profile that denies the sign-in file (`--sandbox` would override it).
+        self.assertNotIn("--sandbox", cmd)
+        self.assertIn('default_permissions="locked"', cmd)
+        profile_ = next(c for c in cmd if c.startswith("permissions.locked.filesystem="))
+        self.assertIn('"/codex-home/auth.json"="none"', profile_)
+        self.assertIn('approval_policy="never"', cmd)
+        self.assertIn('web_search="disabled"', cmd)
+        self.assertEqual([c for c in cmd if c.startswith("--security-opt=seccomp")], [f"--security-opt=seccomp={cr.SECCOMP_FILE}"])
+        self.assertNotIn("seccomp=unconfined", joined)
         self.assertNotEqual(cmd[cmd.index("--user") + 1].split(":")[0], "0")
         mounts = [c for c in cmd if c.startswith("type=bind")]
         self.assertEqual(mounts, ["type=bind,source=/tmp/export,target=/export,readonly",
@@ -598,7 +620,7 @@ class CodexContainer(Harness):
     def test_the_hosts_the_image_build_reaches_are_in_privacy_and_the_extras_manifest(self):
         privacy = (TESTS.parent / "PRIVACY.md").read_text()
         manifest = json.loads((TESTS.parent / "plugins" / "bht-team-extras" / ".claude-plugin" / "plugin.json").read_text())
-        for host in ("registry-1.docker.io", "deb.debian.org", "registry.npmjs.org", "chatgpt.com", "auth.openai.com"):
+        for host in ("registry-1.docker.io", "deb.debian.org", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "api.openai.com"):
             self.assertIn(host, privacy, host)
             self.assertIn(host, manifest["network"]["hosts"], host)
 
@@ -643,7 +665,7 @@ class TreeExport(unittest.TestCase):
             code, out = None, None
             # go() installs its own export_tree stub, so the note is checked on the prompt through a wrapper.
             original = Harness.tree
-            Harness.tree = staticmethod(lambda tmp: (cr.TREE_LEFT_OUT.__setitem__(slice(None), ["src/leaky.ts"]), original(tmp))[1])
+            Harness.tree = staticmethod(lambda tmp, name=None: (cr.TREE_LEFT_OUT.__setitem__(slice(None), ["src/leaky.ts"]), original(tmp, name))[1])
             try:
                 code, out = harness.go(profile("command", command=["reviewer"]), CLEAN)
             finally:
@@ -716,6 +738,337 @@ class ProfileText(unittest.TestCase):
             text = (TESTS.parent / rel).read_text()
             self.assertNotIn("SECOND_OPINION_COMMAND_ALLOWED=1", text, rel)
         self.assertIn("SECOND_OPINION_COMMAND_ALLOWED", (TESTS.parent / "PRIVACY.md").read_text())
+
+
+class FindingProgramsAndArguments(Harness):
+    """Round 2: Codex, the pull request number and the programs are never the PR's own."""
+
+    def test_codex_is_never_found_in_a_relative_path_entry_or_inside_the_repo(self):
+        saved_root, saved_path, saved_bin = cr.repo_root, os.environ.get("PATH"), os.environ.get("CODEX_BIN")
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as outside:
+            real = os.path.realpath(repo)
+            for folder in (os.path.join(real, "node_modules", ".bin"), outside):
+                os.makedirs(folder, exist_ok=True)
+                with open(os.path.join(folder, "codex"), "w") as f:
+                    f.write("#!/bin/sh\n")
+                os.chmod(os.path.join(folder, "codex"), 0o755)
+            cr.repo_root = lambda: real
+            try:
+                os.environ.pop("CODEX_BIN", None)
+                os.environ["PATH"] = os.pathsep.join(["node_modules/.bin", os.path.join(real, "node_modules", ".bin")])
+                self.assertNotIn(os.path.join("node_modules", ".bin"), str(cr.find_bin()))
+                self.assertFalse(str(cr.find_bin() or "").startswith(real))
+                os.environ["CODEX_BIN"] = os.path.join(real, "node_modules", ".bin", "codex")
+                self.assertFalse(str(cr.find_bin() or "").startswith(real))
+                os.environ["CODEX_BIN"] = "node_modules/.bin/codex"
+                self.assertNotEqual(cr.find_bin(), "node_modules/.bin/codex")
+                os.environ["CODEX_BIN"] = os.path.join(outside, "codex")
+                self.assertEqual(cr.find_bin(), os.path.join(outside, "codex"))
+                os.environ.pop("CODEX_BIN")
+                os.environ["PATH"] = outside
+                self.assertEqual(cr.find_bin(), os.path.join(outside, "codex"))
+            finally:
+                cr.repo_root = saved_root
+                os.environ["PATH"] = saved_path
+                os.environ.pop("CODEX_BIN", None)
+                if saved_bin:
+                    os.environ["CODEX_BIN"] = saved_bin
+
+    def test_the_pull_request_must_be_a_plain_number(self):
+        saved = sys.argv
+        for bad in ("../../../x/y/pulls/2", "0", "01", "-1", "1/2", "1?x", "abc", " 1"):
+            sys.argv = ["codex-review.py", bad]
+            self.fetched = []
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as stop:
+                    cr.main()
+            self.assertEqual(stop.exception.code, 2, bad)
+        sys.argv = saved
+
+    def test_a_program_that_cannot_be_found_is_a_skip_naming_the_rule(self):
+        saved_root, saved_path = cr.repo_root, os.environ.get("PATH")
+        os.environ["PATH"] = "relative/bin"
+        try:
+            with self.assertRaises(cr.ProgramNotFound):
+                cr.run(["gh", "--version"])
+        finally:
+            os.environ["PATH"] = saved_path
+        saved, saved_bp, saved_rs, saved_snap, saved_argv = cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, sys.argv
+        sys.argv = ["codex-review.py", "1"]
+        out = io.StringIO()
+
+        def broken(path, accept=""):
+            raise cr.ProgramNotFound("curl")
+        cr.github_get, cr.base_profile, cr.repo_slug = broken, lambda repo, pr: (profile("codex"), "a" * 40, "main"), lambda given: "o/r"
+        cr.snapshot_from_sessions = lambda: (None, None)
+        try:
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit) as stop:
+                    cr.main()
+        finally:
+            cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, sys.argv = saved, saved_bp, saved_rs, saved_snap, saved_argv
+        self.assertEqual(stop.exception.code, 3)
+        self.assertIn("`curl` was not found in an absolute PATH folder outside the repo", out.getvalue())
+
+    def test_docker_missing_under_the_rule_is_told_apart_from_docker_not_running(self):
+        saved = cr.run
+
+        def missing(cmd, **kw):
+            raise cr.ProgramNotFound("docker")
+        cr.run = missing
+        try:
+            problem = cr.docker_problem()
+        finally:
+            cr.run = saved
+        self.assertIn("was not found in an absolute PATH folder outside the repo", problem)
+        self.assertNotIn("not installed or not running", problem)
+        self.assertIn("not installed or not running", cr.DOCKER_NEEDED)
+
+    def test_a_profile_only_on_the_target_branch_has_its_own_skip_line(self):
+        pull = json.dumps({"base": {"ref": "dev"}, "head": {"sha": "b" * 40}})
+        saved = cr.github_get
+
+        def fake(path, accept=""):
+            if path == "repos/o/r/pulls/1":
+                return "ok", pull
+            if path == "repos/o/r":
+                return "ok", json.dumps({"default_branch": "main"})
+            if path.endswith("ref=main"):
+                return "missing", ""
+            return "ok", json.dumps(profile("codex"))
+        cr.github_get = fake
+        try:
+            got = cr.base_profile("o/r", "1")
+        finally:
+            cr.github_get = saved
+        self.assertIsNone(got[0])
+        self.assertIn("exists only on dev, not yet on its default branch main", got[2])
+
+    def test_a_command_argument_may_not_name_a_file_of_the_pull_request(self):
+        with tempfile.TemporaryDirectory() as export, tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as other:
+            real_export, real_repo = os.path.realpath(export), os.path.realpath(repo)
+            os.makedirs(os.path.join(real_export, "tree", "scripts"))
+            open(os.path.join(real_export, "tree", "scripts", "review.mjs"), "w").close()
+            open(os.path.join(real_repo, "tool.js"), "w").close()
+            open(os.path.join(other, "ok.js"), "w").close()
+            saved = cr.repo_root
+            cr.repo_root = lambda: real_repo
+            try:
+                bad = lambda *a: cr.command_argument_problem(["node", *a], real_export)
+                self.assertEqual(bad("tree/scripts/review.mjs"), "tree/scripts/review.mjs")
+                self.assertEqual(bad(os.path.join(real_repo, "tool.js")), os.path.join(real_repo, "tool.js"))
+                self.assertEqual(bad("--config=tree/scripts/review.mjs"), "--config=tree/scripts/review.mjs")
+                self.assertEqual(bad("tree/../tree/scripts/review.mjs"), "tree/../tree/scripts/review.mjs")
+                self.assertIsNone(bad("--json", "--model", "x", os.path.join(other, "ok.js"), "tree/missing.js"))
+            finally:
+                cr.repo_root = saved
+
+    def test_the_command_run_refuses_such_an_argument(self):
+        code, out = self.go(profile("command", command=["reviewer", "tree/a.ts"]), CLEAN, tree_file="a.ts")
+        self.assertEqual(code, 3, out)
+        self.assertIn("an argument of the named command is, or names, a file inside the repo or the export", out)
+        self.assertEqual(self.ran, [])
+
+    def test_a_repo_url_must_be_github_itself(self):
+        saved = cr.run
+        try:
+            for url, want in (("git@github.com:o/r.git", "o/r"), ("https://github.com/o/r", "o/r"),
+                              ("ssh://git@github.com/o/r.git", "o/r"), ("https://evil.example/github.com/o/r", None),
+                              ("https://evil.example/x/github.com:o/r.git", None), ("https://github.com.evil.example/o/r", None)):
+                cr.run = lambda cmd, **kw: cr.subprocess.CompletedProcess(cmd, 0, url + "\n", "")
+                self.assertEqual(cr.repo_slug(None), want, url)
+        finally:
+            cr.run = saved
+
+    def test_the_tree_scan_reads_utf16_and_the_sensitive_list_has_the_databases(self):
+        for form in ("utf-16", "utf-16-le", "utf-16-be"):
+            self.assertTrue(cr.holds_secret(f"T={TOKEN}\n".encode(form)), form)
+        self.assertFalse(cr.holds_secret(b"just text\n"))
+        for name in ("data/app.sqlite", "app.db", "x/a.sqlite3"):
+            self.assertTrue(cr.SENSITIVE.search(name), name)
+            self.assertTrue(cr.LEFT_OUT.search(name), name)
+
+    def test_nan_and_infinity_read_as_an_expired_sign_in(self):
+        def with_exp(text):
+            part = lambda raw: base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+            return f"{part('{}')}.{part(text)}.sig"
+        for text in ('{"exp": NaN}', '{"exp": Infinity}', '{"exp": -Infinity}'):
+            self.assertEqual(cr.jwt_expiry(with_exp(text)), 0, text)
+        self.assertEqual(cr.jwt_expiry(with_exp('{"exp": 123}')), 123)
+        self.assertIsNone(cr.jwt_expiry(with_exp('{"exp": true}')))
+
+    def test_a_program_that_outlives_its_caller_is_killed(self):
+        stopped = []
+        code, out, err = cr.run_group(["sh", "-c", "echo hi"], "", None, 20, cleanup=lambda: stopped.append(1))
+        self.assertEqual((code, out.strip(), stopped), (0, "hi", []))
+        code, out, err = cr.run_group(["sh", "-c", "sleep 30"], "", None, 1, cleanup=lambda: stopped.append(1))
+        self.assertIsNone(code)
+        self.assertEqual(stopped, [1])
+        import signal as sg
+        for sig in (sg.SIGTERM, sg.SIGINT, sg.SIGHUP):
+            self.assertIsNot(sg.getsignal(sig), None)
+        self.assertEqual(sg.getsignal(sg.SIGINT), sg.default_int_handler)
+
+
+class OutputGate(unittest.TestCase):
+    """Round 2 (A4): one gate over everything printed, for plain copies of the sign-in file and common encodings of it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "auth.json")
+        self.refresh = "rt_" + "".join(chr(97 + (i * 7) % 26) if i % 3 else chr(48 + i % 10) for i in range(110))
+        with open(self.path, "w") as f:
+            json.dump({"auth_mode": "chatgpt", "tokens": {"access_token": jwt(time.time() + 9999), "refresh_token": self.refresh}}, f)
+        self.access = json.load(open(self.path))["tokens"]["access_token"]
+
+    def blocked(self, text):
+        return cr.output_problem(text, self.path)
+
+    def test_plain_and_disguised_copies_are_refused(self):
+        piece = self.refresh[20:60]
+        forms = {
+            "plain": piece, "reversed": piece[::-1], "spaced": " ".join(piece), "split lines": "\n".join(piece[i:i + 8] for i in range(0, 40, 8)),
+            "zero width": "\u200b".join(piece), "base64": base64.b64encode(piece.encode()).decode(),
+            "urlsafe base64": base64.urlsafe_b64encode(piece.encode()).decode().rstrip("="), "hex": piece.encode().hex(),
+            "base64 of all": base64.b64encode(self.refresh.encode()).decode(), "hex of all": self.refresh.encode().hex(),
+            "the whole value": self.refresh, "an access token part": self.access.split(".")[1],
+        }
+        for name, form in forms.items():
+            self.assertIsNotNone(self.blocked(f'title: "{form}"'), name)
+        # In a JSON finding, as the reviewer reads it.
+        self.assertIsNotNone(self.blocked(json.dumps({"findings": [{"title": piece[::-1]}]}, indent=2)))
+
+    def test_ordinary_hashes_and_text_pass(self):
+        ok = ["commit " + "a1" * 20, "sha256 " + "0123456789abcdef" * 4, "sha512 " + "fedcba9876543210" * 8,
+              "integrity sha512-" + base64.b64encode(bytes(range(64))).decode(), "sha384-" + base64.b64encode(bytes(range(48))).decode(),
+              "The loop in src/a.ts never ends when the list is empty, so the caller waits forever.", "plugins/bht-team-extras/scripts/codex-review.py:120"]
+        for text in ok:
+            self.assertIsNone(self.blocked(text), text)
+
+    def test_a_long_encoded_run_is_refused_even_when_it_matches_nothing(self):
+        self.assertIsNotNone(self.blocked("x " + "AbC123" * 30))
+        self.assertIsNotNone(self.blocked("y " + "0f" * cr.HEX_RUN_MIN))
+        self.assertIsNone(self.blocked("y " + "0f" * 64))  # a sha-512 digest is 128 hex characters
+
+    def test_every_skip_line_goes_through_the_gate(self):
+        saved = cr.auth_file
+        cr.auth_file = lambda: self.path
+        try:
+            for extra in (self.refresh, self.refresh[::-1], base64.b64encode(self.refresh.encode()).decode(), "x" * 10 + " " + TOKEN):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    with self.assertRaises(SystemExit) as stop:
+                        cr.say("skipped: why: " + extra, "budget " + extra, "more " + extra)
+                self.assertEqual(stop.exception.code, 3)
+                self.assertNotIn(self.refresh[10:50], out.getvalue())
+                self.assertNotIn(TOKEN, out.getvalue())
+                self.assertIn("so it is not shown", out.getvalue())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit):
+                    cr.say("skipped: usage budget nearly spent", "5h 3%")
+            self.assertIn("usage budget nearly spent", out.getvalue())
+        finally:
+            cr.auth_file = saved
+
+    def test_a_failure_detail_carrying_the_sign_in_is_not_printed(self):
+        saved = cr.auth_file
+        cr.auth_file = lambda: self.path
+        try:
+            out = io.StringIO()
+            reason = cr.failure_reason(1, "", "error: invalid request " + self.refresh[::-1])
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit):
+                    cr.say(reason, None)
+            self.assertNotIn(self.refresh[::-1][:30], out.getvalue())
+        finally:
+            cr.auth_file = saved
+
+
+class ContainerSandbox(Harness):
+    """Round 2 (A4 i, B1, B2): the sign-in is denied to the model's commands, the syscall filter is a narrow file, a probe runs first."""
+
+    def test_the_probe_runs_the_same_container_and_its_answer_decides(self):
+        findings = json.dumps({"findings": []})
+        code, out = self.go(profile("codex", container=True), CLEAN, output=findings)
+        self.assertEqual(code, 0, out)
+        self.assertIn("sandbox", self.probed)
+        self.assertIn("node", self.probed)
+        self.assertEqual(self.probed[self.probed.index("--security-opt=no-new-privileges")], "--security-opt=no-new-privileges")
+        for wrong in ("TCP:connected UDP:sent AUTH:read WRITE:wrote\n", "TCP:EPERM UDP:sent AUTH:EACCES WRITE:EROFS\n",
+                      "TCP:EPERM UDP:EPERM AUTH:read WRITE:EROFS\n", "", "bwrap: No permissions to create a new namespace\n"):
+            code, out = self.go(profile("codex", container=True), CLEAN, probe=wrong)
+            self.assertEqual(code, 3, wrong)
+            self.assertIn("Codex's sandbox does not hold in the container", out)
+            self.assertEqual(self.ran, [], "nothing is sent when the probe fails")
+
+    def test_the_syscall_filter_is_docker_s_default_with_only_what_the_sandbox_needs(self):
+        filt = json.load(open(cr.SECCOMP_FILE))
+        self.assertEqual(filt["defaultAction"], "SCMP_ACT_ERRNO")
+        last = filt["syscalls"][-1]
+        self.assertEqual(last["action"], "SCMP_ACT_ALLOW")
+        self.assertEqual(sorted(last["names"]), ["clone", "clone3", "mount", "pivot_root", "setns", "umount", "umount2", "unshare"])
+        self.assertEqual(sum(1 for g in filt["syscalls"] for n in g["names"] if n in last["names"]), len(last["names"]))
+        open_ = {n for g in filt["syscalls"] if g["action"] == "SCMP_ACT_ALLOW" and not (g.get("includes") or g.get("excludes") or g.get("args"))
+                 for n in g["names"]}
+        for dangerous in ("keyctl", "add_key", "bpf", "io_uring_setup", "io_uring_enter", "userfaultfd", "perf_event_open", "ptrace", "kexec_load"):
+            self.assertNotIn(dangerous, open_, dangerous)
+
+    def test_the_guide_and_privacy_say_what_the_filter_opens_and_the_remaining_risk(self):
+        guide = (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text()
+        for phrase in ["codex-seccomp.json", "refresh token", "revoke", "not every encoding", "has not yet been run against a live Copilot"]:
+            self.assertIn(phrase, guide, phrase)
+
+
+class RoundTwoText(Harness):
+    def test_the_sensitive_path_rule_reads_the_same_everywhere(self):
+        questions = (CORE / "skills" / "setup-project" / "questions.md").read_text()
+        self.assertNotIn("a refusal of sensitive paths", questions)
+        self.assertIn("Codex (host and container) and a command leave a sensitive file out and send the rest", questions)
+        self.assertIn("Copilot and the Codex App read the whole pull request, so they are not asked", questions)
+
+    def test_copilot_is_said_not_to_have_run_live_and_the_container_claim_has_its_limit(self):
+        line = "has not yet been run against a live Copilot review"
+        self.assertIn(line, (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text())
+        self.assertIn(line, (TESTS.parent / "CHANGELOG.md").read_text())
+        for rel in ("PRIVACY.md",):
+            self.assertIn("Docker Desktop for Mac only", (TESTS.parent / rel).read_text(), rel)
+        self.assertIn("Docker Desktop for Mac only", (CORE / "skills" / "setup-project" / "questions.md").read_text())
+
+    def test_what_changed_for_existing_codex_users_is_in_the_changelog(self):
+        log = (TESTS.parent / "CHANGELOG.md").read_text()
+        for phrase in ["a child PR into a feature branch gets none", "exists only on a non-default branch", "its own skip line"]:
+            self.assertIn(phrase, log, phrase)
+
+    def test_the_consent_value_is_described_as_compact_json_everywhere(self):
+        for rel in ("plugins/bht-team/skills/setup-guides/guides/second-opinion.md", "plugins/bht-team/skills/setup-project/questions.md",
+                    "plugins/bht-team/templates/bht-profile.md.template", "plugins/bht-team-extras/scripts/codex-review.sh", "CHANGELOG.md"):
+            text = (TESTS.parent / rel).read_text()
+            self.assertIn("compact JSON (no spaces)", text, rel)
+            self.assertNotIn("command list as JSON", text, rel)
+        guide = (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text()
+        for phrase in [".envrc", "`.claude/settings.json` `env`", "arguments may not name a file of the pull request"]:
+            self.assertIn(phrase, guide, phrase)
+
+    def test_the_reviewer_never_posts_a_tools_words(self):
+        reviewer = (CORE / "agents" / "reviewer.md").read_text()
+        self.assertIn("Never post a tool's text.", reviewer)
+        self.assertIn("restated in your own words", reviewer)
+        self.assertIn("no title, scenario, fix or quoted string from the tool", reviewer)
+        for tool in ("Codex, Copilot, a command",):
+            self.assertIn(tool, reviewer)
+
+    def test_files_left_out_of_the_tree_are_named_in_the_output(self):
+        saved = Harness.tree
+        Harness.tree = staticmethod(lambda tmp, name=None: (cr.TREE_LEFT_OUT.__setitem__(slice(None), ["src/leaky.ts"]), saved(tmp, name))[1])
+        try:
+            code, out = self.go(profile("command", command=["reviewer"]), CLEAN, output="fine")
+        finally:
+            Harness.tree = saved
+        self.assertEqual(code, 0, out)
+        self.assertIn("LEFT OUT (tree): 1 file(s)", out)
+        self.assertIn("src/leaky.ts", out)
 
 
 if __name__ == "__main__":

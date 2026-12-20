@@ -8,6 +8,6 @@
   "homepage": "https://github.com/behivetech/bht-agent-team#readme",
   "supportUrl": "https://www.behivetech.com/contact",
   "dependencies": ["bht-team"],
-  "network": { "hosts": ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "deb.debian.org"] },
+  "network": { "hosts": ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "api.openai.com", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "deb.debian.org"] },
   "keywords": ["agents", "workflow", "mcp", "codex", "installer"]
 }

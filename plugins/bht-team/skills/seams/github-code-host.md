@@ -45,8 +45,8 @@ The second-opinion step exists only where its tool does, and its tool lives on G
 
 The request to Copilot is GitHub's documented REST call for it, `POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review` (read from GitHub's published OpenAPI description), and `gh pr edit N --add-reviewer @copilot` is the same request through `gh` (`gh` 2.106 documents it; with the first call the reply status is visible, so use that when the end state matters). It serves the chosen tool `copilot` and Codex's fallback alike. Note the head sha and the UTC time of the request; they go on the Second opinion line. Each reply ends the request in one way, and nothing else is tried after a refusal:
 
-- `201`: requested. The line reads `requested from Copilot at <sha7>, pending`.
-- `409` (already requested): treat it as requested, with the same line (the sha7 of the earlier request when its line has one, else the current head).
+- `201`: requested. The line reads `requested from Copilot at <sha7>, pending (asked <UTC time>)`.
+- `409` (already requested): treat it as requested, with the same line, `requested from Copilot at <sha7>, pending (asked <UTC time>)` (the sha7 and time of the earlier request when its line has them, else the current head and now).
 - `422`: `skipped: Copilot could not be asked: not eligible` (the repo or account has Copilot code review off, or the pull request is not one it can review), or `no quota` (premium requests used up).
 - `429`: `skipped: Copilot could not be asked: rate limit; ask again later`.
 - `503`: `skipped: Copilot could not be asked: the service cannot be serviced right now; ask again later`.

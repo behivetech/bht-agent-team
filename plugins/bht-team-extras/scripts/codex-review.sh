@@ -24,7 +24,7 @@
 #   snapshot caps the tier at lean), CODEX_PHI_ALLOWED=1 on a computer whose Codex account the BAA
 #   covers (health data only; the compliance doc's row is needed as well).
 # Your own environment only, never a repo file: SECOND_OPINION_COMMAND_ALLOWED (`<owner>/<repo>=<sha256 of
-#   the command list as JSON>`, comma-separated for several; the first skip prints the value),
+#   the command list as compact JSON (no spaces)>`, comma-separated for several; the first skip prints the value),
 #   SECOND_OPINION_COMMAND_ENV (names of extra variables the command may see), BHT_CLI_ALLOWED_REPOS
 #   (repos other than this checkout's own that --repo may name).
 set -u

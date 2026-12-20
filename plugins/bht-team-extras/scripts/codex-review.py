@@ -1,4 +1,4 @@
-import argparse, base64, codecs, glob, hashlib, io, json, os, re, secrets, shutil, signal, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, codecs, glob, hashlib, io, math, json, os, re, secrets, shutil, signal, subprocess, sys, tarfile, tempfile, time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -18,7 +18,7 @@ NOISE = re.compile(
     r"|\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|heic|psd|ai|sketch|fig|xd|pdf|zip|gz|tgz|7z"
     r"|woff2?|ttf|otf|eot|mp4|mov|webm|mp3|wav|m4a)$")
 SENSITIVE = re.compile(
-    r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate)$|(^|/)id_(rsa|ed25519)"
+    r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate|sqlite3?|db)$|(^|/)id_(rsa|ed25519)"
     r"|(^|/)credentials\.json$"
     r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$",
     # In any case: the export lands on a file system that may not tell .ENV from .env.
@@ -129,7 +129,7 @@ CALL_TIMEOUT = 60
 # The review tool (the MCP server) gives the whole script 650 seconds. In the container two Docker checks of
 # up to CALL_TIMEOUT run first, so the Codex run is cut to what is left, with a margin.
 TOOL_LIMIT = 650
-CONTAINER_TIMEOUT_MAX = TOOL_LIMIT - 2 * CALL_TIMEOUT - 30
+CONTAINER_TIMEOUT_MAX = TOOL_LIMIT - 3 * CALL_TIMEOUT - 30  # docker info, image inspect and the sandbox probe come first
 
 
 def container_timeout():
@@ -149,6 +149,11 @@ LABEL = "CODEX"
 
 
 def say(status, budget, extra=None):
+    """Every line this script prints on a skip goes through the output gate first, whatever it carries."""
+    problem = output_problem("\n".join(x for x in (status, budget, extra) if x), auth_file())
+    if problem:
+        status, extra = problem, None
+        budget = None if budget is None else "unknown"
     print(f"{LABEL}: " + status)
     if budget is not None:
         print("BUDGET: " + budget)
@@ -284,8 +289,17 @@ def budget_reason(a, tier, settings, repo):
 
 
 def find_bin():
-    candidates = [os.environ.get("CODEX_BIN"), shutil.which("codex")] + FALLBACK_BINS
-    return next((c for c in candidates if c and os.access(c, os.X_OK)), None)
+    """The Codex program to run on this computer: CODEX_BIN when it is an absolute path outside the repo, else
+    `codex` in an absolute PATH folder outside the repo (a committed node_modules/.bin/codex is never run as
+    the person), else the known app locations."""
+    root = repo_root()
+    given = os.environ.get("CODEX_BIN")
+    if given and os.path.isabs(given) and os.path.isfile(given) and os.access(given, os.X_OK) and not inside(os.path.realpath(given), root):
+        return given
+    found = resolve_program("codex")
+    if found:
+        return found
+    return next((c for c in FALLBACK_BINS if os.path.isfile(c) and os.access(c, os.X_OK) and not inside(os.path.realpath(c), root)), None)
 
 
 def find_rate_limits(obj):
@@ -409,12 +423,19 @@ def resolve_program(name, also_outside=()):
     return None
 
 
+class ProgramNotFound(FileNotFoundError):
+    """A program the script needs (git, gh, docker, curl) is in no absolute PATH folder outside the repo."""
+
+
+PATH_RULE = "an absolute PATH folder outside the repo"
+
+
 def run(cmd, **kw):
     """A short subprocess call; a hang counts as a failure instead of eating the Codex timeout."""
     if cmd and cmd[0] in TRUSTED:
         found = resolve_program(cmd[0])
         if not found:
-            raise FileNotFoundError(cmd[0])
+            raise ProgramNotFound(cmd[0])
         cmd = [found] + list(cmd[1:])
     try:
         # errors="replace": a diff can carry bytes that are not UTF-8 (a binary file's header,
@@ -432,9 +453,11 @@ def repo_slug(given):
         return given
     try:
         url = run(["git", "remote", "get-url", "origin"]).stdout.strip()
+    except ProgramNotFound:
+        raise
     except OSError:
         return None
-    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?$", url)
+    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?|ssh://git@|git@)github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?", url)
     return m.group(1) if m else None
 
 
@@ -512,6 +535,12 @@ def base_profile(repo, pr):
     state, on_default = profile_at(repo, default)
     if state == "error":
         return None, None, None
+    if state == "missing" and target != default:
+        # A profile that exists only on the branch the PR targets is not the repo's rules yet (rule 7 reads the default branch).
+        there, found = profile_at(repo, target)
+        if there == "ok":
+            return None, None, (f"skipped: the repo's profile exists only on {target}, not yet on its default branch {default}, and the "
+                                f"rules are read from the default branch (it reads as no second opinion until the profile reaches it)")
     named = (on_default.get("branches") or {}).get("base") if isinstance(on_default.get("branches"), dict) else None
     source = named if isinstance(named, str) and named else default
     if source == default:
@@ -656,6 +685,12 @@ def holds_secret(data):
     for line in data.decode("utf-8", "replace").splitlines():
         if len(line) > SCAN_LINE_MAX or SECRET.search(line):
             return True
+    if b"\x00" in data:
+        # UTF-16 (or any text with NULs between its letters) hides a string from the scan above.
+        for form in (data.decode("utf-16-le", "replace"), data.decode("utf-16-be", "replace"), data[1:].decode("utf-16-le", "replace"),
+                     data.replace(b"\x00", b"").decode("utf-8", "replace")):
+            if any(SECRET.search(line) for line in form.splitlines()):
+                return True
     return False
 
 
@@ -915,22 +950,30 @@ def run_group(cmd, prompt, budget, timeout, cwd=None, cleanup=None, env=None):
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, start_new_session=True, cwd=cwd, env=env)
 
-    def stop(*_):  # the MCP wrapper's timeout sends SIGTERM here; the program must not outlive it
-        os.killpg(proc.pid, signal.SIGKILL)
-        if cleanup:
-            cleanup()
+    def stop(*_):  # the MCP wrapper's timeout (SIGTERM), a Ctrl-C or a closed terminal: the program must not outlive it
+        kill()
         say("skipped: the wrapper's timeout ended the run", budget)
-    signal.signal(signal.SIGTERM, stop)
+
+    def kill():
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            proc.wait()
+            if cleanup:
+                cleanup()
+    handled = [sig for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP) if hasattr(signal, sig.name)]
+    saved = {sig: signal.signal(sig, stop) for sig in handled}
     try:
         out, err = proc.communicate(prompt, timeout=timeout)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
-        if cleanup:
-            cleanup()
+        kill()
         return None, "", ""
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        kill()  # whatever ended the wait, including an exception: nothing outlives this call
+        for sig, old in saved.items():
+            signal.signal(sig, old)
     return proc.returncode, out, err
 
 
@@ -993,6 +1036,10 @@ def docker_problem():
     global IMAGE_ID
     try:
         r = run(["docker", "info", "--format", "{{.ServerVersion}}"])
+    except ProgramNotFound:
+        return ("skipped: Docker is needed: the profile asks for Codex in a container (secondOpinion.container), and the `docker` "
+                f"program was not found in {PATH_RULE}. Nothing was sent, and Codex was not run outside the container. "
+                "Put Docker's folder on PATH as an absolute entry, or ask the owner to change the choice")
     except OSError:
         return DOCKER_NEEDED
     if r.returncode != 0 or not r.stdout.strip():
@@ -1017,7 +1064,9 @@ def jwt_expiry(token):
     try:
         part = token.split(".")[1]
         exp = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("exp")
-        return exp if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None
+        if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+            return None
+        return exp if math.isfinite(exp) else 0  # NaN or Infinity is not a time: read as already expired
     except (ValueError, IndexError, AttributeError, TypeError):
         return None
 
@@ -1056,22 +1105,75 @@ def auth_problem(path, now=None):
     return None
 
 
-def container_command(name, export, auth, lean, image=IMAGE):
-    """The `docker run` command: the export read-only at /export and Codex's sign-in file read-only, nothing
-    else of this computer; a root file system that cannot be written, a memory-only home, no capability,
-    no privilege gain, no Docker socket, not root, and an image that is never pulled. Codex's own sandbox
-    stays on (`--sandbox read-only`): a command the model runs has no network and cannot write. It starts in
-    the container only with Docker's own syscall filter off (`seccomp=unconfined`), since it needs user
-    namespaces, which the filter refuses without a capability; no capability is added."""
+SECCOMP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-seccomp.json")
+# Codex's own sandbox in the container, as a permission profile (`--sandbox read-only` would override it): what a command
+# the model runs may read (the export, the system) and not Codex's sign-in file, with no network and nothing writable.
+SANDBOX_CONFIG = ["-c", 'default_permissions="locked"',
+                  "-c", 'permissions.locked.filesystem={":minimal"="read","/export"="read","/usr"="read","/codex-home/auth.json"="none"}']
+# Codex's other settings the container pins: it never asks to leave the sandbox, and it has no web search (a tool
+# that would use the Codex process's own network).
+CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
+PROBE_JS = (
+    "const net=require('net'),dgram=require('dgram'),fs=require('fs');const r={};"
+    "try{fs.readFileSync('/codex-home/auth.json');r.a='read'}catch(e){r.a=e.code}"
+    "try{fs.writeFileSync('/export/tree/x','x');r.w='wrote'}catch(e){r.w=e.code}"
+    "const out=()=>'TCP:'+(r.t||'none')+' UDP:'+(r.u||'none')+' AUTH:'+r.a+' WRITE:'+r.w;"
+    "const chk=()=>{if(r.t&&r.u){console.log(out());process.exit()}};"
+    "try{const s=net.connect(443,'1.1.1.1');s.on('connect',()=>{r.t='connected';chk()});s.on('error',e=>{r.t=e.code;chk()})}catch(e){r.t=e.code||'throw';chk()}"
+    "try{const u=dgram.createSocket('udp4');u.on('error',e=>{r.u=e.code;chk()});u.send('x',53,'1.1.1.1',e=>{r.u=e?e.code:'sent';chk()})}catch(e){r.u=e.code||'throw';chk()}"
+    "setTimeout(()=>{console.log(out());process.exit()},8000);")
+PROBE_EXPECTED = "TCP:EPERM UDP:EPERM AUTH:EACCES WRITE:EROFS"
+
+
+def container_prefix(name, export, auth, image):
+    """`docker run` up to the image: the export read-only at /export and Codex's sign-in file read-only, nothing
+    else of this computer; a root file system that cannot be written, a memory-only home, no capability, no
+    privilege gain, no Docker socket, not root, and an image that is never pulled. The syscall filter is Docker's
+    default with the few calls Codex's sandbox needs to make its user namespace let through (codex-seccomp.json);
+    no capability is added."""
     uid, gid = (os.getuid(), os.getgid()) if hasattr(os, "getuid") and os.getuid() != 0 else (1000, 1000)
-    codex = ["exec"] + CODEX_BASE + ["--sandbox", "read-only", "--output-schema", "/export/schema.json",
-                                     "-C", "/export/tree"] + (LEAN if lean else []) + ["-"]
     return ["docker", "run", "--rm", "-i", "--pull=never", "--name", name, "--user", f"{uid}:{gid}", "--read-only",
-            "--cap-drop=ALL", "--security-opt=no-new-privileges", "--security-opt=seccomp=unconfined",
+            "--cap-drop=ALL", "--security-opt=no-new-privileges", f"--security-opt=seccomp={SECCOMP_FILE}",
             "--pids-limit=256", "--memory=2g",
             "--tmpfs", "/codex-home:rw,nosuid,mode=1777,size=256m", "--tmpfs", "/tmp:rw,nosuid,mode=1777,size=256m",
             "--mount", f"type=bind,source={export},target=/export,readonly",
-            "--mount", f"type=bind,source={auth},target=/codex-home/auth.json,readonly", image] + codex
+            "--mount", f"type=bind,source={auth},target=/codex-home/auth.json,readonly", image]
+
+
+def container_command(name, export, auth, lean, image=IMAGE):
+    """The `docker run` command for the review. Codex's own sandbox stays on, as the permission profile above: a
+    command the model runs has no network, cannot write and cannot read the sign-in file, while Codex itself reaches
+    OpenAI and signs in."""
+    codex = ["exec"] + CODEX_BASE + SANDBOX_CONFIG + CODEX_PINS + ["--output-schema", "/export/schema.json",
+                                                                    "-C", "/export/tree"] + (LEAN if lean else []) + ["-"]
+    return container_prefix(name, export, auth, image) + codex
+
+
+def sandbox_problem(export, run_=None):
+    """Before anything is sent: the same container, the same sandbox settings, and a probe run under Codex's own
+    sandbox that must be refused a TCP socket and a UDP socket, must not read the sign-in file and must not write.
+    Anything else (the sandbox cannot start here: AppArmor-restricted user namespaces, rootless Docker, Podman, a
+    changed Codex) skips with the reason."""
+    run_ = run_ or run
+    name = "bht-codex-probe-" + secrets.token_hex(4)
+    cmd = container_prefix(name, export, auth_file(), IMAGE_ID or IMAGE)
+    cmd += ["sandbox"] + SANDBOX_CONFIG + ["--", "node", "-e", PROBE_JS]
+    if not os.path.isfile(SECCOMP_FILE):
+        return "skipped: the container's syscall filter file (codex-seccomp.json) is missing next to the script, so nothing was sent"
+    try:
+        r = run_(cmd)
+        if r.returncode == 124:  # timed out: the container outlives the `docker` process that started it
+            run_(["docker", "kill", name])
+    except ProgramNotFound:
+        raise
+    except OSError:
+        return DOCKER_NEEDED
+    if PROBE_EXPECTED not in (r.stdout or ""):
+        return ("skipped: Codex's sandbox does not hold in the container on this computer (a probe run under it was not refused a "
+                "network socket, or could read the sign-in file, or could not start), so nothing was sent and Codex was not run "
+                "without its sandbox. Docker Desktop for Mac was the one setup checked; rootless Docker, Podman and a Linux "
+                "host that restricts user namespaces may not allow it")
+    return None
 
 
 def run_codex_container(tier, export, prompt, budget):
@@ -1112,17 +1214,92 @@ def auth_strings(path):
     return found
 
 
+# The output gate also refuses a long run of base64 or hex characters, which is how a model that read the sign-in
+# file would carry it out (encoded, in a title). The lengths are above the ordinary hashes a finding can quote:
+# a sha-512 digest is 128 hex characters or 88 base64 ones (97 with an `sha512-` prefix), a sha-256 one 64 or 44.
+HEX_RUN_MIN = 129
+B64_RUN_MIN = 120
+HEX_RUN = re.compile(r"[0-9A-Fa-f]{%d,}" % HEX_RUN_MIN)
+B64_RUN = re.compile(r"[A-Za-z0-9+/_=-]{%d,}" % B64_RUN_MIN)
+AUTH_WINDOW = 24
+
+
+def squeezed(text):
+    """The text without whitespace and invisible characters: a copy spaced out, split across lines or broken with a
+    zero-width character reads as one run again."""
+    return "".join(c for c in text if not c.isspace() and unicodedata.category(c) not in ("Cc", "Cf", "Zs", "Zl", "Zp"))
+
+
+def auth_windows(strings):
+    out = set()
+    for value in strings:
+        for form in (value, value[::-1]):
+            out.update(form[i:i + AUTH_WINDOW] for i in range(len(form) - AUTH_WINDOW + 1))
+    return out
+
+
+def decoded_runs(text):
+    """The decodings of each base64-looking or hex-looking run of the text, as text."""
+    for run_ in re.findall(r"[A-Za-z0-9+/_=-]{%d,}" % AUTH_WINDOW, text):
+        std = run_.replace("-", "+").replace("_", "/").rstrip("=")
+        for skip in range(4):
+            chunk = std[skip:]
+            chunk += "=" * (-len(chunk) % 4)
+            try:
+                yield base64.b64decode(chunk).decode("latin-1")
+            except ValueError:
+                pass
+    for run_ in re.findall(r"(?:[0-9A-Fa-f]{2}){%d,}" % (AUTH_WINDOW // 2), text):
+        try:
+            yield bytes.fromhex(run_).decode("latin-1")
+        except ValueError:
+            pass
+
+
+def mixed_run(run_):
+    """A base64-looking run with digits, upper and lower case: how a token looks, and how prose and hex digests do not."""
+    return bool(re.search(r"\d", run_) and re.search(r"[a-z]", run_) and re.search(r"[A-Z]", run_))
+
+
 def output_problem(text, auth_path):
     """Why the exact text about to be printed must not be (a skip line), or None. One gate for every tool, over
-    all of the text and in the form printed: a secret-looking string, a line too long to scan, or a string of
-    the sign-in file (a model that read it could print it)."""
+    all of the text and in the form printed: a secret-looking string, a line too long to scan, a long base64 or
+    hex run, or a piece of the sign-in file (a model that read it could print it). A piece is any 24 characters
+    of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or hex run. It
+    catches plain copies and common encodings, not every encoding."""
     for line in text.splitlines():
         if len(line) > SCAN_LINE_MAX:
             return "skipped: the output has a line too long to scan, so it is not shown"
         if SECRET.search(line):
             return "skipped: the output holds a secret-looking string, so it is not shown"
-    if any(value in text for value in auth_strings(auth_path)):
-        return "skipped: the output holds a string of Codex's sign-in file, so it is not shown"
+    tight = squeezed(text)
+    if HEX_RUN.search(text) or any(mixed_run(m.group(0)) for form in (text, tight) for m in B64_RUN.finditer(form)):
+        return "skipped: the output holds a long encoded-looking run, so it is not shown"
+    if SECRET.search(tight):
+        return "skipped: the output holds a secret-looking string, so it is not shown"
+    windows = auth_windows(auth_strings(auth_path))
+    if windows:
+        forms = [text, tight, tight[::-1]] + list(decoded_runs(tight))
+        for form in forms:
+            if any(form[i:i + AUTH_WINDOW] in windows for i in range(len(form) - AUTH_WINDOW + 1)):
+                return "skipped: the output holds a string of Codex's sign-in file, so it is not shown"
+    return None
+
+
+def command_argument_problem(argv, export):
+    """The first argument of the command (after the program) that is, or names, a file inside the repo or the export
+    (an absolute path, or one relative to the export, the folder the command runs in) that exists, or None. The PR
+    head is in the export's `tree/`, so `node tree/scripts/review.mjs` would run the PR's own file."""
+    root, folder = repo_root(), os.path.realpath(export)
+    for arg in argv[1:]:
+        for value in {arg, arg.split("=", 1)[-1]}:
+            if not value or "\x00" in value:
+                continue
+            path = value if os.path.isabs(value) else os.path.join(export, value)
+            if os.path.lexists(path):
+                real = os.path.realpath(path)
+                if inside(real, folder) or (root and inside(real, root)):
+                    return arg
     return None
 
 
@@ -1140,7 +1317,7 @@ def command_program(argv, export=None):
 
 
 def consent_value(repo, argv):
-    """`owner/repo=<sha256 of the argv as JSON>`: what the person puts in SECOND_OPINION_COMMAND_ALLOWED to allow
+    """`owner/repo=<sha256 of the argv as compact JSON (no spaces)>`: what the person puts in SECOND_OPINION_COMMAND_ALLOWED to allow
     this command, for this repo only."""
     digest = hashlib.sha256(json.dumps(argv, separators=(",", ":")).encode()).hexdigest()
     return f"{repo.lower()}={digest}"
@@ -1172,6 +1349,14 @@ def build_image():
 
 
 def main():
+    try:
+        _main()
+    except ProgramNotFound as missing:
+        say(f"skipped: the program `{missing}` was not found in {PATH_RULE} (a relative PATH entry or a program inside the repo is never used), "
+            "so nothing was sent", None)
+
+
+def _main():
     global LABEL
     ap = argparse.ArgumentParser()
     ap.add_argument("pr", nargs="?")
@@ -1185,6 +1370,9 @@ def main():
     ap.add_argument("--build-image", action="store_true", help="build the Codex container image (Docker needed) and exit")
     ap.add_argument("--print-dockerfile", action="store_true", help="print the container image's Dockerfile and exit")
     a = ap.parse_args()
+    if a.pr is not None and not re.fullmatch(r"[1-9][0-9]*", a.pr):
+        print("the pull request must be a number", file=sys.stderr)
+        sys.exit(2)
 
     if a.print_dockerfile:
         print(DOCKERFILE, end="")
@@ -1364,6 +1552,10 @@ def main():
             program = command_program(argv, export)
             if not program:
                 say("skipped: the named command resolves to a file inside the repo or the export, which a PR could change", budget)
+            bad = command_argument_problem(argv, export)
+            if bad:
+                say("skipped: an argument of the named command is, or names, a file inside the repo or the export, which a PR could "
+                    f"change: {printable(bad)[:80]}", budget)
             code, out, err = run_group([program] + argv[1:] + [export], prompt, budget,
                                        env_int("SECOND_OPINION_TIMEOUT", env_int("CODEX_TIMEOUT", 540)), cwd=export,
                                        env=command_env())
@@ -1373,6 +1565,9 @@ def main():
                 say(f"skipped: the command exited {code}" + ("" if out.strip() else " with no output"), budget)
             result = out.strip()
         elif container:
+            problem = sandbox_problem(export)
+            if problem:
+                say(problem, budget)
             code, out, err = run_codex_container(tier, export, prompt, budget)
             after, after_taken = snapshot_from_sessions()
             budget = describe(after or limits, after_taken or taken, tier)
@@ -1391,6 +1586,10 @@ def main():
             if code != 0 or not result:
                 say(failure_reason(code, out, err), budget)
     note = f"LEFT OUT: {left_out} file(s) (lockfiles, build output, binaries, design files, sensitive paths)" if left_out else None
+    if TREE_LEFT_OUT and tool != "none":
+        tree_note = (f"LEFT OUT (tree): {len(TREE_LEFT_OUT)} file(s) of the PR's files (a secret-looking string, a line too long to scan, "
+                     "or the size limit): " + ", ".join(printable(n) for n in TREE_LEFT_OUT[:20]))
+        note = f"{note}\n{tree_note}" if note else tree_note
     try:
         findings = json.loads(result)
     except ValueError:

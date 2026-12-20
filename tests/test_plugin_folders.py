@@ -218,7 +218,7 @@ class ThePluginsMeet(unittest.TestCase):
     def test_the_extras_depend_on_the_core_and_say_what_they_contact(self):
         manifest = json.loads((EXTRAS / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual(manifest["dependencies"], ["bht-team"])
-        self.assertEqual(manifest["network"]["hosts"], ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com",
+        self.assertEqual(manifest["network"]["hosts"], ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "api.openai.com",
                                                         "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "deb.debian.org"])
         self.assertEqual((EXTRAS / "LICENSE").read_text(), (ROOT / "LICENSE").read_text())
 

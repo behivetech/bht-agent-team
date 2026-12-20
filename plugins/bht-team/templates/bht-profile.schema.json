@@ -109,7 +109,7 @@
           "required": ["tool"],
           "properties": {
             "tool": { "const": "codex", "description": "`codex`: the Codex second opinion of the optional extras plugin. Its budget settings are that plugin's and live under `extras`." },
-            "container": { "type": "boolean", "description": "`true`: Codex runs in a Docker container that can read only the exported diff and Codex's own sign-in file, with Codex's own sandbox on (a command the model runs can write nothing and has no network) and Docker's syscall filter off so that sandbox can start. Codex's read-only sandbox stops writes, not reads, so without the container Codex can read any file the account running it can read. With `true` and Docker missing or stopped, nothing is sent and the Second opinion line says Docker is needed: Codex never falls back to running outside the container. Default: `false`." }
+            "container": { "type": "boolean", "description": "`true`: Codex runs in a Docker container that can read only the exported diff and Codex's own sign-in file, with Codex's own sandbox on (a command the model runs can write nothing, has no network and cannot read the sign-in file; a probe checks this before each review, and it was checked on Docker Desktop for Mac only). Codex's read-only sandbox stops writes, not reads, so without the container Codex can read any file the account running it can read. With `true` and Docker missing or stopped, nothing is sent and the Second opinion line says Docker is needed: Codex never falls back to running outside the container. Default: `false`." }
           }
         },
         {
