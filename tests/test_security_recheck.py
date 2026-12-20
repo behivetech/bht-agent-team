@@ -30,7 +30,7 @@ CAP = item("**Two fix rounds, then stop.**", "**No new scope during review.**")
 class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
     def test_work_issue_runs_the_security_reviewer_beside_the_re_reviewer(self):
         for needed in ("high-risk PR", "a file a security report on this pull request named (round 1's, or a re-check's)", "code on a path it traced",
-                       "`bht-team:security-reviewer`", "before the re-reviewer", "its own report",
+                       "`bht-team:security-reviewer`", "before the re-reviewer", "its own earlier report's text",
                        "on every path", "looks once for what the fix opened"):
             self.assertIn(needed, RECHECK)
 
@@ -58,7 +58,7 @@ class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
 class TheCapSaysWhoActsNext(unittest.TestCase):
     def test_a_real_must_fix_after_round_two_stops_the_run_and_goes_to_the_owner(self):
         for needed in ("the security re-check's included", "no third round", "you do not fix it yourself",
-                       "the report's path", "ask the owner"):
+                       "the report's text", "ask the owner"):
             self.assertIn(needed, CAP)
         self.assertEqual(CAP.count("third round"), 1)
 
@@ -85,21 +85,21 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         self.assertIn("`bht-team:security-reviewer`", ROUTING)
         self.assertIn("security re-check", ROUTING)
         self.assertLess(ROUTING.index("`bht-team:security-reviewer`"), ROUTING.index("`bht-team:re-reviewer`"))
-        self.assertIn("before the re-reviewer, every time (a report file already in the scratchpad never stands in for the run", RECHECK)
+        self.assertIn("before the re-reviewer, every time (a report file in the scratchpad never stands in for the run)", RECHECK)
         self.assertNotIn("unless its report", RECHECK)
-        self.assertIn("give the re-reviewer its path", RECHECK)
+        self.assertIn("Give the re-reviewer its returned text", RECHECK)
 
     def test_the_round_has_two_reports_and_is_clean_only_when_both_are(self):
         for needed in ("second one", "real findings are must-fix", "theoretical findings go to the follow-up issue"):
             self.assertIn(needed, RECHECK)
         self.assertIn("security re-check's", CLEAN)
-        self.assertIn("both paths", CLEAN)
+        self.assertIn("both texts", CLEAN)
         self.assertIn("security re-check", CLEAN_ROW)
 
-    def test_the_closing_review_is_given_both_paths_and_posts_both(self):
-        self.assertIn("when a security re-check ran, the path of its report too", CLOSING)
+    def test_the_closing_review_is_given_both_texts_and_posts_both(self):
+        self.assertIn("when a security re-check ran, its text too", CLOSING)
         self.assertIn("security re-check's, under its own heading", CLOSING)
-        self.assertIn("the path of the security-reviewer's report when it re-checked that round", REVIEWER)
+        self.assertIn("the text of the security-reviewer's report when it re-checked that round", REVIEWER)
         self.assertIn("holds both, the security re-check's under its own heading", REVIEWER)
 
     def test_the_agents_say_what_work_issue_does(self):
@@ -109,7 +109,7 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         # the re-reviewer is given the report and verifies its real findings; a design change is acted on by work-issue
         self.assertIn("security-reviewer's re-check report", RE_REVIEWER)
         self.assertIn("its real findings are must-fix groups you verify", RE_REVIEWER)
-        self.assertIn("run it then and hand the re-reviewer its report", RECHECK)
+        self.assertIn("run it then and hand the re-reviewer its text", RECHECK)
         self.assertIn("or changes the design of what a finding described", RECHECK)
         # a fix-opened finding has its place in the output
         self.assertIn("Opened by the fix", SECURITY)
