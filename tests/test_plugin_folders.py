@@ -218,7 +218,8 @@ class ThePluginsMeet(unittest.TestCase):
     def test_the_extras_depend_on_the_core_and_say_what_they_contact(self):
         manifest = json.loads((EXTRAS / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual(manifest["dependencies"], ["bht-team"])
-        self.assertEqual(manifest["network"]["hosts"], ["api.github.com", "registry.npmjs.org"])
+        self.assertEqual(manifest["network"]["hosts"], ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "api.openai.com",
+                                                        "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "deb.debian.org"])
         self.assertEqual((EXTRAS / "LICENSE").read_text(), (ROOT / "LICENSE").read_text())
 
     def test_the_core_lists_the_hosts_its_agents_reach(self):
@@ -398,6 +399,7 @@ class TheInstallerPackage(unittest.TestCase):
         for folder, kinds in [(CORE, ("*.sh",)), (EXTRAS, ("*.sh", "*.py"))]:
             want |= {path.relative_to(ROOT).as_posix() for kind in kinds for path in (folder / "scripts").glob(kind)}
         want.add("plugins/bht-team-extras/.mcp.json")
+        want.add("plugins/bht-team-extras/scripts/codex-seccomp.json")  # the container's syscall filter, read by codex-review.py
         self.assertEqual(packed, want)
         for path in packed:
             self.assertNotIn("/test/", path)

@@ -23,7 +23,7 @@ export async function codexBudget(): Promise<unknown> {
   return JSON.parse(out.stdout);
 }
 
-/** The reviewer's Codex second opinion. A skip (exit 3) is a normal result, not an error. */
+/** The reviewer's second opinion (Codex, a named command, or the guards for Copilot). A skip (exit 3) is a normal result, not an error. */
 export async function codexReview(pr: number, risk = "normal", phi = false, repo?: string, scan = false): Promise<string> {
   const args = [String(pr), "--repo", repoSlug(repo), "--risk", risk, ...(phi ? ["--phi"] : []), ...(scan ? ["--scan"] : [])];
   const out = await runScript("codex-review.py", args, CODEX_TIMEOUT_MS);

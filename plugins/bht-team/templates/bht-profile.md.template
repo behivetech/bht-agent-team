@@ -13,7 +13,7 @@ This guide ships with the plugin; a copy in a repo is `.claude/bht-profile.md`. 
 
 A step key (`design`, `secondOpinion`, `e2e`, `qa`, `hosting`) is the word `none`, or one object with that step's settings. A step that is off therefore leaves no settings behind.
 
-Two values say that the optional extras plugin is installed: `github: server` and `secondOpinion.tool: codex`. Nothing else in the core plugin depends on it; on the Codex path the reviewer also reads `extras.codex` (see Extras below).
+Three values say that the optional extras plugin is installed: `github: server`, `secondOpinion.tool: codex` and `secondOpinion.tool: command`. `secondOpinion.tool: copilot` does not: it needs GitHub access only. Nothing else in the core plugin depends on the extras plugin; on the Codex path the reviewer also reads `extras.codex` (see Extras below).
 
 ## Keys
 
@@ -61,7 +61,10 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `design.by` | `agent` (the ux agent designs in Figma) or `supplied` (a design team supplies the design as a link on the issue and approves it) | `work-issue`, ux, frontend, reviewer | required in the object: it is the choice the object records |
 | `design.file` | the link to the Figma file, with `by: agent` only | ux, `figma-design-system` | none: the ux agent asks for the file before it designs |
 | `secondOpinion` | `none`, or an object | reviewer; the second-opinion tool itself, which refuses unless the profile on the base branch names it | `none`: a second opinion sends the diff to another company, and that is never assumed |
-| `secondOpinion.tool` | `codex` (from the extras plugin) | reviewer | required in the object: it is the choice the object records |
+| `secondOpinion.tool` | `codex` (extras plugin), `copilot` (GitHub, no program), or `command` (a program the repo names; extras plugin) | reviewer | required in the object: it is the choice the object records. The owner picks it; setup never does |
+| `secondOpinion.container` | `true` or `false`, with `tool: codex` only | reviewer, and the Codex second opinion | `false`: Codex runs on the computer with its read-only sandbox, which stops writes and not reads. `true`: Codex runs in a Docker container that sees only the exported diff and its own sign-in file, with its own sandbox on (a model-run command has no network, cannot write and cannot read the sign-in file; a probe checks this first, and it was checked on Docker Desktop for Mac only); with Docker missing or stopped nothing is sent, and there is no Copilot fallback |
+| `secondOpinion.command` | a list: the program, then its arguments (never one string), with `tool: command` only | reviewer, and the command second opinion | required with `tool: command`. Read from the repo's base branch only. It runs only where the person has set `SECOND_OPINION_COMMAND_ALLOWED` in their own environment to `<owner>/<repo>=<sha256 of the command list as compact JSON (no spaces)>` (never in a repo file: a pull request could change a repo file), with a minimal environment (never the GitHub token) |
+| `secondOpinion.vendor` | the vendor's name as written in the compliance doc's vendor table, with `tool: command` only | reviewer, and the command second opinion | none. With health data a command is refused unless `vendor` is given and a row of that exact name records the agreement |
 | `e2e` | `none`, or an object | `work-issue`, e2e-runner, frontend, reviewer | `none`: no step may wait on a tool the repo has not named |
 | `e2e.tool` | a tool by name (`playwright`, `cypress`) | e2e-runner | `playwright`: the tool the e2e-runner knows best |
 | `e2e.baseUrlEnv` | the name of an environment variable | e2e-runner | `PLAYWRIGHT_BASE_URL`: the name Playwright configs use most |
@@ -73,7 +76,7 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `hosting.provider` | a provider by name (`vercel`) | the same readers | required in the object: it is the choice the object records |
 | `hosting.previewCommand`, `hosting.productionCommand` | the commands that deploy a preview and production | frontend and backend name them, e2e-runner names the preview command, and `qa-release` the production one. An agent runs one only when a person gives it permission for that one deploy | none: some owners deploy without a command |
 
-Naming a second-opinion tool is the permission to send it the diff. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves.
+Naming a second-opinion tool is the permission to send it the diff. When `compliance.data` lists `health`, naming the tool is not enough: the HIPAA rules still require an agreement that covers the tool, recorded in its row of the compliance doc, before any diff leaves. The row names the tool (Copilot for Copilot, Codex or OpenAI for Codex); a command names its vendor in `secondOpinion.vendor`, and with health data is refused without it.
 
 QA checks the release pull request from `branches.staging` into `branches.production`. `qa.notes` is the file the qa agent reads; `prRules.qaNotes` lists the documents a pull request must update.
 

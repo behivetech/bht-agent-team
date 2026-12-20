@@ -28,6 +28,7 @@
     "plugins/bht-team-extras/mcp/dist",
     "plugins/bht-team-extras/scripts/*.sh",
     "plugins/bht-team-extras/scripts/*.py",
+    "plugins/bht-team-extras/scripts/codex-seccomp.json",
     "plugins/bht-team-extras/skills"
   ],
   "scripts": {

@@ -265,12 +265,12 @@ class TheCodeHost(unittest.TestCase):
         out = next(line for line in carry.splitlines() if line.startswith("- **Out of the return.**"))
         self.assertIn("Post every operation the agent hands back, in the order it gives them, each with its inputs unchanged", out)
         # The order: the request comments, then the review.
-        self.assertLess(out.index("second-opinion request comments (`comment-on-pull-request`) first"), out.index("then its review (`post-review`)"))
+        self.assertLess(out.index("second-opinion requests first (the Codex App's request comments with `comment-on-pull-request`, or the Copilot review request)"), out.index("then its review (`post-review`)"))
         self.assertNotIn("e2e", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
         publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("post all of it, in its order", publish)
-        self.assertIn("the second-opinion request comments first and then the review with `post-review`, the body unchanged", publish)
+        self.assertIn("the second-opinion requests first (comments or the Copilot review request) and then the review with `post-review`, the body unchanged", publish)
 
     def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
         publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("1. **One review.**"))

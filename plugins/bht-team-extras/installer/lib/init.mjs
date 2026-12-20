@@ -125,7 +125,7 @@ export const detect = async (system, flags) => {
     notes.push("Claude Code isn't installed here (no `claude` command). The files can go in now; install Claude Code before you open a session: https://code.claude.com/docs/en/setup");
   }
   if (system.capture("python3", ["--version"]).status !== 0) {
-    notes.push("python3 isn't installed. The hooks do not need it. The Codex second opinion and the project sync script do: install it from https://www.python.org/downloads/ if you use either.");
+    notes.push("python3 isn't installed. The hooks do not need it. The Codex and command second opinions and the project sync script do: install it from https://www.python.org/downloads/ if you use either.");
   }
   if (manager && manager !== "pnpm") {
     notes.push(`This repo uses ${manager}. ${WHY_PNPM}`);

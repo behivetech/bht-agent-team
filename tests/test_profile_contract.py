@@ -19,7 +19,7 @@ SETUP, QUESTIONS, REPO_SETUP, UPGRADE = [(SKILL / name).read_text() for name in 
 ANNOTATIONS = {"$schema", "$id", "title", "description", "$defs"}
 ASSERTIONS = {"$ref", "type", "const", "enum", "pattern", "minLength", "properties", "required", "additionalProperties",
               "propertyNames", "items", "minItems", "maxItems", "uniqueItems", "oneOf", "anyOf", "not"}
-TYPES = {"object": dict, "array": list, "string": str}
+TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 
 
 def resolve(schema):

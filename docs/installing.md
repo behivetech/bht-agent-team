@@ -15,7 +15,7 @@ claude plugin marketplace add behivetech/bht-agent-team#v3.0.1
 claude plugin install bht-team@bht-agent-team
 ```
 
-The optional extras plugin (the bht-cli MCP server, the Codex second opinion, the installer that puts a copy of the team in a repo, the cloud setup script, the npm publishing helpers) needs node, python3, `gh` and, for the second opinion, the Codex CLI on your computer. Install it only when you want what it adds; it installs the core plugin too:
+The optional extras plugin (the bht-cli MCP server, the Codex and named-command second opinions, the installer that puts a copy of the team in a repo, the cloud setup script, the npm publishing helpers) needs node, python3, `gh` and, for the second opinion, the Codex CLI on your computer (and Docker, for the Codex container). Install it only when you want what it adds; it installs the core plugin too:
 
 ```
 claude plugin install bht-team-extras@bht-agent-team
@@ -67,7 +67,8 @@ Each of these is optional. Say no (or "later") and the team works without it:
 - **Figma.** With the design step off, an issue never waits on a designer. A team with its own designers supplies each design as a link on the issue instead.
 - **The QA agent.** Off until you have a staging site and want release checks; a release then reports QA as skipped.
 - **Vercel.** Recommended, not required: name another host, or none yet.
-- **Codex.** Off unless the profile names it (`secondOpinion`) and the extras plugin is installed: then the reviewer asks OpenAI's Codex for a second opinion on risky pull requests (`docs/review-and-compliance.md`).
+- **Codex.** Off unless the profile names it (`secondOpinion`) and the extras plugin is installed: then the reviewer asks OpenAI's Codex for a second opinion on risky pull requests (`docs/review-and-compliance.md`). With `secondOpinion.container: true` Codex runs in a Docker container that sees only the exported diff, which needs Docker installed and running. Copilot (`secondOpinion.tool: copilot`) needs only GitHub access and Copilot code review on the repo or account; a named command needs the extras plugin and your own consent (`SECOND_OPINION_COMMAND_ALLOWED`).
+- **Copilot, or a command your repo names.** The other two choices for the second opinion: Copilot needs only GitHub access, a command needs the extras plugin. You choose the tool in setup; nothing picks it for you.
 - **Your own component registry.** Only with `components: behivetech`: without one, a component no published package covers is built inside your app.
 - **Cloud sessions.** Everything works from your own computer.
 

@@ -138,7 +138,7 @@ The plugin collects nothing and has no server of its own. It acts on your GitHub
 ## More
 
 - `docs/the-team.md`: the agents, the flow, and the skills behind them.
-- `docs/review-and-compliance.md`: the review rounds, the compliance doc and the optional Codex second opinion.
+- `docs/review-and-compliance.md`: the review rounds, the compliance doc and the optional second opinion (Codex, Copilot or a command you name).
 - `docs/hooks.md`: what each hook does, and how each fails.
 - `docs/installing.md` and `docs/updating.md`: every way to install and update.
 - `docs/repository-layout.md`: where each part of this repository lives.
