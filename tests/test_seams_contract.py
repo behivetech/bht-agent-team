@@ -509,7 +509,7 @@ class Rules(unittest.TestCase):
 
     def test_a_clean_review_of_the_expected_head_is_defined(self):
         merge = detail("merge-pull-request")
-        for phrase in ("from a trusted author", "`<!-- bht-reviewer head=<sha> ... -->`", "the newest one has `head` equal to `expectedHead`",
+        for phrase in ("from a trusted author", "`<!-- bht-reviewer head=<full 40-character sha> ... -->`", "the newest one has `head` equal, in full, to `expectedHead`",
                        "its verdict line reads `ready to merge`", "a newest marker for another commit"):
             self.assertIn(phrase, merge, phrase)
         self.assertIn("ready to merge, or N must-fix items", (ROOT / "agents" / "reviewer.md").read_text())
