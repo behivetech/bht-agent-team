@@ -10,7 +10,9 @@ The core `bht-team` plugin names these scripts but does not carry them: they nee
 | --- | --- | --- |
 | The Codex second opinion | `${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.sh` | the reviewer agent, section 6, when the profile names `secondOpinion.tool: codex` |
 | Trusted publishers on every package | `${CLAUDE_PLUGIN_ROOT}/scripts/npm-trust-all.sh` | the npm-publishing skill, part C |
-| Publishing in batches of 9 | `${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh` | the npm-publishing skill, part D |
+| Publishing in batches of 9 (a safe pace from experience, not a documented npm limit) | `${CLAUDE_PLUGIN_ROOT}/scripts/npm-publish-batches.sh` | the npm-publishing skill, part D |
 | The project sync script for cloud sessions | `${CLAUDE_PLUGIN_ROOT}/scripts/project-sync.py` | setup-project's `repo-setup.md`: copied to `.github/bht-project-sync.py` |
+
+The two npm scripts work with npm, pnpm, yarn and bun workspaces, using the package manager the repo profile names (else the lockfile's). The batch script, without `--dry-run`, publishes nothing from a dirty tree or from a branch other than the profile's `branches.production`, and names the registry when it is not registry.npmjs.org. Its pace, at most 9 packages per batch and about 10 minutes between batches, is a safe pace learned from experience, not a limit npm documents; it is kept because it costs minutes where an account lock costs days. Run them only on the owner's yes for the release.
 
 The bht-cli server of this plugin offers the Codex second opinion as the `codex_review` tool too; where its tools are listed in the session, the tool is the first choice, as the reviewer says.

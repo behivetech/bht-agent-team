@@ -194,7 +194,7 @@ class TheCoreNeedsNothingFromTheExtras(unittest.TestCase):
         self.assertIn("the App path below needs the same guard, so it is not tried", reviewer)
         npm = (CORE / "skills" / "npm-publishing" / "SKILL.md").read_text()
         self.assertIn("without it, use the website", npm)
-        self.assertIn("without that plugin, or in a repo on another manager, publish the same way by hand", npm)
+        self.assertIn("Without that plugin, publish the same way by hand", npm)
         self.assertIn("Only when they plan from cloud sessions with the extras plugin", (CORE / "skills" / "setup-project" / "repo-setup.md").read_text())
 
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Add the same GitHub Actions trusted publisher to every public package of a pnpm workspace that
-# already exists on npm (npm-publishing skill). Run it on the owner's computer, signed in to npm
+# Add the same GitHub Actions trusted publisher to every public package of a workspace (npm, pnpm, yarn or
+# bun: the package manager the repo profile names, else the lockfile's) that already exists on npm
+# (npm-publishing skill). Run it on the owner's computer, signed in to npm
 # (`npm whoami`), with npm 11.15.0 or newer. npm asks for two-factor on the first package; the owner
 # approves it and can choose to skip two-factor for the next 5 minutes. Never type a code for them.
 #
@@ -19,10 +20,10 @@ while [ $# -gt 0 ]; do
 done
 case "$FILE" in *.yml|*.yaml) ;; *) echo "the workflow file name must end in .yml or .yaml" >&2; exit 2 ;; esac
 
-names=$(pnpm -r ls --depth -1 --json | node -e '
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    for (const p of JSON.parse(s)) if (!p.private && p.name) console.log(p.name);
-  });')
+# The public packages, through the package manager the profile names (else the lockfile's).
+HELPER="$(cd "$(dirname "$0")" && pwd)/npm-workspace-packages.py"
+list=$(python3 -I "$HELPER" list "$(pwd)")
+names=$(printf '%s\n' "$list" | cut -f1)
 
 ERR=$(mktemp)
 trap 'rm -f "$ERR"' EXIT
