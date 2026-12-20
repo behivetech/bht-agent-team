@@ -2865,13 +2865,16 @@ class NpmPublishing(unittest.TestCase):
     def real(self, log):
         return [l for l in log if self.is_real(l)]
 
+    # What a dry run of npm and pnpm prints about the package it would publish, read from the package.json of the folder it runs in.
+    PKG_ID = "pkg_id() { [ -n \"${DRY_ID:-}\" ] && { echo \"$DRY_ID\"; return; }; python3 -c 'import json; d = json.load(open(\"package.json\")); print(d[\"name\"] + \"@\" + d[\"version\"])'; }\n"
+
     @staticmethod
     def pnpm_stub(log, listing, on_publish):
         """A pnpm that lists, answers a dry run with the registry it was given, and runs `on_publish` for a real publish."""
-        return ('echo "pnpm $*" >> "%s"\nif [ "$1" = "-r" ]; then cat "%s"; fi\n'
+        return (NpmPublishing.PKG_ID + 'echo "pnpm $*" >> "%s"\nif [ "$1" = "-r" ]; then cat "%s"; fi\n'
                 'REG=""; PREV=""; DRY=0; for a in "$@"; do [ "$PREV" = "--registry" ] && REG="$a"; [ "$a" = "--dry-run" ] && DRY=1; PREV="$a"; done\n'
                 'if [ "$1 $2" = "config get" ]; then echo undefined; exit 0; fi\n'
-                'case " $* " in *" publish "*) if [ "$DRY" = 1 ]; then echo "📦 pkg → $REG"; else %s; fi ;; esac\nexit 0\n' % (log, listing, on_publish))
+                'case " $* " in *" publish "*) if [ "$DRY" = 1 ]; then echo "📦 $(pkg_id) → $REG"; else %s; fi ;; esac\nexit 0\n' % (log, listing, on_publish))
 
     def write_tool(self, bindir, name, body):
         path = os.path.join(bindir, name)
@@ -2904,9 +2907,9 @@ class NpmPublishing(unittest.TestCase):
         target = ('REG=""; PREV=""; for a in "$@"; do [ "$PREV" = "--registry" ] && REG="$a"; PREV="$a"; done\n'
                   'DRY=0; for a in "$@"; do [ "$a" = "--dry-run" ] && DRY=1; done\n'
                   '[ -n "${DRY_TARGET:-}" ] && REG="$DRY_TARGET"\n[ "${DRY_TARGET:-}" = none ] && DRY=2\n')
-        self.write_tool(bindir, "pnpm", 'echo "pnpm $*" >> "%s"\n%sif [ "$1" = "-r" ]; then %s; fi\n'
+        self.write_tool(bindir, "pnpm", self.PKG_ID + 'echo "pnpm $*" >> "%s"\n%sif [ "$1" = "-r" ]; then %s; fi\n'
                         'if [ "$1 $2" = "config get" ]; then KEY="$3"\n%sexit 0; fi\n'
-                        'if [ "$DRY" = 1 ]; then echo "📦 pkg@1.0.0 → $REG"; fi\nexit 0\n'
+                        'if [ "$DRY" = 1 ]; then echo "📦 $(pkg_id) → $REG"; fi\nexit 0\n'
                         % (log, target, "exit 1" if pnpm_fails else show("listing.json"), config))
         self.write_tool(bindir, "bun", 'echo "bun $*" >> "%s"\n%sif [ "$DRY" = 1 ]; then echo "Registry: $REG"; fi\nexit 0\n' % (log, target))
         self.write_tool(bindir, "yarn", (
@@ -2917,16 +2920,17 @@ class NpmPublishing(unittest.TestCase):
             '  "--silent workspaces info") %s ;;\n'
             '%s'
             '  "config get npmRegistryServer"|"config get registry") echo "%s" ;;\n'
-            '  "config get npmScopes --json") echo undefined ;;\n'
+            '  "config get npmScopes --json") echo "{}" ;;\n'
             '  "config get npmPublishRegistry") echo null ;;\n'
             '  "config get "*) KEY="${3}"\n%s ;;\n'
             'esac\nexit 0\n') % (log, yarn, show("berry.txt"), show("classic.json"), berry_cases, registry, config))
         self.write_tool(bindir, "npm", (
+            self.PKG_ID +
             'echo "npm $*" >> "%s"\n'
             + target.replace("%", "%%") +
             'if [ "$1" = query ]; then %s; exit 0; fi\n'
             'if [ "$1 $2" = "config get" ]; then KEY="$3"\n%sexit 0; fi\n'
-            'if [ "$1 $DRY" = "publish 1" ]; then echo "npm notice Publishing to $REG with tag latest and default access (dry-run)" >&2; exit 0; fi\n'
+            'if [ "$1 $DRY" = "publish 1" ]; then echo "npm notice 📦  $(pkg_id)" >&2; echo "npm notice Publishing to $REG with tag latest and default access (dry-run)" >&2; exit 0; fi\n'
             'if [ "$1" = view ]; then\n'
             + ('  echo \'npm warn Unknown project config "auto-install-peers".\' >&2\n' if warn else '') +
             '  for p in %s; do [ "$p" = "$2" ] && { echo "${2##*@}"; exit 0; }; done\n'
@@ -2954,8 +2958,13 @@ class NpmPublishing(unittest.TestCase):
             pathlib.Path(repo, ".claude", "bht-profile.json").write_text(json.dumps(
                 {"version": 2, "packageManager": manager, **({"branches": {"production": production}} if production else {})}))
         else:
+            # No `packageManager` in the profile (it comes from package.json or the lockfile); the production branch stays, since a
+            # checkout that does not name one fails the guard and its listing is skipped.
             lock = {"pnpm": "pnpm-lock.yaml", "npm": "package-lock.json", "yarn": "yarn.lock", "bun": "bun.lock"}[manager]
             pathlib.Path(repo, lock).write_text("")
+            if production:
+                pathlib.Path(repo, ".claude").mkdir()
+                pathlib.Path(repo, ".claude", "bht-profile.json").write_text(json.dumps({"version": 2, "branches": {"production": production}}))
         git("add", "-A")
         git("commit", "-q", "-m", "first")
         if remote:
@@ -3231,8 +3240,18 @@ class NpmPublishing(unittest.TestCase):
     def test_a_dry_run_lists_and_says_what_a_real_run_would_refuse(self):
         r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], [("a", "1.0.0", False)], existing=["a"], repo_setup=self.ahead())
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("would publish a@1.0.0", r.stdout)
         self.assertIn("Note: a real run would publish nothing: this is feat/x", r.stdout)
+        # The listing runs the package manager in the checkout, which runs the checkout's own hooks: it is skipped, with one line saying so.
+        self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("The package listing was skipped")]), 1)
+        self.assertIn(".pnpmfile.cjs, yarnPath, lifecycle scripts", r.stdout)
+        self.assertNotIn("would publish a@1.0.0", r.stdout)
+        self.assertEqual(log, [], "no package manager and no npm ran")
+
+    def test_a_dry_run_of_a_checkout_that_passes_the_guard_still_lists(self):
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], [("a", "1.0.0", False)], existing=["a"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would publish a@1.0.0", r.stdout)
+        self.assertNotIn("listing was skipped", r.stdout)
 
     def test_the_trust_script_shows_its_list_and_applies_the_same_guard(self):
         pkgs = [("a", "1.0.0", False), ("b", "1.0.0", False)]
@@ -3251,7 +3270,13 @@ class NpmPublishing(unittest.TestCase):
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"], repo_setup=self.ahead())
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Note: a real run would change nothing", r.stdout)
+        # Same as the batch script: after a failed guard the listing is skipped, with one line saying so, and no package manager or npm ran.
+        self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("The package listing was skipped")]), 1)
+        self.assertNotIn("would run: npm trust", r.stdout)
+        self.assertEqual(log, [], "no package manager and no npm ran")
+        r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml", "--dry-run"], pkgs, existing=["a", "b"])
         self.assertEqual(r.stdout.count("would run: npm trust"), 2)
+        self.assertNotIn("listing was skipped", r.stdout)
         # A package that goes elsewhere is not an npmjs setting.
         r, log = self.run_script("npm-trust-all.sh", ["acme/pkgs", "release.yml"], pkgs, existing=["a", "b"], registry="https://npm.example.test/")
         self.assertEqual(r.returncode, 1)
@@ -3378,11 +3403,8 @@ class NpmPublishing(unittest.TestCase):
 
     def test_the_package_manager_is_read_in_the_installers_order_and_a_missing_tool_is_not_called_npm(self):
         pkgs = [("a", "1.0.0", False)]
-        # package.json's packageManager is read when the profile has none and there is no lockfile.
-        def no_profile(repo, git):
-            os.remove(os.path.join(repo, ".claude", "bht-profile.json"))
-        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=["a"], manager="pnpm", package_manager_field="yarn@4.1.0",
-                                 repo_setup=no_profile)
+        # package.json's packageManager is read when the profile has none, before the lockfile.
+        r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], pkgs, existing=["a"], manager="pnpm", profile=False, package_manager_field="yarn@4.1.0")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("package manager: yarn", r.stdout)
         # The profile comes first.
@@ -3440,6 +3462,123 @@ class NpmPublishing(unittest.TestCase):
         r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], repo_setup=quiet)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_an_escaped_key_in_a_config_file_is_decoded_so_it_cannot_hide_a_registry(self):
+        one = [("@acme/a", "1.0.0", False)]
+        hidden = ((".npmrc", "@acme:regi\\u0073try=https://other.example.test/\n"),
+                  (".yarnrc.yml", 'npmScopes:\n  acme:\n    "npmRegi\\u0073tryServer": x\n'),
+                  (".yarnrc.yml", 'npmScopes:\n  acme:\n    "\\x72egistry": x\n'),
+                  (".yarnrc.yml", '"\\U00000072egistry": x\n'),
+                  (".yarnrc", 'regi\\u0073try "https://x/"\n'),
+                  ("bunfig.toml", '[install]\n"regi\\u0073try" = "https://other.example.test/"\n'))
+        for filename, text in hidden:
+            def setup(repo, git, filename=filename, text=text):
+                pathlib.Path(repo, "packages", "@acme_a", filename).write_text(text)
+                git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+            with self.subTest(file=filename, text=text):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
+                self.assertEqual(r.returncode, 1, r.stderr)
+                # .npmrc and .yarnrc are decoded and searched; a YAML or TOML file with any backslash is refused outright
+                self.assertIn("has a backslash in it" if filename.endswith((".yml", ".toml")) else "names a registry", r.stderr)
+                self.assertFalse(self.real(log))
+        helper = load("npm-workspace-packages")
+        self.assertIn("regi" "stry", helper.unescaped("regi\\u0073try"))
+        # The kind, for YAML: no form of key is guessed at. Each of these hides `npmRegistryServer` from a search of the text, and each
+        # was read as that key by a YAML reader: an escaped line break, an unknown escape, an explicit key behind a tag or an anchor or
+        # on the next line, a flow mapping, and a key that follows an apostrophe in plain text earlier in the file.
+        hidden_yaml = ('"npmRegi\\\n  stryServer": "https://other.example.test/"\n',
+                       '"npmReg\\istryServer": x\n',
+                       '? !!str "npmRegistr\\\n  yServer"\n: "https://other.example.test/"\n',
+                       '? &k "npmRegistr\\\n  yServer"\n: x\n',
+                       '?\n  "npmRegistr\\\n  yServer"\n: x\n',
+                       '{ ?\n "npmRegistr\\\n  yServer"\n : x}\n',
+                       'a: it\'s fine\n"npmRegi\\\nstryServer": "https://other.example.test/"\nb: \'c\'\n')
+        for text in hidden_yaml:
+            def setup(repo, git, text=text):
+                pathlib.Path(repo, "packages", "@acme_a", ".yarnrc.yml").write_text(text)
+                git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+            with self.subTest(refused=text):
+                self.assertNotRegex(text, "(?i)registry|scopes")  # the search alone would miss it
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("has a backslash in it", r.stderr)
+                self.assertFalse(self.real(log))
+        # TOML is refused the same way, whatever the escape (one a TOML reader of another language might decode), and so is any file
+        # that has ${ in it: a package manager puts an environment variable's value there, in a key too.
+        for filename, text, said in (("bunfig.toml", '[install]\n"regi\\u{73}try" = "https://other.example.test/"\n', "has a backslash in it"),
+                                     ("bunfig.toml", '[install]\n"regi\\163try" = "https://other.example.test/"\n', "has a backslash in it"),
+                                     (".npmrc", "@acme:${PART}=https://other.example.test/\n", "has `${` in it"),
+                                     (".yarnrc", '"${PART}" "https://other.example.test/"\n', "has `${` in it"),
+                                     (".yarnrc.yml", 'npmScope${S}: x\n', "has `${` in it")):
+            def setup(repo, git, filename=filename, text=text):
+                pathlib.Path(repo, "packages", "@acme_a", filename).write_text(text)
+                git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+            with self.subTest(refused=text):
+                self.assertNotRegex(text, "(?i)registry|scopes")
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(said, r.stderr)
+                self.assertFalse(self.real(log))
+        # An ordinary config file in a package folder, with neither, still passes.
+        def plain(repo, git):
+            pathlib.Path(repo, "packages", "@acme_a", "bunfig.toml").write_text('[test]\npreload = ["./setup.ts"]\n')
+            pathlib.Path(repo, "packages", "@acme_a", ".npmrc").write_text("save-exact=true\n")
+            git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+        r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], repo_setup=plain, manager="pnpm")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(helper.unescaped("save-exact=true\n").count("registry"), 0)
+        if sys.version_info >= (3, 11):  # the TOML reader decodes the key itself
+            with tempfile.TemporaryDirectory() as root:
+                pathlib.Path(root, "bunfig.toml").write_text('[install]\n"regi\\u0073try" = "https://d.example.test/"\n')
+                with mock.patch.dict(os.environ, {"HOME": root}):
+                    self.assertEqual([url for url, _ in helper.bunfig(root, None)], ["https://d.example.test/"])
+
+    def test_yarn_4_scopes_are_read_wherever_the_json_starts_and_must_be_an_object(self):
+        one = [("@acme/a", "1.0.0", False)]
+        scopes = '{"acme": {"npmRegistryServer": "https://other.example.test/"}}'
+        for label, answer in (("a banner line before it", "Loading scopes\n" + scopes), ("a trailer after it", scopes + "\ndone")):
+            with self.subTest(label):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager="yarn",
+                                         berry_config={"config get npmScopes --json": answer})
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("other.example.test", r.stderr)  # read as a registry that is not npmjs, not as "no scope registries"
+                self.assertFalse(self.real(log))
+        for label, answer in (("a list", '["acme"]'), ("not JSON", "undefined"), ("a string", '"x"')):
+            with self.subTest(label):
+                r, log = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], manager="yarn",
+                                         berry_config={"config get npmScopes --json": answer})
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertRegex(r.stderr, "not a JSON object|not JSON")
+                self.assertFalse(self.real(log))
+        r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager="yarn")
+        self.assertEqual(r.returncode, 0, r.stderr)  # the usual answer, {}, is no scope registries
+
+    def test_a_failed_git_status_is_not_read_as_a_clean_tree(self):
+        guard = str(find_script("_npm-guard.sh"))
+        with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as repo:
+            repo = os.path.realpath(repo)
+            subprocess.run(["git", "-C", repo, "init", "-q", "-b", "main"], check=True)
+            real_git = shutil.which("git")
+            self.write_tool(bindir, "git", 'case " $* " in *" status "*) echo "fatal: broken index" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' % real_git)
+            probe = '. "%s"; if guard_clean; then echo CLEAN; else echo "REFUSED: $GUARD_REASON"; fi' % guard
+            env = dict(os.environ, ROOT=repo, HELPER="x")
+            broken = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, cwd=repo, env=dict(env, PATH=bindir + os.pathsep + os.environ["PATH"]))
+            self.assertIn("REFUSED: git status failed", broken.stdout, broken.stderr)
+            fine = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, cwd=repo, env=env)
+            self.assertEqual(fine.stdout.strip(), "CLEAN", fine.stderr)
+
+    def test_the_dry_run_must_name_the_package_and_version_that_was_listed(self):
+        one = [("@acme/a", "1.0.0", False)]
+        for manager in ("pnpm", "npm"):
+            with self.subTest(manager=manager):
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager=manager)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(len(self.real(log)), 1)
+                for wrong in ("@acme/a@9.9.9", "@acme/b@1.0.0", "-"):
+                    r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], manager=manager, extra_env={"DRY_ID": wrong})
+                    self.assertEqual(r.returncode, 1, wrong)
+                    self.assertIn(f"The dry run would publish {wrong}, not @acme/a@1.0.0", r.stderr)
+                    self.assertFalse(self.real(log), wrong)
+
     def test_the_scope_registry_is_passed_on_with_the_default_one_and_the_dry_run_is_checked(self):
         one = [("@acme/a", "1.0.0", False)]
         reg = "https://registry.npmjs.org/"
@@ -3494,7 +3633,7 @@ class NpmPublishing(unittest.TestCase):
             r = subprocess.run(["python3", "-I", helper, "verify", repo, folder, "https://scope.example.test/"], capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_every_form_that_sets_a_bun_scope_registry_is_read_and_without_a_toml_parser_unknown_forms_are_refused(self):
+    def test_every_form_that_sets_a_bun_scope_registry_is_read_and_an_older_python_refuses_the_file(self):
         helper = load("npm-workspace-packages")
         forms = {
             "table": '[install.scopes]\n"@acme" = { url = "https://a.example.test/", token = "x" }\n',
@@ -3523,14 +3662,30 @@ class NpmPublishing(unittest.TestCase):
                 with self.subTest(form=label):
                     self.assertEqual([url for url, _ in read(text)], ["https://a.example.test/"])
             self.assertEqual([url for url, _ in read('[install]\nregistry = { url = "https://d.example.test/" }\n')], ["https://d.example.test/"])
-        # Without a parser, the two plain forms are read and every other form is refused, never read as "no registry".
-        for label in ("table", "string"):
-            self.assertEqual([url for url, _ in read(forms[label], parser=False)], ["https://a.example.test/"], label)
-        for label in ("inline", "inline table value", "dotted", "dotted from the top", "own table"):
+        # Python older than 3.11 has no TOML reader, and there is no parser of our own: a bunfig.toml is refused, whatever it holds,
+        # with a message that names the file and says which Python to use.
+        for label, text in list(forms.items()) + [("no registry", '[run]\nshell = "bun"\n')]:
             with self.subTest(form=label, parser=False), self.assertRaises(SystemExit):
                 with contextlib.redirect_stderr(io.StringIO()) as err:
-                    read(forms[label], parser=False)
-        self.assertEqual(read("[run]\nshell = \"bun\"\n", parser=False), [])
+                    read(text, parser=False)
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "bunfig.toml")
+            pathlib.Path(path).write_text("[run]\n")
+            sys.modules["tomllib"] = None
+            try:
+                with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                    helper.bunfig(root, "@acme")
+            finally:
+                sys.modules.pop("tomllib", None)
+            self.assertIn(path, err.getvalue())
+            self.assertIn("Python 3.11 or newer", err.getvalue())
+        # No bunfig.toml: nothing to read, and no refusal.
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"HOME": root}):
+            sys.modules["tomllib"] = None
+            try:
+                self.assertEqual(helper.bunfig(root, "@acme"), [])
+            finally:
+                sys.modules.pop("tomllib", None)
 
     def test_a_registry_ok_host_means_https_unless_the_owner_writes_http(self):
         one = [("a", "1.0.0", False)]

@@ -61,7 +61,7 @@ If building reveals the contract is wrong, do not change it quietly: post a hand
 
 Run the repo's own checks, from `commands` in `.claude/bht-profile.json`, each as it is written there, and read only the failures: `commands.lint`, `commands.typecheck`, the tests (`commands.testOne` with `{pkg}` replaced by the package's name when the change sits in one workspace package, else `commands.test`), and `commands.build` when the change can break the build without failing a test (an entry point, a package's exports, the build's own config). Never put another package manager's command in their place, and never write one the profile does not hold. A key that is absent or `none` is a skipped check: say so in one line, such as "type check skipped: the profile names no command", in your return and in the PR body. A profile in the old format (`"version": 1`, or no `version`) keeps `commands.*` under the same names. With no profile at all, run no check and say once, not once for each check, that the repo has no profile and that `/bht-team:setup-project` records its commands.
 
-Do not review your own diff with `/code-review`: the reviewers run once, together, on the head you push, and a pass here only pays for the same findings twice. What keeps a round away is the preloaded review-lessons skill, walked before you write the code, and the repo's own checks above.
+Do not review your own diff with `/code-review`: the reviewers run together on the head you push, before any fix, and a pass here only pays for the same findings twice. What keeps a round away is the preloaded review-lessons skill, walked before you write the code, and the repo's own checks above.
 
 Then:
 

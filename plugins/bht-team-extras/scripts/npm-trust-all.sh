@@ -34,13 +34,7 @@ ROOT="$(pwd)"
 # shellcheck source=_npm-guard.sh
 . "$GUARD"
 # The checkout is checked before any package manager runs: its answers come from files in this tree.
-if ! guard_first; then
-  if [ "$DRY" -eq 0 ]; then
-    echo "Nothing was changed: $GUARD_REASON" >&2
-    exit 1
-  fi
-  echo "Note: a real run would change nothing: $GUARD_REASON"
-fi
+guard_or_stop changed change
 list=$(python3 -I "$HELPER" list "$ROOT")
 
 # The list comes first, so the owner sees what the run is about to touch.

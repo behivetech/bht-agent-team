@@ -16,8 +16,12 @@
 #   --scan runs only the guards, for the tools that read the pull request on GitHub (Copilot, the Codex App).
 #   The profile also names a Docker container for Codex (`secondOpinion.container`) or a command to run
 #   (`secondOpinion.command`); the first line is then CODEX:, COMMAND: or, with --scan, COPILOT:.
+# Limits worth knowing: the check that a named command's own arguments name no file of the repo or the export
+#   is a heuristic (it misses a path the program builds or looks up itself); the owner's allowing of the exact
+#   command is the control that holds. In the output check only the sign-in fragment test is robust: the
+#   long-encoded-run test can be dodged by spacing a run.
 # Exit: 0 ran, 3 skipped (the first line says why), 2 bad arguments.
-# Tuning (environment): CODEX_BIN, CODEX_TIMEOUT (s, default 540; at most 500 in the container),
+# Tuning (environment): CODEX_BIN, CODEX_TIMEOUT (s, default 540; at most 440 in the container),
 #   SECOND_OPINION_TIMEOUT (s, a command's limit, default 540), CODEX_MAX_DIFF_BYTES,
 #   CODEX_MAX_TREE_BYTES (default 20000000), CODEX_LEAN_5H / CODEX_SKIP_5H (default 70 / 90),
 #   CODEX_LEAN_WEEKLY / CODEX_SKIP_WEEKLY (default 60 / 85), CODEX_STALE_HOURS (default 24: an older

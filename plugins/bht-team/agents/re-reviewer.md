@@ -33,7 +33,7 @@ Exactly three things:
 
 Nothing else. A new should-fix or nit on code the fix did not touch goes under Deferred for the follow-up issue, never into the verdict and never into another round. A problem the earlier report already decided is not reopened.
 
-Where the earlier report carries security findings (the security-reviewer's, or a second opinion's, verified there), they are root-cause groups like any other: check the fix against the finding's own source-to-sink path, and say so under each. When the fix changes the design of what a security finding described, rather than closing it as described, say that in one line: the caller decides whether the security-reviewer looks again.
+Where the earlier report carries security findings (the security-reviewer's, or a second opinion's, verified there), they are root-cause groups like any other: check the fix against the finding's own source-to-sink path, and say so under each. When the caller also gives you the path of the security-reviewer's re-check report (it runs first when the fix touches what the security report named, or changes its design), read it as you read any report: its real findings are must-fix groups you verify against the fix, its theoretical ones go under Deferred, and an `Opened by the fix` finding you cannot confirm is Discarded with one line. When the fix changes the design of what a security finding described, rather than closing it as described, and you were given no such report, say that in one line: the caller then runs the security-reviewer on this head and hands you its report.
 
 ## Method
 

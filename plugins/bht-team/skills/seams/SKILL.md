@@ -12,7 +12,7 @@ The workflow needs a short list of things from a tracker (where issues live) and
 
 **Name an operation, never a command.** A skill or an agent says `set-status`; this skill says how that is done with the tools the repo and the session have. Reason: a command ties the workflow to one tool, and a name lets the same skill run on GitHub through three kinds of access, or on a tracker the team wrote an adapter for.
 
-Six files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs.
+Seven files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs.
 
 | File | What it holds |
 | --- | --- |
@@ -21,6 +21,7 @@ Six files beside this one, in this skill's own folder, hold the detail. Read onl
 | `github.md` | GitHub, which is built in: its three forms, how to read the two tables below, and what a session does without the form the profile names. |
 | `github-tracker.md` | The exact command or tool for each tracker operation on GitHub, form by form. |
 | `github-code-host.md` | The same for each code-host operation. |
+| `codex-app.md` | The reviewer's Codex GitHub App steps: when the path may be taken, the scan, the two `@codex` comments, how the bot's answer is read, and its end states. Read only on that path. |
 | `adapters.md` | How a team's adapter for another tracker or code host is named, found and read. |
 
 ## Words used here
@@ -180,7 +181,7 @@ These touch GitHub today and are not operations. Each stays where it is.
 
 - **Setup.** Creating the labels and listing or creating a board happen once, in the setup conversation, and its commands stay there.
 - **The owner's kind and the issue types.** Both are read inside the GitHub implementation on each planning run (`github-tracker.md`).
-- **The second opinion.** Asking a second reviewer and reading its findings from a pull request belong to the second-opinion step, which exists only where its tool does. Its GitHub calls are at the end of `github-code-host.md`.
+- **The second opinion.** Asking a second reviewer and reading its findings from a pull request belong to the second-opinion step, which exists only where its tool does. Its GitHub calls are at the end of `github-code-host.md`. The one file about it that sits in this skill's folder, `codex-app.md`, is the reviewer's own procedure for the Codex GitHub App, kept here only so the reviewer can load it by name; it is not an operation of the seams.
 - **Component proposals.** A proposal is filed on the plugin's own repository, which is on GitHub whatever the team's tracker is. The call is at the end of `github-tracker.md`.
 - **Git.** See `code-host.md` (What git does is not in the seam).
 - **The sync workflow.** `place-on-board` through the server may start a workflow in the repo. That is inside the server's implementation of the operation and not an operation of its own.

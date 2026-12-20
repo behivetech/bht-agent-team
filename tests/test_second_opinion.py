@@ -27,7 +27,7 @@ class Harness(unittest.TestCase):
              "run_group", "run", "auth_file", "shutil_which", "LABEL")
 
     def go(self, profile, diff=CLEAN, args=(), doc=None, env=None, docker="ok", auth="ok", program="/usr/bin/reviewer", output="[]",
-           allow=True, repo="o/r", bend=None, probe="ok", tree_file=None):
+           allow=True, repo="o/r", bend=None, probe="ok", tree_file=None, group_error=None):
         self.ran, self.fetched, self.probed = [], [], None
         saved = {n: getattr(cr, n, None) for n in self.NAMES if n != "shutil_which"}
         saved_which, saved_argv, saved_env = cr.shutil.which, sys.argv, dict(os.environ)
@@ -43,7 +43,7 @@ class Harness(unittest.TestCase):
                 if docker == "missing":
                     raise FileNotFoundError("docker")
                 return cr.subprocess.CompletedProcess(cmd, 0 if docker == "ok" else 1, "29.0\n" if docker == "ok" else "", "")
-            if cmd[:2] == ["docker", "run"] and "sandbox" in cmd:
+            if cmd[:2] == ["docker", "run"] and "--entrypoint" in cmd:  # the probe: Node, which starts `codex sandbox`
                 self.probed = cmd
                 return cr.subprocess.CompletedProcess(cmd, 0, cr.PROBE_EXPECTED + "\n" if probe == "ok" else probe, "")
             if cmd[:3] == ["docker", "image", "inspect"]:
@@ -51,6 +51,8 @@ class Harness(unittest.TestCase):
             return cr.subprocess.CompletedProcess(cmd, 0, "", "")
 
         def fake_group(cmd, prompt, budget, timeout, cwd=None, cleanup=None, env=None):
+            if group_error:
+                raise group_error
             self.ran.append((cmd, prompt, cwd))
             self.env = env
             return 0, output, ""
@@ -1021,27 +1023,217 @@ class ContainerSandbox(Harness):
         findings = json.dumps({"findings": []})
         code, out = self.go(profile("codex", container=True), CLEAN, output=findings)
         self.assertEqual(code, 0, out)
-        self.assertIn("sandbox", self.probed)
-        self.assertIn("node", self.probed)
+        # The probe starts Node as the container's entry point, and Node starts `codex sandbox` with the review's own settings.
+        self.assertEqual(self.probed[self.probed.index("--entrypoint") + 1], "node")
+        self.assertIn(json.dumps(cr.SANDBOX_CONFIG), self.probed)
+        self.assertIn(cr.PROBE_INNER, self.probed)
         self.assertEqual(self.probed[self.probed.index("--security-opt=no-new-privileges")], "--security-opt=no-new-privileges")
         for wrong in ("TCP:connected UDP:sent AUTH:read WRITE:wrote\n", "TCP:EPERM UDP:sent AUTH:EACCES WRITE:EROFS\n",
-                      "TCP:EPERM UDP:EPERM AUTH:read WRITE:EROFS\n", "", "bwrap: No permissions to create a new namespace\n"):
+                      "TCP:EPERM UDP:EPERM AUTH:read WRITE:EROFS\n", "", "bwrap: No permissions to create a new namespace\n",
+                      # the old four-part line: a probe that does not check the rest does not clear the run
+                      "TCP:EPERM UDP:EPERM AUTH:EACCES WRITE:EROFS\n",
+                      cr.PROBE_EXPECTED.replace("TCP6:EPERM", "TCP6:connected") + "\n", cr.PROBE_EXPECTED.replace("PROC:denied", "PROC:read") + "\n",
+                      cr.PROBE_EXPECTED.replace("OUTSIDE:clean", "OUTSIDE:leaked") + "\n",
+                      # an exact match: the right line with anything before or after it is not the right line
+                      "noise " + cr.PROBE_EXPECTED + "\n", cr.PROBE_EXPECTED + " extra\n", "x\n" + cr.PROBE_EXPECTED + "\n"):
             code, out = self.go(profile("codex", container=True), CLEAN, probe=wrong)
             self.assertEqual(code, 3, wrong)
             self.assertIn("Codex's sandbox does not hold in the container", out)
             self.assertEqual(self.ran, [], "nothing is sent when the probe fails")
 
-    def test_the_syscall_filter_is_docker_s_default_with_only_what_the_sandbox_needs(self):
-        filt = json.load(open(cr.SECCOMP_FILE))
+    def test_the_probe_checks_writes_ipv6_proc_and_asks_for_an_exact_line(self):
+        """#89: a write to /tmp and to /codex-home, an IPv6 socket, reads through /proc, and one exact result line."""
+        self.assertEqual(cr.PROBE_EXPECTED, "TCP:EPERM UDP:EPERM TCP6:EPERM AUTH:EACCES PROC:denied WRITE:EROFS OUTSIDE:clean")
+        for piece in ["'/tmp/bht-probe'", "'/codex-home/bht-probe'", "2606:4700:4700::1111", "/proc/self/root/codex-home/auth.json",
+                      "'/root/codex-home/auth.json'", "/fd/", "readlinkSync"]:
+            self.assertIn(piece, cr.PROBE_INNER, piece)
+        # what the inner one left behind is looked for from outside the sandbox, in the container's real folders
+        self.assertIn("existsSync", cr.PROBE_OUTER)
+        self.assertIn("'codex',['sandbox'", cr.PROBE_OUTER)
+        # Codex's own file tools cannot be called without a model: the probe says so, and the guide does too
+        self.assertIn("Codex's own file tools", pathlib.Path(cr.__file__).read_text())
+
+    def test_the_probe_never_writes_to_a_path_the_pull_request_can_fill(self):
+        """The write test must fail with EROFS whatever the PR adds: a folder named like its target would fail it with EISDIR and switch
+        the container review off. Its target is at the export root, where the PR has no files and the script writes only four names."""
+        import re as _re
+        target = _re.search(r"writeFileSync\('(/export/[^']*)','x'\);r\.w=", cr.PROBE_INNER).group(1)
+        self.assertEqual(target, cr.PROBE_WRITE)
+        self.assertRegex(target, r"^/export/[^/]+$", "directly at the export root, never under the PR's tree")
+        self.assertNotIn(target.rsplit("/", 1)[1], {"tree", "schema.json", "prompt.txt", "diff.patch"})
+        # a tree built from a PR that adds `bht-probe-write/` and `x/` still leaves the target free at the root
+        import io, tarfile, tempfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as t:
+            for name in ("x/f", "bht-probe-write/f", "tree/f"):
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                t.addfile(info, io.BytesIO(b"x"))
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = os.path.join(tmp, "export", "tree")
+            os.makedirs(tree)
+            cr.unpack_tree(buf.getvalue(), tree, set())
+            self.assertTrue(os.path.isdir(os.path.join(tree, "x")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "export", target.rsplit("/", 1)[1])))
+
+    def test_the_syscall_filter_is_docker_s_pinned_default_plus_exactly_what_the_sandbox_needs(self):
+        """#89: no network. The pin is the profile of one moby release (`seccomp_pin.py` names it and the command that refreshes it);
+        the file must equal it with the listed calls taken out and the listed additions put at the end."""
+        import hashlib
+        import seccomp_pin as pin
+        raw = pin.PIN.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), pin.PIN_SHA256, "the pin was edited by hand: refresh it with tests/seccomp_pin.py")
+        self.assertEqual(pin.TARGET.read_text(), pin.render(pin.derive(json.loads(raw))),
+                         f"codex-seccomp.json is not Docker's default ({pin.MOBY_TAG}) plus the listed additions: "
+                         "python3 -I tests/seccomp_pin.py <moby tag> rebuilds it")
+        filt = json.loads(pin.TARGET.read_text())
         self.assertEqual(filt["defaultAction"], "SCMP_ACT_ERRNO")
-        last = filt["syscalls"][-1]
-        self.assertEqual(last["action"], "SCMP_ACT_ALLOW")
-        self.assertEqual(sorted(last["names"]), ["clone", "clone3", "mount", "pivot_root", "setns", "umount", "umount2", "unshare"])
-        self.assertEqual(sum(1 for g in filt["syscalls"] for n in g["names"] if n in last["names"]), len(last["names"]))
-        open_ = {n for g in filt["syscalls"] if g["action"] == "SCMP_ACT_ALLOW" and not (g.get("includes") or g.get("excludes") or g.get("args"))
-                 for n in g["names"]}
-        for dangerous in ("keyctl", "add_key", "bpf", "io_uring_setup", "io_uring_enter", "userfaultfd", "perf_event_open", "ptrace", "kexec_load"):
-            self.assertNotIn(dangerous, open_, dangerous)
+        self.assertEqual(cr.SECCOMP_FILE, str(pin.TARGET))
+
+    def test_every_call_added_has_an_argument_filter_or_a_stated_reason_it_has_none(self):
+        import seccomp_pin as pin
+        self.assertEqual(sorted(pin.REMOVED), ["clone", "clone3", "mount", "pivot_root", "setns", "umount", "umount2", "unshare"])
+        by_name = {}
+        for group in pin.ADDITIONS:
+            for name in group["names"]:
+                by_name.setdefault(name, []).append(group)
+        self.assertEqual(sorted(by_name), sorted(pin.REMOVED))
+        for name in ("clone", "unshare", "umount2"):
+            self.assertTrue(all(g.get("args") for g in by_name[name]), f"{name} must carry an argument filter")
+        # clone's filter refuses CLONE_NEWUTS and CLONE_NEWCGROUP only, the namespaces the sandbox was not seen to use
+        self.assertEqual(pin.CLONE_REFUSED, 0x04000000 | 0x02000000)
+        for flag in (pin.CLONE_NEWNS, pin.CLONE_NEWIPC, pin.CLONE_NEWUSER, pin.CLONE_NEWPID, pin.CLONE_NEWNET):
+            self.assertEqual(pin.CLONE_REFUSED & flag, 0, "a namespace the sandbox needs is refused")
+            self.assertEqual(pin.UNSHARE_REFUSED & pin.CLONE_NEWUSER, 0)
+        for flag in (pin.CLONE_NEWNS, pin.CLONE_NEWIPC, pin.CLONE_NEWPID, pin.CLONE_NEWNET, pin.CLONE_NEWUTS, pin.CLONE_NEWCGROUP):
+            self.assertTrue(pin.UNSHARE_REFUSED & flag, "unshare may make a user namespace and nothing else")
+        self.assertEqual(by_name["umount2"][0]["args"], [{"index": 1, "value": 2, "op": "SCMP_CMP_EQ"}])  # MNT_DETACH
+        # clone3 keeps Docker's answer: its flags are in memory, no filter can read them, and an open clone3 would void clone's
+        self.assertEqual(by_name["clone3"], [{"names": ["clone3"], "action": "SCMP_ACT_ERRNO", "errnoRet": 38}])
+        # the rest stay open without a filter, each for a reason written down
+        open_ = [g for g in pin.ADDITIONS if not g.get("args") and g["action"] == "SCMP_ACT_ALLOW"]
+        self.assertEqual(sorted(n for g in open_ for n in g["names"]), sorted(pin.UNFILTERED))
+        for name, why in pin.UNFILTERED.items():
+            self.assertGreater(len(why.split()), 6, name)
+
+    def test_the_filter_added_nothing_to_the_pin_that_is_not_listed(self):
+        import seccomp_pin as pin
+        default = json.loads(pin.PIN.read_text())
+        filt = json.loads(pin.TARGET.read_text())
+        def allowed(profile):
+            return {n for g in profile["syscalls"] if g["action"] == "SCMP_ACT_ALLOW" and not g.get("includes", {}).get("caps")
+                    for n in g["names"]}
+        self.assertEqual(allowed(filt) - allowed(default), {"mount", "pivot_root", "setns", "umount", "umount2", "unshare"})
+
+    @unittest.skipUnless(os.environ.get("BHT_CHECK_DOCKER_DEFAULT") == "1", "needs the network: set BHT_CHECK_DOCKER_DEFAULT=1")
+    def test_docker_s_current_default_is_still_the_pin(self):
+        """Optional (not in `npm run test:all`): fetches the latest moby release's profile and fails when the pin has fallen behind."""
+        import json as js, urllib.request
+        import seccomp_pin as pin
+        latest = js.load(urllib.request.urlopen("https://api.github.com/repos/moby/moby/releases/latest", timeout=30))["tag_name"]
+        fetched = urllib.request.urlopen(pin.SOURCE.format(tag=latest), timeout=30).read()
+        self.assertEqual(js.loads(fetched), js.loads(pin.PIN.read_bytes()), f"Docker's default moved ({latest}): refresh the pin")
+
+    def test_a_program_that_vanishes_between_the_docker_check_and_the_run_is_a_skip_not_a_traceback(self):
+        """#89: run_codex_container: `docker` found for the check and gone when the run starts (or when it is killed)."""
+        for error in (cr.ProgramNotFound("docker"), FileNotFoundError(2, "No such file or directory", "docker")):
+            code, out = self.go(profile("codex", container=True), CLEAN, group_error=error)
+            self.assertEqual(code, 3, error)
+            self.assertTrue(out.startswith("CODEX: skipped: the program `docker` was not found in an absolute PATH folder outside the repo"), out)
+            self.assertIn("Next step:", out)
+
+    def test_a_container_that_cannot_be_killed_after_a_timeout_does_not_end_in_a_traceback(self):
+        saved_run, saved_group = cr.run, cr.run_group
+        seen = []
+
+        def vanished(cmd, **kw):
+            raise FileNotFoundError(2, "No such file or directory", "docker")
+
+        def group(cmd, prompt, budget, timeout, cwd=None, cleanup=None, env=None):
+            seen.append(cleanup)
+            cleanup()
+            return None, "", ""
+        cr.run, cr.run_group = vanished, group
+        saved_resolve = cr.resolve_program
+        cr.resolve_program = lambda name, also_outside=(): "/usr/bin/docker"
+        saved_auth = cr.auth_file
+        cr.auth_file = lambda: "/nowhere/auth.json"
+        try:
+            self.assertEqual(cr.run_codex_container("full", "/export", "prompt", None), (None, "", ""))
+        finally:
+            cr.run, cr.run_group, cr.resolve_program, cr.auth_file = saved_run, saved_group, saved_resolve, saved_auth
+        self.assertEqual(len(seen), 1)
+
+    def test_codex_is_found_in_the_linux_install_folders_as_well(self):
+        folders = [os.path.expanduser(each) for each in cr.FALLBACK_BINS]
+        self.assertTrue(all(os.path.isabs(each) and each.endswith("/codex") for each in folders), folders)
+        for linux in ("/usr/bin/codex", "/usr/local/bin/codex", "/home/linuxbrew/.linuxbrew/bin/codex", os.path.expanduser("~/.local/bin/codex")):
+            self.assertIn(linux, folders)
+        for mac in ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/opt/homebrew/bin/codex"):
+            self.assertIn(mac, folders)
+        with tempfile.TemporaryDirectory() as home:
+            fake = pathlib.Path(home) / ".local" / "bin" / "codex"
+            fake.parent.mkdir(parents=True)
+            fake.write_text("#!/bin/sh\n")
+            fake.chmod(0o755)
+            saved = (cr.FALLBACK_BINS, dict(os.environ), cr.resolve_program, cr.repo_root)
+            cr.FALLBACK_BINS = ["~/.local/bin/codex"]
+            os.environ.pop("CODEX_BIN", None)
+            os.environ["HOME"] = home
+            cr.resolve_program = lambda name, also_outside=(): None
+            cr.repo_root = lambda start=None: "/not/this/folder"
+            try:
+                self.assertEqual(cr.find_bin(), str(fake))
+            finally:
+                cr.FALLBACK_BINS, cr.resolve_program, cr.repo_root = saved[0], saved[2], saved[3]
+                os.environ.clear()
+                os.environ.update(saved[1])
+
+    def test_codex_under_nvm_is_found_newest_version_first_and_never_inside_the_repo(self):
+        self.assertNotIn("/opt/codex/bin/codex", cr.FALLBACK_BINS)  # no install documents that folder
+        self.assertIn("~/.nvm/versions/node/*/bin/codex", cr.FALLBACK_BINS)
+        with tempfile.TemporaryDirectory() as home:
+            def put(version, name="codex"):
+                program = pathlib.Path(home, ".nvm", "versions", "node", version, "bin", name)
+                program.parent.mkdir(parents=True, exist_ok=True)
+                program.write_text("#!/bin/sh\n")
+                program.chmod(0o755)
+                return str(program)
+            old, newest, _ten, _other = put("v9.11.2"), put("v22.1.0"), put("v10.0.0"), put("v24.0.0", "node")
+            put("system")  # a folder that is not a version is not tried
+            saved = (cr.FALLBACK_BINS, dict(os.environ), cr.resolve_program, cr.repo_root)
+            cr.FALLBACK_BINS = ["~/.nvm/versions/node/*/bin/codex"]
+            os.environ.pop("CODEX_BIN", None)
+            os.environ["HOME"] = home
+            cr.resolve_program = lambda name, also_outside=(): None
+            cr.repo_root = lambda start=None: "/not/this/folder"
+            try:
+                tried = cr.fallback_candidates(cr.FALLBACK_BINS[0])
+                self.assertEqual([os.path.basename(os.path.dirname(os.path.dirname(p))) for p in tried], ["v24.0.0", "v22.1.0", "v10.0.0", "v9.11.2"],
+                                 "numeric order, newest first (v10 is newer than v9); a version with no codex in it is skipped by find_bin")
+                self.assertEqual(cr.find_bin(), newest)
+                # a repo that holds the home folder (or this folder) is never run from
+                cr.repo_root = lambda start=None: os.path.realpath(home)
+                self.assertIsNone(cr.find_bin())
+            finally:
+                cr.FALLBACK_BINS, cr.resolve_program, cr.repo_root = saved[0], saved[2], saved[3]
+                os.environ.clear()
+                os.environ.update(saved[1])
+
+    def test_the_header_of_the_shell_wrapper_states_the_cap_the_code_applies(self):
+        header = (EXTRAS / "scripts" / "codex-review.sh").read_text()
+        self.assertIn("at most %d in the container" % cr.CONTAINER_TIMEOUT_MAX, header)
+        self.assertEqual(cr.CONTAINER_TIMEOUT_MAX, 440)
+
+    def test_the_skip_lines_for_a_missing_program_and_a_refused_argument_name_the_next_step(self):
+        code, out = self.go(profile("command", command=["reviewer"]), CLEAN, program=None)
+        self.assertEqual(code, 3, out)
+        self.assertIn("Next step:", out)
+        code, out = self.go(profile("command", command=["reviewer", "tree/a.ts"]), CLEAN, tree_file="a.ts")
+        self.assertEqual(code, 3, out)
+        self.assertIn("is, or names, a file inside the repo or the export", out)
+        self.assertIn("Next step:", out)
+        self.assertIn("heuristic", out)
 
     def test_the_guide_and_privacy_say_what_the_filter_opens_and_the_remaining_risk(self):
         guide = (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text()
@@ -1078,6 +1270,32 @@ class RoundTwoText(Harness):
         guide = (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text()
         for phrase in [".envrc", "`.claude/settings.json` `env`", "arguments may not name a file of the pull request"]:
             self.assertIn(phrase, guide, phrase)
+
+    def test_the_limits_of_the_checks_are_said_plainly(self):
+        """#89: the argument check is a heuristic, and only the sign-in fragment check of the output holds against an encoding."""
+        guide = (CORE / "skills" / "setup-guides" / "guides" / "second-opinion.md").read_text()
+        skill = (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text()
+        header = (EXTRAS / "scripts" / "codex-review.sh").read_text().split("set -u")[0]
+        for where, text in (("guide", guide), ("skill", skill), ("script header", header)):
+            self.assertIn("heuristic", text, where)
+            self.assertIn("spacing a run", text, where)
+        self.assertIn("only the sign-in fragment check is robust", skill)
+        self.assertIn("Of these, only the sign-in fragment check is robust", guide)
+        self.assertIn("heuristic", cr.command_argument_problem.__doc__)
+        self.assertIn("the sign-in fragment check is the robust one", cr.output_problem.__doc__)
+        self.assertIn("is spaced", cr.output_problem.__doc__)
+
+    def test_the_long_encoded_run_test_can_be_dodged_by_spacing_and_the_sign_in_check_cannot(self):
+        """The documented limit is real: a spaced run passes the run test, a spaced piece of the sign-in file does not."""
+        dodged = " ".join("AbC123" * 5 for _ in range(12))
+        self.assertIsNone(cr.output_problem(dodged, "/nowhere"))
+        saved = cr.auth_strings
+        secret = "Zq9" * 12
+        cr.auth_strings = lambda path: {secret}
+        try:
+            self.assertIsNotNone(cr.output_problem(" ".join(secret[i:i + 5] for i in range(0, len(secret), 5)), "/nowhere"))
+        finally:
+            cr.auth_strings = saved
 
     def test_the_reviewer_never_posts_a_tools_words(self):
         reviewer = (CORE / "agents" / "reviewer.md").read_text()
