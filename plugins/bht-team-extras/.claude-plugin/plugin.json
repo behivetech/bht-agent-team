@@ -1,13 +1,13 @@
 {
   "name": "bht-team-extras",
   "version": "3.1.0",
-  "description": "Optional tools for the bht-team plugin that need programs on your computer (node, python3, gh, the Codex CLI): the bht-cli MCP server (GitHub over REST, GitHub Project placement, the repo profile), the Codex second opinion, the @behivetech/agent-team installer and repo vendoring, the cloud environment setup script and the npm publishing helpers.",
+  "description": "Optional tools for the bht-team plugin that need programs on your computer (node, python3, gh, the Codex CLI, Docker for the Codex container): the bht-cli MCP server (GitHub over REST, GitHub Project placement, the repo profile), the second opinion (Codex, on the computer or in a Docker container, or a command the repo names), the @behivetech/agent-team installer and repo vendoring, the cloud environment setup script and the npm publishing helpers.",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
   "repository": "https://github.com/behivetech/bht-agent-team",
   "license": "MIT",
   "homepage": "https://github.com/behivetech/bht-agent-team#readme",
   "supportUrl": "https://www.behivetech.com/contact",
   "dependencies": ["bht-team"],
-  "network": { "hosts": ["api.github.com", "registry.npmjs.org"] },
+  "network": { "hosts": ["api.github.com", "registry.npmjs.org", "chatgpt.com", "auth.openai.com", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "deb.debian.org"] },
   "keywords": ["agents", "workflow", "mcp", "codex", "installer"]
 }

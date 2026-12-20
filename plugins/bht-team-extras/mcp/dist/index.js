@@ -37230,14 +37230,14 @@ server.registerTool(
 server.registerTool(
   "codex_review",
   {
-    title: "Codex second opinion",
-    description: "The reviewer's once-per-PR second opinion (scripts/codex-review.py), for the tool the base branch's profile names (secondOpinion.tool): checks the profile, strips lockfiles, build output and sensitive paths, refuses diffs with secret-like strings or health data without a recorded agreement, then runs Codex (read-only without the user's config, or in a Docker container that sees only the export when secondOpinion.container is true; with Docker missing nothing is sent) or the command the profile names, and returns the CODEX or COMMAND line, the BUDGET line (Codex only) plus findings JSON. With scan it only runs the guards, for Copilot and the Codex GitHub App. A skip is a normal result, not an error.",
+    title: "Second opinion (Codex or a named command)",
+    description: "The reviewer's once-per-PR second opinion (scripts/codex-review.py), for the tool the repo's default-branch profile names (secondOpinion.tool): checks the profile, leaves out lockfiles, build output, sensitive paths and files with a secret-like string, refuses diffs with secret-like strings or health data without a recorded agreement, then runs Codex (read-only without the user's config, or in a Docker container that sees only the export when secondOpinion.container is true; with Docker missing nothing is sent) or the command the profile names (only where its owner allowed that exact command), and returns the first line CODEX:, COPILOT: or COMMAND: (ran, or skipped: <why>), the BUDGET line (Codex only) plus findings JSON, shown only after a secret check. With scan it only runs the guards, for Copilot (first line COPILOT:) and the Codex GitHub App. The call is cut off at 650 seconds. A skip is a normal result, not an error.",
     inputSchema: {
       pr,
       risk: external_exports.enum(["high", "normal"]).optional().describe("Default normal"),
       phi: external_exports.boolean().optional().describe("The issue names health data even if the profile does not"),
       scan: external_exports.boolean().optional().describe(
-        "Only the guards, no Codex CLI: budget (owner pause, local snapshot, weekly App cap), secret strings, sensitive paths, size. Run before asking the Codex GitHub App; a FALLBACK: copilot line means ask Copilot instead"
+        "Only the guards, no Codex CLI: secret strings, sensitive paths, size, and for the Codex GitHub App also the budget (owner pause, local snapshot, weekly App cap). Run before asking Copilot or the Codex GitHub App; a FALLBACK: copilot line means ask Copilot instead. Skipped when Codex's container is chosen"
       ),
       repo
     }
