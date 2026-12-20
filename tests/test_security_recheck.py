@@ -29,8 +29,8 @@ CAP = item("**Two fix rounds, then stop.**", "**No new scope during review.**")
 
 class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
     def test_work_issue_runs_the_security_reviewer_beside_the_re_reviewer(self):
-        for needed in ("high-risk PR", "a file the security report named", "code on a path it traced",
-                       "`bht-team:security-reviewer`", "beside the re-reviewer", "its own report",
+        for needed in ("high-risk PR", "a file the newest security report named (round 1's, or the last re-check's)", "code on a path it traced",
+                       "`bht-team:security-reviewer`", "before the re-reviewer", "its own report",
                        "on every path", "looks once for what the fix opened"):
             self.assertIn(needed, RECHECK)
 
@@ -85,7 +85,7 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         self.assertIn("`bht-team:security-reviewer`", ROUTING)
         self.assertIn("security re-check", ROUTING)
         self.assertLess(ROUTING.index("`bht-team:security-reviewer`"), ROUTING.index("`bht-team:re-reviewer`"))
-        self.assertIn("beside the re-reviewer and first", RECHECK)
+        self.assertIn("before the re-reviewer, unless its report for this head is already written", RECHECK)
         self.assertIn("give the re-reviewer its path", RECHECK)
 
     def test_the_round_has_two_reports_and_is_clean_only_when_both_are(self):

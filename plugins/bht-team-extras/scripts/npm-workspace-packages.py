@@ -266,46 +266,6 @@ def unescaped(text):
     return text + "\n" + ESCAPE.sub(one, text)
 
 
-def quoted_key_with_backslash(text):
-    """True when a quoted string that is a key (what follows its closing quote is `:`, `=`, `.`, `]` or `,`-less key punctuation, or
-    what precedes it is `?`) holds a backslash. YAML and TOML decode escapes in a quoted key, and the list of escapes is long
-    (\\u, \\U, \\x, \\n, a backslash before a line break, \\e, and more), so no list is kept: a backslash in a quoted key is refused.
-    Comments are skipped, and a quoted string may run over several lines (an escaped line break continues it)."""
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "#":
-            while i < n and text[i] != "\n":
-                i += 1
-        elif ch in "\"'":
-            start, j, has_backslash = i, i + 1, False
-            if text.startswith(ch * 3, i):  # a TOML multi-line string is a value, never a key
-                end = text.find(ch * 3, i + 3)
-                i = n if end < 0 else end + 3
-                continue
-            while j < n:
-                if text[j] == "\\" and ch == '"':
-                    has_backslash = True
-                    j += 2
-                    continue
-                if text[j] == "\\":
-                    has_backslash = True
-                if text[j] == ch:
-                    if ch == "'" and text.startswith("''", j):  # a doubled quote in a YAML single-quoted string
-                        j += 2
-                        continue
-                    break
-                j += 1
-            after = text[j + 1:].lstrip(" \t")
-            before = text[:start].rstrip(" \t")
-            if has_backslash and (after[:1] in (":", "=", ".", "]") or before.endswith("?") or after[:1] == "\n" and before.endswith("?")):
-                return True
-            i = j + 1
-        else:
-            i += 1
-    return False
-
-
 def check_folder_config(root, folder):
     """A config file in the package's folder, or between it and the repo root, that names a registry: refused, since which
     manager reads it, and whether it beats the root's, differs by manager and version."""
@@ -318,9 +278,13 @@ def check_folder_config(root, folder):
                     text = handle.read()
             except OSError:
                 continue
-            if name.endswith((".yml", ".toml")) and quoted_key_with_backslash(text):
-                fail("%s has a backslash inside a quoted key. YAML and TOML decode escapes in a key, so the script cannot tell which key "
-                     "that is, and nothing was published: write the key without a backslash, or publish this package by hand." % path)
+            # YAML decodes many escapes inside double quotes (a backslash before a line break joins two lines into one key), and where
+            # a key may start is the whole YAML grammar. So no scanner guesses: a backslash anywhere in the file is refused. TOML and
+            # the .npmrc forms have only the escapes `unescaped` decodes that can spell a letter, and their keys sit on one line.
+            if name.endswith(".yml") and "\\" in text:
+                fail("%s has a backslash in it. YAML decodes a backslash inside quotes, so the script cannot be sure which settings the "
+                     "file names, and nothing was published: write the file without a backslash, move the setting to the repo root, or "
+                     "publish this package by hand." % path)
             if re.search(r"registry|scopes", unescaped(text), re.I):
                 fail("%s names a registry (or scopes). A package's own config file is not read by this script's check the way the "
                      "publish may read it, so nothing was published: move the setting to the repo root, or publish this package by hand." % path)

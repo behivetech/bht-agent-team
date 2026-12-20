@@ -3477,21 +3477,37 @@ class NpmPublishing(unittest.TestCase):
             with self.subTest(file=filename, text=text):
                 r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
                 self.assertEqual(r.returncode, 1, r.stderr)
-                # .npmrc and .yarnrc are decoded and searched; a YAML or TOML file with a backslash in a quoted key is refused outright
-                self.assertIn("backslash inside a quoted key" if filename.endswith((".yml", ".toml")) else "names a registry", r.stderr)
+                # .npmrc, .yarnrc and bunfig.toml are decoded and searched; a YAML file with any backslash is refused outright
+                self.assertIn("has a backslash in it" if filename.endswith(".yml") else "names a registry", r.stderr)
                 self.assertFalse(self.real(log))
         helper = load("npm-workspace-packages")
         self.assertIn("regi" "stry", helper.unescaped("regi\\u0073try"))
-        # The kind: any backslash in a quoted key of YAML or TOML, whichever escape it is (an escaped line break, \\n, \\e, a name the
-        # list of decoded escapes does not hold), whatever precedes the key (a flow mapping, a dotted key, a table header, `?`).
-        for text in ('"regi\\\nstry": x\n', '"reg\\istry": x\n', '{"regi\\u0073try": x}\n', "'regi\\u0073try': x\n", '? "regi\\\n  stry"\n: x\n',
-                     '"regi\\u0073try" = "x"\n', '["regi\\u0073try"]\n', '"a".\"regi\\x73try\" = 1\n', 'a:\n  "b\\ec": 1\n'):
+        # The kind, for YAML: no form of key is guessed at. Each of these hides `npmRegistryServer` from a search of the text, and each
+        # was read as that key by a YAML reader: an escaped line break, an unknown escape, an explicit key behind a tag or an anchor or
+        # on the next line, a flow mapping, and a key that follows an apostrophe in plain text earlier in the file.
+        hidden_yaml = ('"npmRegi\\\n  stryServer": "https://other.example.test/"\n',
+                       '"npmReg\\istryServer": x\n',
+                       '? !!str "npmRegistr\\\n  yServer"\n: "https://other.example.test/"\n',
+                       '? &k "npmRegistr\\\n  yServer"\n: x\n',
+                       '?\n  "npmRegistr\\\n  yServer"\n: x\n',
+                       '{ ?\n "npmRegistr\\\n  yServer"\n : x}\n',
+                       'a: it\'s fine\n"npmRegi\\\nstryServer": "https://other.example.test/"\nb: \'c\'\n')
+        for text in hidden_yaml:
+            def setup(repo, git, text=text):
+                pathlib.Path(repo, "packages", "@acme_a", ".yarnrc.yml").write_text(text)
+                git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
             with self.subTest(refused=text):
-                self.assertTrue(helper.quoted_key_with_backslash(text), text)
-        for text in ('key: "C:\\path\\value"\n', "# a \\u0073 in a comment, and a don't\nkey: x\n", 'a = """multi \\n line"""\n',
-                     '"plain": "v"\nother: \'it\'\'s\'\n', 'name: x\n'):
-            with self.subTest(allowed=text):
-                self.assertFalse(helper.quoted_key_with_backslash(text), text)
+                self.assertNotRegex(text, "(?i)registry|scopes")  # the search alone would miss it
+                r, log = self.run_script("npm-publish-batches.sh", [], one, existing=["@acme/a"], repo_setup=setup, manager="pnpm")
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("has a backslash in it", r.stderr)
+                self.assertFalse(self.real(log))
+        # A TOML file with a backslash in a value is an ordinary file, and passes: only YAML is refused whole.
+        def toml(repo, git):
+            pathlib.Path(repo, "packages", "@acme_a", "bunfig.toml").write_text('[test]\npreload = ["C:\\\\a", "C:\\\\b"]\n')
+            git("add", "-A"); git("commit", "-q", "-m", "cfg"); git("push", "-q", "origin", "main")
+        r, _ = self.run_script("npm-publish-batches.sh", ["--dry-run"], one, existing=["@acme/a"], repo_setup=toml, manager="pnpm")
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(helper.unescaped("save-exact=true\n").count("registry"), 0)
         if sys.version_info >= (3, 11):  # the TOML reader decodes the key itself
             with tempfile.TemporaryDirectory() as root:

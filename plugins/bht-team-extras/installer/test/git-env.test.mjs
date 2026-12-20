@@ -26,8 +26,9 @@ test("a git call of any module, through capture, passthrough or the pr helper, i
     assert.equal(top(capture("git", ["-C", asked, "rev-parse", "--show-toplevel"])), want, "capture");
     assert.equal(top(git(realSystem, asked, ["rev-parse", "--show-toplevel"])), want, "the helper pr.mjs, init.mjs and update.mjs use");
     assert.equal(passthrough("git", ["-C", asked, "rev-parse", "--is-inside-work-tree"], { stdio: "ignore" }).status, 0, "passthrough");
-    // a program that is not git keeps its environment
-    assert.equal(capture(process.execPath, ["-e", "process.stdout.write(process.env.GIT_DIR ?? '')"]).stdout, join(elsewhere, ".git"));
+    // a program that is not git loses them too: gh, claude and a hook script start git of their own
+    assert.equal(capture(process.execPath, ["-e", "process.stdout.write(process.env.GIT_DIR ?? 'unset')"]).stdout, "unset");
+    assert.equal(capture(process.execPath, ["-e", "process.stdout.write(process.env.PATH ? 'kept' : 'lost')"]).stdout, "kept");
   } finally {
     Object.keys(set).forEach((name) => delete process.env[name]);
   }

@@ -1,7 +1,7 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -23,11 +23,14 @@ export const EXTRAS_PLUGIN = "bht-team-extras@bht-agent-team";
  */
 export const GIT_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
 
-/** The options for spawning `command`: for git, the environment without the variables above, whoever calls it. */
-export const spawnOptions = (command, options = {}) =>
-  basename(String(command)) === "git" || basename(String(command)) === "git.exe"
-    ? { ...options, env: Object.fromEntries(Object.entries(options.env ?? process.env).filter(([name]) => !GIT_ENV.includes(name))) }
-    : options;
+/**
+ * The options for spawning any command: the environment without the variables above. Not only for git itself: `gh`, `claude` and
+ * a hook script start git of their own, and would hand the same variables on.
+ */
+export const spawnOptions = (command, options = {}) => ({
+  ...options,
+  env: Object.fromEntries(Object.entries(options.env ?? process.env).filter(([name]) => !GIT_ENV.includes(name))),
+});
 
 /** Run a command and capture its output. A missing program is `{ status: null, missing: true }`, never a throw. */
 export const capture = (command, args = [], options = {}) => {
