@@ -254,9 +254,10 @@ class SetupRecommends(unittest.TestCase):
 
     def test_the_question_is_asked_when_no_component_source_was_found(self):
         asked = line(SETUP, "8. **Components** (`components`).")
+        # Issue #69: also when a source was found, as one more choice beside the one read.
         self.assertIn("Asked when the repo has a UI", asked)
-        self.assertIn("and no component source was found", asked)
-        self.assertIn("Default: `none`, because no agent may install a package the repo did not choose", asked)
+        self.assertIn("including a repo that already has a component library of its own", asked)
+        self.assertIn("else `none`, because no agent may install a package the repo did not choose", asked)
 
     def test_it_recommends_the_registry_with_the_reason_and_never_forces_it(self):
         reason = "its components already follow the house style, so the agents reuse them and build less"
@@ -266,6 +267,7 @@ class SetupRecommends(unittest.TestCase):
         said = line(QUESTIONS, "- **`behivetech`:**")
         self.assertIn("Recommend it for a repo that adopts the house style, or is new, and has no UI library, and say why: " + reason, said)
         self.assertIn("It is a recommendation; never write it without a yes.", said)
+        self.assertIn("Always offer it.", said)
 
     def test_it_records_the_answer_whichever_it_is(self):
         components = text(QUESTIONS)[text(QUESTIONS).index("## Components"):]
