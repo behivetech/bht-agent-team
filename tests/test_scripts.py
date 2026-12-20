@@ -1918,8 +1918,10 @@ class Installer(unittest.TestCase):
         w = self.text(".github/workflows/release-installer.yml")
         trigger = w[w.index("\non:\n"):w.index("\npermissions:\n")]
         self.assertIn("workflow_dispatch:", trigger)
-        self.assertIn("tests_only:", trigger)
-        self.assertIn("type: boolean", trigger)
+        # No input: nothing a person ticks can change what a hand-started run does.
+        self.assertNotIn("inputs:", w)
+        self.assertNotIn("tests_only", w)
+        self.assertNotIn("type: boolean", trigger)
         self.assertIn('tags: ["v*"]', trigger)
         test, publish = self.job(w, "test"), self.job(w, "publish")
         self.assertIn("run: npm run test:all", test)
@@ -1932,10 +1934,20 @@ class Installer(unittest.TestCase):
         self.assertIn("id-token: write", publish)
         self.assertEqual(w.count("npm publish"), 1)
         self.assertEqual(w.count("id-token: write"), 1)
-        # Nothing a manual run could turn on: the input is never read by a condition.
-        self.assertNotIn("inputs.tests_only", w)
-        # Every action keeps its pin, the top-level permissions stay read-only, and a run by hand queues on a group of its own.
-        self.assertEqual(sorted(set(re.findall(r"uses: (\S+)", w))), ["actions/checkout@v5", "actions/setup-node@v6"])
+        # Every action is pinned to a full commit sha (the version in a comment), the npm used to publish is an exact version,
+        # the top-level permissions stay read-only, and a run by hand queues on a group of its own.
+        pins = re.findall(r"uses: (\S+)( # v\S+)?", w)
+        self.assertEqual(sorted({name.split("@")[0] for name, _ in pins}), ["actions/checkout", "actions/setup-node"])
+        for name, version in pins:
+            self.assertRegex(name, r"@[0-9a-f]{40}$")
+            self.assertTrue(version, f"{name} names its version in a comment")
+        self.assertRegex(w, r"npm install -g npm@\d+\.\d+\.\d+\n")
+        self.assertNotIn("npm@latest", w)
+        # The tagged commit must be on main before anything is published, and before the publish step itself.
+        self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" origin/main', publish)
+        self.assertIn("fetch-depth: 0", publish)
+        self.assertLess(publish.index("is-ancestor"), publish.index("npm publish"))
+        self.assertIn("cancel-in-progress is false for both groups", w)
         self.assertIn("permissions:\n  contents: read\n\n", w)
         self.assertEqual(w.count("persist-credentials: false"), 2)
         self.assertIn("group: ${{ github.event_name == 'push' && 'release' || 'release-tests' }}", w)
@@ -1950,9 +1962,17 @@ class Installer(unittest.TestCase):
         steps = self.text("docs/updating.md")
         steps = steps[steps.index("## Releasing (the owner)"):]
         self.assertIn("npm run test:release", steps)
-        self.assertIn("Before you tag, run `npm run test:release`", steps)
-        self.assertIn("Only run the tests", steps)
+        self.assertIn("Run `npm run test:release` on the merge commit", steps)
+        self.assertNotIn("Only run the tests", steps)
+        self.assertNotIn("ticked", steps)
+        # The hand-started run is a numbered step of its own, before the tag, and says nothing needs ticking.
+        self.assertRegex(steps, r"\n2\. Before you merge, try the real runner: open \*\*Actions\*\*")
+        self.assertLess(steps.index("Run workflow"), steps.index("\n3. Merge."))
+        self.assertLess(steps.index("Run workflow"), steps.index("npm run test:release"))
         self.assertLess(steps.index("npm run test:release"), steps.index("Tag the merge commit"))
+        # The tag check on main is in the workflow; protecting `v*` tags is a repository setting.
+        self.assertIn("fails a tag whose commit is not on `main`", steps)
+        self.assertIn("protecting `v*` tags", steps)
 
     def test_the_readme_leads_with_the_plugin_and_the_install_guide_keeps_the_installer(self):
         # Since #31 the README leads with the plugin, which needs nothing installed; the installer belongs to the extras
@@ -2595,6 +2615,20 @@ class IssueLabelsScript(unittest.TestCase):
             r, calls = self.labels("--add", gate)
             self.assertEqual((r.returncode, calls), (3, []), gate)
 
+    def test_a_labels_file_can_add_a_gate_and_can_never_lift_one(self):
+        for body, added_gate in (("[]", None), ('[{"name": "legal-approved", "humanOnly": true}]', "legal-approved")):
+            with self.subTest(file=body), tempfile.TemporaryDirectory() as tree:
+                (pathlib.Path(tree) / "scripts").mkdir()
+                (pathlib.Path(tree) / "templates").mkdir()
+                copy = pathlib.Path(tree) / "scripts" / "issue-labels.sh"
+                copy.write_text(find_script("issue-labels.sh").read_text())
+                (pathlib.Path(tree) / "templates" / "labels.json").write_text(body)
+                for gate in ["design-approved", "contract-approved", *([added_gate] if added_gate else [])]:
+                    r, calls = self.labels("--add", gate, script=copy)
+                    self.assertEqual((r.returncode, calls), (3, []), gate)
+                r, _ = self.labels("--add", "ok", script=copy)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_other_labels_change_as_before_and_each_one_is_percent_encoded_in_the_path(self):
         r, calls = self.labels("--remove", "in-progress", "--remove", "needs work", "--add", "in-review")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -2615,20 +2649,6 @@ class IssueLabelsScript(unittest.TestCase):
 
     def test_a_failed_read_back_fails_the_script(self):
         r, _ = self.labels("--add", "ok", env_extra={"FAKE_READBACK_FAILS": "1"})
-    def test_a_labels_file_can_add_a_gate_and_can_never_lift_one(self):
-        for body, added_gate in (("[]", None), ('[{"name": "legal-approved", "humanOnly": true}]', "legal-approved")):
-            with self.subTest(file=body), tempfile.TemporaryDirectory() as tree:
-                (pathlib.Path(tree) / "scripts").mkdir()
-                (pathlib.Path(tree) / "templates").mkdir()
-                copy = pathlib.Path(tree) / "scripts" / "issue-labels.sh"
-                copy.write_text(find_script("issue-labels.sh").read_text())
-                (pathlib.Path(tree) / "templates" / "labels.json").write_text(body)
-                for gate in ["design-approved", "contract-approved", *([added_gate] if added_gate else [])]:
-                    r, calls = self.labels("--add", gate, script=copy)
-                    self.assertEqual((r.returncode, calls), (3, []), gate)
-                r, _ = self.labels("--add", "ok", script=copy)
-                self.assertEqual(r.returncode, 0, r.stderr)
-
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("labels now", r.stdout)
 
