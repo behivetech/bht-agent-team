@@ -198,7 +198,7 @@ class DesignAgent(unittest.TestCase):
     def test_the_rows_and_the_handoff_are_unchanged(self):
         skill = text("skills/work-issue/SKILL.md")
         self.assertIn("| `needs-design` and no `design-approved`, and `design.by` is `agent` | Design | `bht-team:ux` |", skill)
-        self.assertIn("| `design-review` with a newer human comment, and `design.by` is `agent` (\"The design step\" below) "
+        self.assertIn("| `design-review` without `design-approved`, with a newer human comment, and `design.by` is `agent` (\"The design step\" below) "
                       "| Revise the design per the comments | `bht-team:ux` |", skill)
         self.assertIn("| `design-review` without `design-approved`, and no new human comment since the last ux handoff "
                       "| **gate**: waiting on the human to approve the frames | none |", skill)

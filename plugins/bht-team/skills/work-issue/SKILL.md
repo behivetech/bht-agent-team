@@ -36,7 +36,7 @@ Three steps in this table are optional, and the repo's profile says whether each
 | --- | --- | --- |
 | `design-review` without `design-approved`, and no new human comment since the last ux handoff | **gate**: waiting on the human to approve the frames | none |
 | `contract-review` without `contract-approved`, same condition | **gate**: waiting on the human to approve the contract | none |
-| `design-review` with a newer human comment, and `design.by` is `agent` ("The design step" below) | Revise the design per the comments | `bht-team:ux` |
+| `design-review` without `design-approved`, with a newer human comment, and `design.by` is `agent` ("The design step" below) | Revise the design per the comments | `bht-team:ux` |
 | `contract-review` with a newer human comment | Revise the contract per the comments | `bht-team:backend` (contract mode) |
 | `needs-design` and no `design-approved`, and `design.by` is `supplied` ("The design step" below) | The design team supplies the design: ask for the design link and say who approves it, or, when a counted link is already on the issue, say that it waits for `design-approved`. Then keep evaluating from the `needs-contract` row below, which still runs. If no row below matches, the run ends here, waiting on the design team or the owner | none: never `bht-team:ux` |
 | `needs-design` and no `design-approved`, and `design.by` is `agent` | Design | `bht-team:ux` |
@@ -63,7 +63,7 @@ The two gates run in parallel: when an issue has both `needs-design` and `needs-
 
 Read `design` in `.claude/bht-profile.json` before you route `needs-design`, `design-review` or a design revision. Who designs is the repo's choice, and each of the three values routes the labels differently. Reason: a team with its own designers must not be made to design through the agent, and a team with no design step must not stall on one.
 
-**`{ "by": "agent" }`: the ux agent designs in Figma.** The rows above apply as written: `needs-design` goes to `bht-team:ux`, which posts the frames and moves the issue to `design-review`, and the owner approves with `design-approved`.
+**`{ "by": "agent" }`: the ux agent designs in Figma.** The rows above apply as written: `needs-design` goes to `bht-team:ux`, which posts the frames and moves the issue to `design-review`, and the owner approves with `design-approved`. An approval closes the design step: with `design-approved` on the issue, a later comment does not reopen it, and `design-review` beside `design-approved` means approved, so the build rows apply. A change after approval starts when the owner asks for `design-approved` to be removed; the revise row then matches again. Reason: the approval is the owner's last word, and a comment posted before or with it (answers to the ux agent's questions) must not send the approved design back.
 
 **`{ "by": "supplied" }`: the repo's design team supplies the design.** Never launch `bht-team:ux`. The design is a link on the issue (a Figma file, or anything that can be opened and looked at), posted as a line `Design: <https link>` by someone who may write to the repo. `needs-design` still gates the build: it waits for the link and for `design-approved`, which the design team or the owner adds. An agent never adds it. A `design-review` label left from an earlier setting waits the same way.
 

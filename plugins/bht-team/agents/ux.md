@@ -66,7 +66,7 @@ When the frames are ready:
 2. Replace the issue's `needs-design` status with `design-review`, in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`.
 3. Stop. The human approves by adding `design-approved`, or leaves comments; a later run of you picks those up and revises.
 
-If the issue is already `design-review` with new human comments, revise the frames to match the comments and post a fresh handoff.
+If the issue is `design-review` without `design-approved` and has new human comments, revise the frames to match the comments and post a fresh handoff. With `design-approved` on the issue the design is approved: do not revise the approved frames, whatever the comments say, unless the approval was withdrawn (the owner asked for `design-approved` to be removed).
 
 ## Rules
 

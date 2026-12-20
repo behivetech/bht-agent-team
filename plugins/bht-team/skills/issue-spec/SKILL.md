@@ -41,7 +41,7 @@ A status is a named state on an issue, and an issue carries several at once. Git
 | `needs-design` | a design is needed before the build. Who makes it is `design` in the profile (Optional steps, below): the ux agent in Figma (`by: agent`), or the repo's design team, as a link on the issue (`by: supplied`). With `design: none` there is no design gate and planning never applies this label | `by: agent`: ux, to `design-review`. `by: supplied`: the design team posts the link as a `Design:` line, from an account that may write to the repo, and that team or the owner adds `design-approved`. The approved design is the newest such line written before the label was last added (work-issue, "The design step") |
 | `needs-contract` | backend must open a contract PR first | backend, to `contract-review` |
 | `ready` | no gates | any builder |
-| `design-review` | the ux agent's frames are posted, waiting on the human | human, adds `design-approved` |
+| `design-review` | the ux agent's frames are posted, waiting on the human. Beside `design-approved` it means approved: the issue goes to the build, and a later comment does not reopen the design | human, adds `design-approved`; to reopen, the owner asks for `design-approved` to be removed |
 | `contract-review` | contract PR open, waiting on the human | human, adds `contract-approved` |
 | `design-approved` / `contract-approved` | a gate is passed | human only (an agent only when the owner explicitly asks) |
 | `in-progress` | an agent is working on it right now, at any step (design, contract, build, fix), or the build is pushed and its draft pull request is being reviewed and fixed | ux and backend in contract mode, at their handoff; for a build, `/work-issue`, when it marks the PR ready |
