@@ -494,6 +494,63 @@ class Rules(unittest.TestCase):
         for name in ("set-status", "label-pull-request"):
             self.assertIn('the four steps under "Labels through the connector"', cells()[name]["connector"], name)
 
+    def test_the_gh_form_writes_labels_through_the_script_that_refuses_the_gates(self):
+        """#109: a raw `gh api` label write leaves the gate refusal to the caller's memory; the script makes it."""
+        script = 'bash "<scripts>/issue-labels.sh"'
+        everything = {**cells(), }
+        for name, forms in everything.items():
+            gh = forms["gh"]
+            # No cell of the gh column writes a label through a raw call: no labels[] field, no label endpoint written to,
+            # and no --label flag, except the owner's own gate change, which only set-status carries.
+            raw = [c for c in named(gh) if c.startswith("gh ") and re.search(r"labels\[\]|-X (POST|DELETE|PUT|PATCH) \S*/labels|--label", c)]
+            if name == "set-status":
+                self.assertEqual(len(raw), 2, "set-status: the owner's gate change is the only raw label call")
+                self.assertTrue(all("<gate>" in c for c in raw), raw)
+                self.assertIn("byOwnerRequest", gh.split("<br>")[2])
+            else:
+                self.assertEqual(raw, [], f"{name}: a raw label write in the gh column")
+        for name in ("set-status", "label-pull-request"):
+            self.assertIn(script + " N --remove <name> --add <name>", cells()[name]["gh"], name)
+        # set-status refuses the gate in the command the agent is told to run: the script does, and its refusal is pinned in test_scripts.py.
+        self.assertIn("it refuses a gate status in either direction before it changes anything", cells()["set-status"]["gh"])
+        create = cells()["create-issue"]["gh"]
+        check, post, apply = create.index("--check --add <name>"), create.index("-X POST repos/{owner}/{repo}/issues -f title="), create.index("<new number> --add <name>")
+        self.assertLess(check, post, "create-issue must refuse a gate before the issue is created")
+        self.assertLess(post, apply)
+        self.assertIn("(no `labels[]` field", create)
+        update = cells()["update-issue"]["gh"]
+        self.assertIn("never a `labels[]` field", update)
+        self.assertNotIn("labels[]=", update)
+        self.assertIn(script + " N --add epic", update)
+
+    def test_the_label_script_is_where_the_gh_form_is_told_to_find_it(self):
+        self.assertIn("`<scripts>` is the extras plugin's scripts folder", GH_TRACKER)
+        self.assertIn(".claude/bht/scripts", GH_TRACKER)
+        self.assertIn("issue-labels.sh", (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text())
+        self.assertIn("The one exception is a label", GITHUB)
+
+    def test_the_suggested_ask_rules_cover_every_label_writing_path(self):
+        note = GH_TRACKER[GH_TRACKER.index("- **Asking before a raw label write.**"):]
+        note = note[:note.index("\n- **Labels through the connector.**")]
+        rules = named(note)
+        for rule_text in ("Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)",
+                          "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)"):
+            self.assertIn(rule_text, rules, rule_text)
+        # Both endpoints named by the issue: the labels path and a labels[] field on an issue call.
+        self.assertIn("`POST .../issues/N/labels` and `PATCH` or `POST` on an issue with `labels[]`", note)
+        # The rules do match the commands they are for (Claude Code's `*` matches any run of characters).
+        def matches(rule_text, command):
+            pattern = rule_text[len("Bash("):-1]
+            return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), command) is not None
+        writes = ["gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=ready'", "gh api -X DELETE repos/o/r/issues/5/labels/ready",
+                  "gh api -X PATCH repos/o/r/issues/5 -f 'labels[]=contract-approved'", "gh api -f 'labels[]=x' -X PATCH repos/o/r/issues/5",
+                  "gh api -X POST repos/o/r/issues -f title=t -f 'labels[]=design-approved'", "gh issue create --title t --label design-approved",
+                  "gh issue edit 5 --add-label contract-approved", "gh pr create --title t --label design-approved", "gh pr edit 7 --add-label design-approved"]
+        for command in writes:
+            self.assertTrue(any(matches(r, command) for r in rules if r.startswith("Bash(")), command)
+        for command in ("gh api repos/o/r/issues/5", "gh api repos/o/r/labels/ready", "gh issue view 5", "gh pr create --title t --body-file b.md"):
+            self.assertFalse(any(matches(r, command) for r in rules if r.startswith("Bash(")), command)
+
     def test_the_server_cannot_change_a_gate_status_which_is_not_a_refusal(self):
         self.assertIn("A gate status with `byOwnerRequest`: cannot.", cells()["set-status"]["server"])
         self.assertIn('With `byOwnerRequest` the server\'s answer is "cannot", not "refused"', GH_TRACKER)

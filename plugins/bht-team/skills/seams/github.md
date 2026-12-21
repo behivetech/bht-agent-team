@@ -39,7 +39,7 @@ The same facts as the two tables, read by form.
 | `connector` | `list-phases`, `place-on-board`. |
 | `server` | `create-issue`, `update-issue`, `link-child`, `set-phase`, `open-pull-request`, `update-pull-request`, `mark-ready`, `merge-pull-request`. |
 
-`gh` can do every required operation of both seams, in a cloud session too. Reason for holding it to that: it is the default form, and a repo with nothing installed beyond a GitHub sign-in must be able to take an issue from `ready` to an open pull request.
+`gh` can do every required operation of both seams, in a cloud session too. Reason for holding it to that: it is the default form, and a repo with nothing installed beyond a GitHub sign-in must be able to take an issue from `ready` to an open pull request. The one exception is a label: the `gh` form writes labels only through `issue-labels.sh` (the extras plugin's, or the copy in a repo's `.claude/bht/scripts`), which refuses the gate statuses, so a session with neither has no `gh` way to write one. Reason: a raw label call leaves the refusal of a gate status to the caller's own check, which an agent steered by issue text can skip; the next form in the order below does the operation instead.
 
 ## When a session lacks the form the profile names
 

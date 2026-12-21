@@ -26,6 +26,12 @@ export const PRETTIER_IGNORE = [`${NS}/`, `${AGENTS_DIR}/`, `.claude/skills/${SK
 const LEFT_OUT_SKILLS = new Set();
 // Files a script reads from its own folder: copied as they are, not rewritten and not executable.
 const DATA_FILES = new Set(["codex-seccomp.json"]);
+/**
+ * Scripts of the plugin that a repo's copy does not carry. The update notice needs python3 and the network, and the hook
+ * entry that ran it is gone since 3.0.0, so in a copy nothing would run it: a script nothing runs is not copied.
+ * (The extras plugin still ships it, unhooked, for a computer that wires it by hand.)
+ */
+export const NOT_COPIED = new Set(["update-notice.sh", "update-notice.py"]);
 
 /** A path the team may own: relative, inside one of its own folders, with no way out of them. */
 export const isTeamPath = (path) =>
@@ -159,7 +165,7 @@ const issueWorkflow = () => {
   return `# Issue workflow
 
 The agent team's status board is the labels on each GitHub issue. Every agent reads them to pick its
-next step and keeps them true as it works. \`npx ${PACKAGE_NAME} verify\` walks a sample issue through
+next step and keeps them true as it works. \`npx ${PACKAGE_NAME}@<version> verify\` walks a sample issue through
 the paths below. The full rules are in the \`${SKILL_PREFIX}issue-spec\` skill.
 
 ## Labels
@@ -195,7 +201,7 @@ merged, try these in order.
 1. Check that it works. In a terminal, in this repo:
 
    \`\`\`
-   npx ${PACKAGE_NAME} verify
+   npx ${PACKAGE_NAME}@<version> verify
    \`\`\`
 
 2. Open Claude Code in this folder (the Claude desktop app's Code tab, VS Code, or \`claude\` in a
@@ -237,9 +243,24 @@ merged, try these in order.
    /${SKILL_PREFIX}status
    \`\`\`
 
+7. Optional, a second line of defence: make Claude Code ask before any raw call that writes GitHub
+   labels. The team writes labels through a script that refuses the human-only gate labels
+   (\`design-approved\`, \`contract-approved\`); these rules, in \`.claude/settings.json\`, cover a call that
+   skips it:
+
+   \`\`\`
+   "permissions": { "ask": [
+     "Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)",
+     "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)",
+     "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)"
+   ] }
+   \`\`\`
+
 How issues move is in \`.claude/bht/ISSUE-WORKFLOW.md\`. Hook activity is logged to
 \`.claude/bht/logs/hooks.log\` (not committed). To update the team later, run
-\`npx ${PACKAGE_NAME}@latest init --update\`; it opens a pull request too. If this computer also has the
+\`npx ${PACKAGE_NAME}@<newest version> init --update\`; it opens a pull request too. Name the exact
+version, never \`@latest\`, and check where it came from first (\`docs/updating.md\` in the plugin's repository: \`npm audit signatures\`,
+the tag on \`main\`); \`--dry-run\` runs the downloaded code too. \`<version>\` is the one in \`.claude/bht/manifest.json\`. If this computer also has the
 bht-team plugin installed, turn the plugin off for this repo (\`/plugin\`) so the hooks don't run twice.
 
 Stuck? BEhive Tech can help: https://www.behivetech.com/contact
@@ -267,7 +288,7 @@ export const teamFiles = () => {
   // The hook scripts of the core plugin and the scripts of the extras plugin land in one folder, as before the split.
   const scriptsOf = (root, read) =>
     walk(join(root, "scripts"))
-      .filter((file) => !file.includes("/") && (/\.(sh|py)$/.test(file) || DATA_FILES.has(file)))
+      .filter((file) => !file.includes("/") && !NOT_COPIED.has(file) && (/\.(sh|py)$/.test(file) || DATA_FILES.has(file)))
       .map((file) =>
         DATA_FILES.has(file)
           ? { path: `${NS}/scripts/${file}`, content: read(`scripts/${file}`) }

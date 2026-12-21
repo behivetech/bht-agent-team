@@ -32,8 +32,10 @@ Once per repo: `/bht-team:setup-project` with the plugin, or `/bht-setup-project
 A repo can carry its own copy of the team instead of relying on the plugin, which is how the team runs in cloud sessions. In your project's folder (a git repository; on GitHub for the labels and the pull request), on the branch its pull requests go into:
 
 ```
-npx @behivetech/agent-team init
+npx @behivetech/agent-team@<version> init
 ```
+
+Name the exact version: the newest tag on `main`, after the checks in `docs/updating.md` ("Run the installer pinned, after checking where it came from"). A bare `npx @behivetech/agent-team` or `@latest` runs whatever npm serves at that moment, even with `--dry-run`.
 
 It looks at the repo (its GitHub remote and the branch the pull request goes into, the package manager, what's already in `.claude/`, the Claude Code version) and prints every file and line it would add. Nothing is written until you type yes. Then it:
 
@@ -49,10 +51,12 @@ Every hook runs through `.claude/bht/scripts/run-hook.sh`, which logs each run t
 After the pull request is merged:
 
 ```
-npx @behivetech/agent-team verify
+npx @behivetech/agent-team@<version> verify
 ```
 
 It checks the copy: every file there, each hook doing its job and logging (a broken guard blocking, any other broken hook letting the action through), every agent and skill loading, and the labels a sample issue walks through. `--live` walks a real sample issue in GitHub, then closes it. `.claude/bht/GETTING-STARTED.md` has the first prompts to try.
+
+**Suggested permission rules (optional).** The team writes GitHub labels through a script that refuses the gate labels `design-approved` and `contract-approved`, which are yours to set. To make Claude Code ask you before any raw call that writes labels and so skips that script, add these to `permissions.ask` in `.claude/settings.json`: `Bash(gh api *issues/*/labels*)`, `Bash(gh api *labels[]*)`, `Bash(gh issue create *label*)`, `Bash(gh issue edit *label*)`, `Bash(gh pr create *label*)` and `Bash(gh pr edit *label*)`. They cover both label-writing endpoints (`POST` and `DELETE` on an issue's `/labels`, and a `labels[]` field on an issue call) and the `--label` flags. A rule matches the command as typed, so a body read from a file is not covered: the script is the control and the rules are the second line. The installer does not edit your permissions; the same list is in `.claude/bht/GETTING-STARTED.md`.
 
 Use the plugin or a repo's own copy in a repo, not both: with both, the hooks run twice, so turn the plugin off (`/plugin`) in a repo that carries its own copy.
 
@@ -75,4 +79,4 @@ Each of these is optional. Say no (or "later") and the team works without it:
 ## Your computer or the cloud
 
 - **A local session** (the desktop app, VS Code or the terminal) uses the plugin installed on your computer and your own `gh` sign-in. Setup and planning run best here.
-- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team init`, above), plus a one-time cloud environment (`plugins/bht-team/skills/setup-guides/guides/cloud-environment.md`). init's copy includes the bht-cli tool server, which planning into a GitHub Project needs in the cloud, so `init` is the one way to make the copy. `plugins/bht-team-extras/cloud/README.md` has the environment setup.
+- **A cloud session** (Claude Code on the web, and routines) runs on Anthropic's machines and doesn't load plugins from your computer. A repo that should run there carries its own copy of the team (`npx @behivetech/agent-team@<version> init`, above), plus a one-time cloud environment (`plugins/bht-team/skills/setup-guides/guides/cloud-environment.md`). init's copy includes the bht-cli tool server, which planning into a GitHub Project needs in the cloud, so `init` is the one way to make the copy. `plugins/bht-team-extras/cloud/README.md` has the environment setup.

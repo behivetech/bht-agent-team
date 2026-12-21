@@ -156,8 +156,8 @@ class TheGatesStayTheOwners(unittest.TestCase):
         self.assertIn("Every operation that writes a status (`set-status`, `create-issue`, `label-pull-request`) refuses a gate status", rules)
         self.assertIn("**The refusals belong to the operation, not to the implementation.**", rules)
         note = REFERENCE[1].read_text()
-        self.assertIn("The server's `issue_labels` refuses them itself. `gh` and the connector do not: with those forms the refusal is the "
-                      "caller's own check, made before the first command", note)
+        self.assertIn("The server's `issue_labels` refuses them itself, and so does `issue-labels.sh`, which is how the `gh` form writes every label "
+                      "(below). The connector does not: with it the refusal is the caller's own check, made before the first command", note)
 
     @unittest.skipUnless((EXTRAS / "mcp" / "src" / "guards.ts").exists(), "the server has moved out of this repo")
     def test_the_server_refuses_them_in_its_own_code(self):
