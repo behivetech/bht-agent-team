@@ -36817,17 +36817,21 @@ function humanOnlyLabels(file2 = LABELS_FILE) {
 // src/guards.ts
 var MARKER = /^<!-- bht-reviewer head=([0-9a-f]{40}) codex=(ran|requested|skipped|none) -->$/;
 var FOOTER = /(?:^|\n)[ \t]*(?:---[ \t]*\n\s*)?[^A-Za-z0-9\n<>]*Generated (?:by|with) \[Claude Code\]\([^)\s]*\)_?\s*$/;
-var TRUSTED = /* @__PURE__ */ new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-function reviewerMarkers(items) {
+var NEEDS_LOOKUP = /* @__PURE__ */ new Set(["MEMBER", "COLLABORATOR"]);
+var WRITE_PERMISSIONS = ["admin", "write"];
+var WRITE_ROLES = ["admin", "maintain", "write"];
+function hasWriteAccess(answer) {
+  const permission = answer?.permission?.toLowerCase() ?? "";
+  const role = answer?.role_name?.toLowerCase() ?? "";
+  return WRITE_PERMISSIONS.includes(permission) || WRITE_ROLES.includes(role);
+}
+function reviewerMarkers(items, writers = /* @__PURE__ */ new Set()) {
   const markers = [];
   for (const item of items) {
-    if (!item.author_association || !TRUSTED.has(item.author_association)) {
+    if (!isTrusted(item, writers) || isUnsubmittedReview(item)) {
       continue;
     }
-    if (isUnsubmittedReview(item)) {
-      continue;
-    }
-    const [, head, codex] = MARKER.exec(lastLine(withoutFooter(item.body ?? ""))) ?? [];
+    const [, head, codex] = markerOf(item) ?? [];
     if (head && codex) {
       markers.push({
         head,
@@ -36839,7 +36843,14 @@ function reviewerMarkers(items) {
   }
   return markers.sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
 }
-var isUnsubmittedReview = (item) => (item.state !== void 0 || item.submitted_at !== void 0) && (item.state?.toUpperCase() === "PENDING" || !item.submitted_at);
+var isUnsubmittedReview = (item) => item.state?.toUpperCase() === "PENDING" || !item.submitted_at;
+var markerOf = (item) => MARKER.exec(lastLine(withoutFooter(item.body ?? "")));
+var loginOf = (item) => item.user?.login?.toLowerCase() ?? "";
+var isTrusted = (item, writers) => item.author_association === "OWNER" || Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
+function markerAuthors(items) {
+  const logins = items.filter((i) => i.author_association && NEEDS_LOOKUP.has(i.author_association) && !isUnsubmittedReview(i) && markerOf(i) && loginOf(i)).map(loginOf);
+  return [...new Set(logins)];
+}
 var withoutFooter = (body2) => body2.replace(/\r\n/g, "\n").replace(FOOTER, "");
 var lastLine = (body2) => (body2.trim().split("\n").at(-1) ?? "").trim();
 function markerLast(body2) {
@@ -36935,6 +36946,24 @@ async function githubGet(path, repo2) {
   return github("GET", checkGetPath(repoSlug(repo2), path));
 }
 
+// src/trust.ts
+var LOGIN = /^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/;
+async function writeAccessLogins(slug, logins) {
+  const writers = /* @__PURE__ */ new Set();
+  await Promise.all(
+    logins.filter((login) => LOGIN.test(login)).map(async (login) => {
+      try {
+        const answer = await github("GET", `repos/${slug}/collaborators/${encodeURIComponent(login)}/permission`);
+        if (hasWriteAccess(answer)) {
+          writers.add(login.toLowerCase());
+        }
+      } catch {
+      }
+    })
+  );
+  return writers;
+}
+
 // src/tools/pull-requests.ts
 var CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
 var MAX_DIFF_CHARS = 5e5;
@@ -36957,7 +36986,7 @@ async function prContext(pr2, repo2) {
     githubList(`repos/${slug}/pulls/${pr2}/reviews`),
     checks(slug, p.head.sha)
   ]);
-  const markers = reviewerMarkers(reviews);
+  const markers = reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews)));
   return {
     repo: slug,
     number: p.number,

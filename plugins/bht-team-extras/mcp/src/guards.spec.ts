@@ -7,7 +7,7 @@ import { githubGet, issueComment, issueLabels, issueList, issueRead } from "./to
 import { postReview, prContext, prDiff } from "./tools/pull-requests.js";
 import { projectSync } from "./tools/projects.js";
 import { codexReview } from "./tools/scripts.js";
-import { checkGetPath, checkLabels, markerLast, reviewerMarkers, unresolvedRequest } from "./guards.js";
+import { checkGetPath, checkLabels, hasWriteAccess, markerAuthors, markerLast, reviewerMarkers, unresolvedRequest } from "./guards.js";
 import { humanOnlyLabels, repoSlug } from "./repo.js";
 
 describe("checkLabels", () => {
@@ -158,9 +158,9 @@ describe("reviewerMarkers", () => {
     const markers = reviewerMarkers([
       { author_association: "OWNER", body: "late\n<!-- bht-reviewer head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb codex=ran -->", submitted_at: "2026-11-04T10:00:00Z" },
       { author_association: "OWNER", body: "<!-- bht-reviewer head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee codex=requested -->", submitted_at: "2026-11-04T11:00:00Z" },
-      { author_association: "OWNER", body: "no marker", created_at: "2026-11-04T09:30:00Z" },
-      { author_association: "OWNER", body: "<!-- bht-reviewer head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa codex=skipped -->\n", created_at: "2026-11-04T09:00:00Z" },
-      { author_association: "OWNER", body: null, created_at: "2026-11-04T08:00:00Z" },
+      { author_association: "OWNER", body: "no marker", submitted_at: "2026-11-04T09:30:00Z" },
+      { author_association: "OWNER", body: "<!-- bht-reviewer head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa codex=skipped -->\n", submitted_at: "2026-11-04T09:00:00Z" },
+      { author_association: "OWNER", body: null, submitted_at: "2026-11-04T08:00:00Z" },
     ]);
     expect(markers.map((m) => [m.head, m.codex])).toEqual([
       ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "skipped"],
@@ -171,23 +171,23 @@ describe("reviewerMarkers", () => {
 
   it("ignores a marker from a review by someone outside the repo", () => {
     const body = "<!-- bht-reviewer head=dddddddddddddddddddddddddddddddddddddddd codex=ran -->";
-    expect(reviewerMarkers([{ body, author_association: "CONTRIBUTOR", created_at: "x" }])).toEqual([]);
-    expect(reviewerMarkers([{ body, author_association: "NONE", created_at: "x" }])).toEqual([]);
-    expect(reviewerMarkers([{ body, author_association: "COLLABORATOR", created_at: "x" }]).length).toBe(1);
+    expect(reviewerMarkers([{ body, author_association: "CONTRIBUTOR", submitted_at: "x" }])).toEqual([]);
+    expect(reviewerMarkers([{ body, author_association: "NONE", submitted_at: "x" }])).toEqual([]);
+    expect(reviewerMarkers([{ body, author_association: "OWNER", submitted_at: "x" }]).length).toBe(1);
   });
 
   it("ignores a marker from a review with no author association, and one with a short sha", () => {
     const full = "<!-- bht-reviewer head=" + "a".repeat(40) + " codex=ran -->";
-    expect(reviewerMarkers([{ body: full, created_at: "x" }])).toEqual([]);
-    expect(reviewerMarkers([{ body: full, author_association: null, created_at: "x" }])).toEqual([]);
-    expect(reviewerMarkers([{ body: full, author_association: "MEMBER", created_at: "x" }]).length).toBe(1);
+    expect(reviewerMarkers([{ body: full, submitted_at: "x" }])).toEqual([]);
+    expect(reviewerMarkers([{ body: full, author_association: null, submitted_at: "x" }])).toEqual([]);
+    expect(reviewerMarkers([{ body: full, author_association: "OWNER", submitted_at: "x" }]).length).toBe(1);
     for (const sha of ["aaaaaaa", "a".repeat(39), "a".repeat(41)]) {
       const body = `<!-- bht-reviewer head=${sha} codex=ran -->`;
-      expect(reviewerMarkers([{ body, author_association: "OWNER", created_at: "x" }])).toEqual([]);
+      expect(reviewerMarkers([{ body, author_association: "OWNER", submitted_at: "x" }])).toEqual([]);
     }
   });
 
-  it("skips a review that is pending or has no submit time, and still reads a comment", () => {
+  it("skips a review that is pending or has no submit time, and one with neither a state nor a submit time", () => {
     const body = "<!-- bht-reviewer head=" + "c".repeat(40) + " codex=ran -->";
     const owner = { author_association: "OWNER", body };
     expect(reviewerMarkers([{ ...owner, state: "PENDING", submitted_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
@@ -196,15 +196,16 @@ describe("reviewerMarkers", () => {
     expect(reviewerMarkers([{ ...owner, state: "COMMENTED", submitted_at: null, created_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
     expect(reviewerMarkers([{ ...owner, submitted_at: null }])).toEqual([]);
     expect(reviewerMarkers([{ ...owner, state: "COMMENTED", submitted_at: "2026-11-04T10:00:00Z" }]).length).toBe(1);
-    expect(reviewerMarkers([{ ...owner, created_at: "2026-11-04T10:00:00Z" }]).length).toBe(1);
+    expect(reviewerMarkers([{ ...owner }])).toEqual([]);
+    expect(reviewerMarkers([{ ...owner, created_at: "2026-11-04T10:00:00Z" }])).toEqual([]);
   });
 
   it("ignores a marker that is not the body's last line, such as a quoted review", () => {
     expect(
-      reviewerMarkers([{ author_association: "OWNER", body: "> <!-- bht-reviewer head=cccccccccccccccccccccccccccccccccccccccc codex=ran -->\nfixed it", created_at: "x" }]),
+      reviewerMarkers([{ author_association: "OWNER", body: "> <!-- bht-reviewer head=cccccccccccccccccccccccccccccccccccccccc codex=ran -->\nfixed it", submitted_at: "x" }]),
     ).toEqual([]);
     expect(
-      reviewerMarkers([{ author_association: "OWNER", body: "<!-- bht-reviewer head=cccccccccccccccccccccccccccccccccccccccc codex=ran -->\n\nthanks", created_at: "x" }]),
+      reviewerMarkers([{ author_association: "OWNER", body: "<!-- bht-reviewer head=cccccccccccccccccccccccccccccccccccccccc codex=ran -->\n\nthanks", submitted_at: "x" }]),
     ).toEqual([]);
   });
 
@@ -219,7 +220,7 @@ describe("reviewerMarkers", () => {
     `${marker}\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Abc)_`,
     `Reviewed ffffffffffffffffffffffffffffffffffffffff against dev\n\n${footer}\n\n${marker}`,
   ])("accepts a Claude Code footer after the marker, or above it", (body) => {
-    expect(reviewerMarkers([{ author_association: "OWNER", body, created_at: "x" }]).map((m) => m.head)).toEqual(["ffffffffffffffffffffffffffffffffffffffff"]);
+    expect(reviewerMarkers([{ author_association: "OWNER", body, submitted_at: "x" }]).map((m) => m.head)).toEqual(["ffffffffffffffffffffffffffffffffffffffff"]);
   });
 
   it("accepts nothing else after the marker, and no marker that shares its line", () => {
@@ -231,7 +232,56 @@ describe("reviewerMarkers", () => {
       `${marker}\n\n${footer}\n\n${footer}`,
       `${marker}\n\n---\n_Generated by someone else_`,
     ];
-    expect(reviewerMarkers(bodies.map((body) => ({ author_association: "OWNER", body, created_at: "x" })))).toEqual([]);
+    expect(reviewerMarkers(bodies.map((body) => ({ author_association: "OWNER", body, submitted_at: "x" })))).toEqual([]);
+  });
+
+  it("counts a member or collaborator only with write access, and the owner without a lookup", () => {
+    const body = "<!-- bht-reviewer head=" + "d".repeat(40) + " codex=ran -->";
+    const review = (author_association: string, login: string) => ({ body, author_association, user: { login }, submitted_at: "2026-11-04T10:00:00Z" });
+    const writers = new Set(["ann"]);
+    expect(reviewerMarkers([review("MEMBER", "Ann")], writers).length).toBe(1);
+    expect(reviewerMarkers([review("COLLABORATOR", "ann")], writers).length).toBe(1);
+    expect(reviewerMarkers([review("MEMBER", "bob")], writers)).toEqual([]);
+    expect(reviewerMarkers([review("COLLABORATOR", "bob")])).toEqual([]);
+    expect(reviewerMarkers([{ body, author_association: "MEMBER", submitted_at: "x" }], writers)).toEqual([]);
+    expect(reviewerMarkers([review("OWNER", "carl")]).length).toBe(1);
+    expect(reviewerMarkers([review("CONTRIBUTOR", "ann")], writers)).toEqual([]);
+  });
+});
+
+describe("hasWriteAccess", () => {
+  it.each([
+    [{ permission: "admin" }, true],
+    [{ permission: "write" }, true],
+    [{ permission: "write", role_name: "maintain" }, true],
+    [{ permission: "read", role_name: "maintain" }, true],
+    [{ permission: "admin", role_name: "admin" }, true],
+    [{ permission: "read", role_name: "triage" }, false],
+    [{ permission: "read", role_name: "read" }, false],
+    [{ permission: "none" }, false],
+    [{}, false],
+    [null, false],
+    [undefined, false],
+  ])("%j is %s", (answer, expected) => {
+    expect(hasWriteAccess(answer)).toBe(expected);
+  });
+});
+
+describe("markerAuthors", () => {
+  it("lists only members and collaborators of a posted review that ends in a marker, once each", () => {
+    const body = "<!-- bht-reviewer head=" + "e".repeat(40) + " codex=ran -->";
+    const at = "2026-11-04T10:00:00Z";
+    const authors = markerAuthors([
+      { body, author_association: "MEMBER", user: { login: "Ann" }, submitted_at: at },
+      { body, author_association: "COLLABORATOR", user: { login: "ann" }, submitted_at: at },
+      { body, author_association: "OWNER", user: { login: "carl" }, submitted_at: at },
+      { body, author_association: "CONTRIBUTOR", user: { login: "dan" }, submitted_at: at },
+      { body: "no marker", author_association: "MEMBER", user: { login: "eve" }, submitted_at: at },
+      { body, author_association: "MEMBER", user: { login: "fay" }, state: "PENDING", submitted_at: at },
+      { body, author_association: "MEMBER", user: { login: "gus" } },
+      { body, author_association: "MEMBER", user: null, submitted_at: at },
+    ]);
+    expect(authors).toEqual(["ann"]);
   });
 });
 
@@ -242,7 +292,7 @@ describe("markerLast", () => {
   it("moves a footer written after the marker above it", () => {
     const body = markerLast(`Reviewed ffffffffffffffffffffffffffffffffffffffff against dev\n\n${marker}\n\n${footer}\n`);
     expect(body).toBe(`Reviewed ffffffffffffffffffffffffffffffffffffffff against dev\n\n${footer}\n\n${marker}`);
-    expect(reviewerMarkers([{ author_association: "OWNER", body, created_at: "x" }]).length).toBe(1);
+    expect(reviewerMarkers([{ author_association: "OWNER", body, submitted_at: "x" }]).length).toBe(1);
   });
 
   it("leaves every other body alone", () => {
