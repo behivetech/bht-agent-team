@@ -60,10 +60,11 @@ class CommandsLiveInOnePlace(unittest.TestCase):
     """#18: searched for `gh api`, `gh issue` and `gh pr`, the skills and agents match only in the GitHub reference.
     #19 and #20: the commands live only in the reference."""
 
-    def test_there_are_24_operations_to_name(self):
-        # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`.
-        self.assertEqual(len(OPERATIONS), 24)
-        self.assertEqual(len(set(OPERATIONS)), 24)
+    def test_there_are_25_operations_to_name(self):
+        # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`;
+        # 25 again with `read-security-alerts` (#104).
+        self.assertEqual(len(OPERATIONS), 25)
+        self.assertEqual(len(set(OPERATIONS)), 25)
         self.assertNotIn("edit-comment", OPERATIONS)
 
     def test_no_skill_or_agent_outside_the_reference_holds_a_command_for_an_operation(self):

@@ -78,6 +78,18 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 - **Fails when:** the pull request does not exist, or the list was cut short.
 - **Not supported:** the caller stops and names the operation.
 
+## `read-security-alerts`
+
+**Optional.** Where the profile names a scanner for a check (the profile's `scanners` key), the reviewers read what the scanner found for this pull request in place of doing that check by hand. A tool changes who does a check, never whether it is done: a kind that cannot be read is done by hand.
+
+- **Inputs:** `pullRequest`, and optional `kinds`: any of `dependency`, `secret` and `code`, all three when left out.
+- **Result:** the `sha` of the head the alerts were read for, and one answer per kind asked for. Each answer is `read`, with a list of alerts (an empty list is a result: the scanner found nothing, which is not the same as "could not be read") and `truncated` (true when the host cut the list short), or `unreadable`, with a `reason` in a few words (not turned on, no permission, not supported by the host). An alert is:
+  - `dependency`: a known-vulnerable package the pull request adds or bumps, as `package`, `version`, `ecosystem`, `manifest`, `severity`, `advisory` (the advisory's id), `summary` and `url`. It is read from the host's comparison of the base with the head, so it covers what this diff adds and not every open alert of the repository.
+  - `secret`: an open secret alert that has a location in one of the pull request's commits, as `type` (what kind of secret), `path`, `line`, `commit`, `state` and `url`. **Never the secret's value, and no field that holds part of it.** Reason: the result is read by a session, quoted in a review and copied to an issue, and a value that reaches any of them has to be rotated.
+  - `code`: an open code-scanning alert on the pull request's merge ref, as `rule`, `severity`, `tool`, `path`, `line`, `state` and `url`.
+- **Fails when:** the pull request does not exist. A kind the scanner or the host does not give is never a failure of the operation: it is that kind's `unreadable` answer. Reason: one scanner turned off must not hide what another one found.
+- **Not supported:** the caller goes on, says in one line that no scanner's result could be read in this session, and does each scanner-owned check by hand. A scanner that reports as a CI check (a tool the profile names that is not one of the host's own alert kinds) is read with `read-checks`, not here.
+
 ## `post-review`
 
 **Required.** A pull request gets one review with the final verdict, not one comment per fix round.
