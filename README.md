@@ -112,7 +112,7 @@ One plugin, three surfaces. Each loads a different part of it:
 
 GitHub is the one tracker and code host the team supports: issues, labels, milestones, sub-issues and pull requests on GitHub, and an optional GitHub Project as the board. The agents reach it through `gh`, a GitHub connector, or the extras plugin's server, whichever the session has, and with your own sign-in.
 
-A team on another tracker or code host can write its own adapter from the guide in the seams skill (`plugins/bht-team/skills/seams/adapters.md`). The plugin ships none, and none has been run for real yet, so the team claims GitHub only.
+A team on another tracker or code host can write its own adapter from the guide in the seams skill (`plugins/bht-team/skills/seams/adapter-guide.md`, with two templates and a self-test that tries it on a scratch issue and pull request). The plugin ships none, and none has been run for real yet, so the team claims GitHub only.
 
 ## Privacy
 
