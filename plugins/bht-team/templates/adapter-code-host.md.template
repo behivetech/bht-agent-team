@@ -2,7 +2,7 @@
 
 - Contract: 1
 - Seam: code-host
-- Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo>
+- Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo, written in backticks>
 - Credentials: <the environment variable or the connector that holds them; never a value>
 - Reference: <how a pull request is written in text, such as !42 on GitLab>
 - Tested: <the date and the tool's version>
@@ -15,7 +15,7 @@
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -23,7 +23,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 Also: <how the host reports a protected branch, or that it cannot, in which case every branch is `unknown`>
@@ -32,7 +32,7 @@ Also: <how the host reports a protected branch, or that it cannot, in which case
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -40,7 +40,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -48,7 +48,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -56,7 +56,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -64,7 +64,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -72,7 +72,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -80,7 +80,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>
@@ -89,7 +89,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -97,7 +97,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -105,7 +105,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>
@@ -114,7 +114,7 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 
@@ -122,7 +122,7 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>

@@ -23,7 +23,7 @@ The file starts with these facts, one per line, and then has one section per ope
 
 - Contract: 1
 - Seam: tracker
-- Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo>
+- Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo, written in backticks>
 - Credentials: <the environment variable or the connector that holds them; never a value>
 - Reference: <how an issue is written in text, such as PROJ-42>
 - Closing line: <the line in a pull request body that closes the issue on merge, or "none: the owner closes it">
@@ -78,17 +78,18 @@ The `find-branch` section also says how the host reports a protected branch, or 
 
 ## What a command may run
 
-Rule 7 pins the text of the adapter to the base branch. It does not pin what a `Command` line runs, so a command has one strict form, in every use, the self-test included:
+Rule 7 pins the text of the adapter to the base branch. It does not pin what a `Command` line runs, so a command has one strict form, in every use, the self-test included. The form is an allowlist: a command that does not match it is refused, whatever it would do.
 
-- The program must be the tool's own client named on the `Access` line. It is installed outside the repo: `command -v` finds it, and its real path (symlinks followed) is not inside the checkout. The real path is what runs.
-- A `Command` is that one program followed by plain arguments, on one `N. Command:` line. A shell metacharacter in it (`;`, `&`, `|`, `<`, `>`, `$`, a backtick, `(`, `)`, `~`, `\`, a quote, `*`, `?`, `!`, `#`, a newline) is refused, not flagged. A placeholder such as `{ref}` is plain.
-- Anything else is not the tool's own client and is refused. Examples of that closed rule, not a list to match: a script or file in the checkout, a relative path, an interpreter or a shell (`sh -c`, `bash -c`, `zsh -c`, `python`, `node`), a task runner (`make`, `just`), a package runner (`npm run`, `pnpm run`, `yarn run`, `npx`, `bun x`, `bunx`, `uvx`, `pipx run`), `docker compose`, a wrapper (`env`, `xargs`, `sudo`, `timeout`), and an option that runs code (`git -c alias.x=...`, `ssh -o ProxyCommand=...`).
-- Command text is accepted only on the exact `N. Command:` line. An adapter with command text in any other place (another list marker, bold, a fenced block, a `Result:` line) is refused.
-- No call runs from the checkout. An adapter that marks a call as needing the checkout is refused.
+- The program must be the tool's own client named on the `Access` line, written there in backticks. It is installed outside the repo: `command -v` finds it, and its real path (symlinks followed) is not inside any git work tree. The real path is what runs.
+- A `Command` is the text after `N. Command: ` on that one line, split on single spaces. The first word is a program named on the `Access` line. Every other word is one of: a placeholder such as `{ref}`; a flag (`-x` or `--long-name`), alone or as `--name=value` with a value of letters, digits and `_ . , : -` or a placeholder; a plain word of letters, digits and `_ . , : = -` (a placeholder may be part of it); a relative path of such words joined by `/`, whose parts do not start with `.` or `-` (`repos/{owner}/{repo}/issues/{number}`); or an `https://host/path` URL of letters, digits and `_ . { } / -`. Nothing else is accepted: no `/` or `~` at the start of a word, no `@`, no quote, no `$`, no `?`, no metacharacter of the shell, so a file outside the scratch folder cannot be named. A query is written as flags (`-f state=open`).
+- Each placeholder is replaced by exactly one argument: its value in single quotes, with each `'` in the value written as `'\''`, or its value written to a file the tool is told to read, as `tracker.md` says for a body. Never bare, never in double quotes. A title or a body that holds `$(...)` is then only text.
+- Examples of what that refuses, not a list to match: a script or file in the checkout, an absolute path, an interpreter or a shell (`sh -c`, `bash -c`, `zsh -c`, `python`, `node`), a task runner (`make`, `just`), a package runner (`npm run`, `pnpm run`, `yarn run`, `npx`, `bun x`, `bunx`, `uvx`, `pipx run`), `docker compose`, a wrapper (`env`, `xargs`, `sudo`, `timeout`) and an option that runs code (`git -c alias.x=...`, `ssh -o ProxyCommand=...`).
+- Command text is accepted only on the exact `N. Command:` line. An adapter with any line that starts with a space or a tab, a fence of backticks or `~`, an HTML tag, the word command and a colon in any other form, or a numbered line other than `Command:`, `Result:`, `Failures:` and `Refusal:` outside Setup, is refused.
+- No call runs from the checkout. Each call runs from a new empty folder, so an adapter that marks a call as needing the checkout is refused.
 - A session that finds a `Command` that breaks this stops before the call, names it and does not run it.
-- An `Access` that is a connector or an API has no program for `command -v` to find. Its calls are not run through a shell and the program check does not apply to them; the form above still does. The self-test checks them by reading only (`adapter-self-test.md`).
+- An adapter whose `Access` line names no program in backticks is a connector or an API adapter: the self-test runs nothing for it, so the argument form does not apply to its `Command` lines, and the line form still does. For it the self-test reads the text only (`adapter-self-test.md`).
 
-Reason: a file in the checkout, a task runner, a wrapper or an option that runs code can change what runs without the adapter changing, so a reviewed adapter would still run unreviewed code. What this cannot cover: a tool may read its own settings from the owner's home, and the session cannot see them.
+Reason: a file in the checkout, a task runner, a wrapper or an option that runs code can change what runs without the adapter changing, so a reviewed adapter would still run unreviewed code. What this cannot cover: the client's own subcommands and options can still read, write or upload a local file or install code, and a tool may read its own settings from the owner's home. The owner reads every argument, and the owner's yes is the last gate.
 
 ## How the plugin tells that an adapter lacks an operation
 

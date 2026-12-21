@@ -24,7 +24,7 @@ The template has one section per operation, in the order of this table, which is
 1. Read its entry in the contract file (its inputs, result, failures and what "not supported" means).
 2. Read the same operation's row in the GitHub reference. It shows the level of detail a section needs: the exact call, the field of the answer, the end of a list.
 3. Write the section's items for the owner's tool. A command runs only a program installed outside the repo that the `Access` line names (`adapters.md`, What a command may run). Where the tool has no way to do it, make `Not supported.` the first line and give the reason. Do not invent a call that nearly does it.
-4. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones.
+4. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones (for a connector or an API adapter it calls nothing, and its result covers the written text only).
 
 The last column is the one thing a tool other than GitHub most often does differently. Settle it in the section.
 
@@ -71,4 +71,4 @@ Contract file `code-host.md`, GitHub's row in `github-code-host.md`.
 1. Search the file for a `<`: a placeholder left in is a section nobody finished.
 2. Fill `Tested` with today's date and the tool's version.
 3. Put the file on a branch and open a pull request. The adapter takes effect only when it is on the repo's base branch (rule 7), and a pull request that touches it is the owner's to merge, never a Story's (`merge-pull-request`, condition 3).
-4. Commit the file on its branch, so that the self-test has a commit to pin: it reads the file from that commit with git, never from the working tree. Tell the owner that the adapter can be tried before it is merged: they ask, in their own message, for the adapter self-test (`adapter-self-test.md`), and it shows them the commit and the adapter's commands before it runs anything. The guide never starts it, and a session never offers to run it on its own.
+4. Commit the file on its branch, so that the self-test has a commit to pin: it reads the file from that commit with git, never from the working tree. Tell the owner that the adapter can be tried before it is merged: they ask, in their own message, for the adapter self-test (`adapter-self-test.md`), and it shows them the commit and the adapter's commands before it runs anything. The guide never starts it, and a session never offers to run it on its own. For a connector or an API adapter (an `Access` line that names no program in backticks) it calls nothing, and its result covers the written text only.
