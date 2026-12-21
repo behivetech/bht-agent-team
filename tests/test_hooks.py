@@ -128,8 +128,8 @@ class Repo:
 
     def git(self, *args):
         """Run the real git in the repo, with no user config, so a test can commit the profile."""
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply@example.com"}
         for name in [n for n in env if n.startswith("GIT_") and n.endswith(("_DIR", "_FILE", "_TREE"))]:
             del env[name]
         subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, env=env)
@@ -1369,6 +1369,7 @@ class EveryShellAndAwk(HookCase):
             with self.subTest(world=world):
                 repo, plain = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./lint.sh '{file}'"}}), Repo(self)
                 repo.file("lint.sh", 'printf "%s" "$1" >"$REC"\nprintf "%s\\n" "bad \\"thing\\" in $1"\nexit 1\n')
+                repo.commit_profile()
                 rec = os.path.join(repo.base, "rec")
                 name = "it's a $(touch pwned) `touch pwned` \"file\"\n.ts"
                 target = repo.file("src/" + name)
@@ -1391,6 +1392,7 @@ class EveryShellAndAwk(HookCase):
                 self.assertOneLine(run("lint-on-write.sh", raw="not json", project=repo.root, bin_dir=folder), "lint-on-write")
                 for refused in ("sh ./lint.sh {file}\ntouch pwned", 'sh ./lint.sh "{file}"', "sh ./lint.sh {file} \\", "sh ./lint.sh"):
                     other = Repo(self, {"version": 2, "commands": {"lintFile": refused}})
+                    other.commit_profile()
                     self.assertOneLine(run("lint-on-write.sh", event("Write", {"file_path": str(other.file("a.ts"))}, name="PostToolUse"), project=other.root, bin_dir=folder), "lint-on-write", refused)
                     self.assertEqual(other.pwned(), [])
 
@@ -1420,6 +1422,7 @@ class EveryShellAndAwk(HookCase):
         folder = make_bin("tripwire", shutil.which("sh"), shutil.which("awk"), extra={tool: trap for tool in FORBIDDEN})
         repo = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./lint.sh {file}"}})
         repo.file("lint.sh", "echo bad\nexit 1\n")
+        repo.commit_profile()
         target = repo.file("src/a.ts")
         case = TrimTestOutput()
         self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root, bin_dir=folder))

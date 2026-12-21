@@ -271,7 +271,19 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
         call = re.compile(r"(^|[\s;|&(`])(curl|wget|nc|gh|npm|npx|git)\s|https?://", re.M)
         for path in (CORE / "scripts").glob("*.sh"):
             code = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
+            # The lint hook asks local git (never a remote) whether the profile is the committed one: three read-only
+            # subcommands on the project folder, and the check that git is there. Nothing else of git is allowed.
+            code = re.sub(r'git -C "\$BHT_ROOT" (rev-parse --verify --quiet|hash-object --no-filters|cat-file blob) ', "", code)
+            code = code.replace("command -v git ", "")
+            code = re.sub(r'give_up "[^"]*"', "give_up", code)  # the one-line reasons are text, not calls
             self.assertIsNone(call.search(code), path.name)
+
+    def test_the_lint_hook_uses_only_local_git(self):
+        code = (CORE / "scripts" / "lint-on-write.sh").read_text()
+        calls = re.findall(r'git -C "\$BHT_ROOT" (\S+)', code)
+        self.assertEqual(sorted(set(calls)), ["cat-file", "hash-object", "rev-parse"])
+        for network in ("fetch", "push", "pull", "clone", "ls-remote", "remote"):
+            self.assertNotIn(f"git -C \"$BHT_ROOT\" {network}", code)
 
     def test_what_the_extras_add_is_listed(self):
         extras = section(self.privacy, "## What the extras plugin adds")
@@ -393,7 +405,7 @@ class TheUpdateNoticeNamesAMajor(unittest.TestCase):
         self.un = load("update-notice")
 
     def test_a_new_major_says_so_and_points_at_the_changelog(self):
-        line = self.un.notice((2, 1, 0), (3, 0, 0), "npx @behivetech/agent-team@latest update")
+        line = self.un.notice((2, 1, 0), (3, 0, 0), "npx @behivetech/agent-team@<version> update")
         self.assertIn("3.0.0 is available (you have 2.1.0)", line)
         self.assertIn("new major version", line)
         self.assertIn(f"{REPO_URL}/blob/main/CHANGELOG.md", line)
@@ -415,8 +427,8 @@ class ClosingReview(unittest.TestCase):
     def test_the_changelog_points_at_the_manual_path_first(self):
         intro = (ROOT / "CHANGELOG.md").read_text().split("\n## ")[0]
         self.assertIn("To update, follow `docs/updating.md`", intro)
-        self.assertNotIn("To update: `npx @behivetech/agent-team@latest update` (the plugin)", intro)
-        self.assertLess(intro.index("docs/updating.md"), intro.index("npx @behivetech/agent-team@latest update"))
+        self.assertNotIn("To update: `npx @behivetech/agent-team@<version> update` (the plugin)", intro)
+        self.assertLess(intro.index("docs/updating.md"), intro.index("npx @behivetech/agent-team@<version> update"))
 
     def test_the_installer_section_says_the_extras_plugin_is_kept_only_when_installed(self):
         updating = (ROOT / "docs" / "updating.md").read_text()
