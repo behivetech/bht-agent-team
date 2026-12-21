@@ -35,7 +35,7 @@ To see which of these a repo still needs, run `/bht-team:welcome`: its setup scr
 | Create a Clerk application and its keys | [guides/clerk.md](guides/clerk.md) |
 | Create a Neon database and its connection strings | [guides/neon.md](guides/neon.md) |
 | Connect Figma for the design step and create the design file | [guides/figma.md](guides/figma.md) |
-| Publish packages to npm: the account and two-factor, a scope, the first publish, trusted publishers on every package (a script or Claude in Chrome), provenance, changesets, the 9-per-batch rule | [the npm-publishing skill](../npm-publishing/SKILL.md) |
+| Publish packages to npm: the account and two-factor, a scope, the first publish, trusted publishers on every package (a script or Claude in Chrome), provenance, changesets, the 9-per-batch rule, locking the release workflow to a GitHub environment | [the npm-publishing skill](../npm-publishing/SKILL.md) |
 | Set up the release train: create `dev` and `staging`, make `dev` the default branch, allow squash and merge commits, protect `main`, `staging` and `dev` with rulesets (or `main` only) | [guides/release-train.md](guides/release-train.md) |
 | Host the app on Vercel with no automatic builds or pull request checks: the account, `vercel link`, `vercel.json`, PR comments off, deploy scripts and the optional dispatch-only Deploy workflow, `vercel env` | [guides/vercel.md](guides/vercel.md) |
 | Set up the QA agent: release branches, the staging address, a dedicated QA account, the QA notes, the QA labels, cloud variables and allowed hosts | [guides/qa-agent.md](guides/qa-agent.md) |

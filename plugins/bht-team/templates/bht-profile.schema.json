@@ -37,7 +37,7 @@
         },
         "lint": { "$ref": "#/$defs/command", "description": "Lints the whole repo." },
         "lintFile": {
-          "description": "Lints one file. `{file}` is replaced with the file's path, so the command must contain it. The path is passed as one quoted argument and never spliced into the command unquoted, so a path with a space or a shell character in it cannot change the command. The lint hook runs it on each file an agent writes; with `none`, or with no key, the hook does nothing. It holds no double quote and no backslash, so that a hook with no JSON tool reads the command exactly as it is written. This key's name appears nowhere else in the schema, for the same reason.",
+          "description": "Lints one file. `{file}` is replaced with the file's path, so the command must contain it. The path is passed as one quoted argument and never spliced into the command unquoted, so a path with a space or a shell character in it cannot change the command. The lint hook runs it on each file an agent writes inside the project, reading it only from the project's own profile; with `none`, or with no key, the hook does nothing. It holds no double quote and no backslash, so that a hook with no JSON tool reads the command exactly as it is written. This key's name appears nowhere else in the schema, for the same reason.",
           "anyOf": [
             { "const": "none", "description": "No file is linted as it is written." },
             { "type": "string", "pattern": "^[^\"\\\\]*\\{file\\}[^\"\\\\]*$", "description": "The command, with `{file}` where the path goes." }
