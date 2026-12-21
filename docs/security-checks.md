@@ -25,8 +25,8 @@ Default setup is on, read back through `GET /repos/behivetech/bht-agent-team/cod
 
 The two alerts it opened are left for the owner to read and dismiss with a reason or fix; neither was touched here:
 
-- `py/clear-text-logging-sensitive-data` in `plugins/bht-team-extras/scripts/codex-review.py`, line 169 (the skip report). Every line that function prints goes through `output_problem` first, which replaces anything that looks like a secret, so this is likely a false positive.
-- `js/bad-code-sanitization` in `plugins/bht-team-extras/mcp/dist/index.js`, line 13480. That is the bundled schema library's code generator (`new Function`), built from the library's own schema, not from input. Likely a false positive.
+- the rule "py/clear-text-logging-sensitive-data" in `plugins/bht-team-extras/scripts/codex-review.py`, line 169 (the skip report). Every line that function prints goes through `output_problem` first, which replaces anything that looks like a secret, so this is likely a false positive.
+- the rule "js/bad-code-sanitization" in `plugins/bht-team-extras/mcp/dist/index.js`, line 13480. That is the bundled schema library's code generator (`new Function`), built from the library's own schema, not from input. Likely a false positive.
 
 ## zizmor
 
@@ -43,7 +43,7 @@ The `npm-release` environment gate is untouched. After the changes zizmor report
 
 ## gitleaks
 
-gitleaks 8.30.1 ran once over every commit of every branch and tag (176 commits scanned, 5.73 MB). It reported six findings, all in `scripts/tests/test_scripts.py` (now `tests/test_scripts.py`), in three commits (`5ceb773`, `07614ba`, `c137e88`): one `generic-api-key`, three `jwt`, one `private-key` and one `stripe-access-token`. **All six are false positives.** That file tests the code that hides secrets from output, and its strings are made-up values in the shape of each secret kind, built in pieces (the test says "none was ever issued"): a JWT-shaped string, the header line of a private key with no key after it, and `sk_test_`/`whsec_`-shaped strings. No real secret was found, so nothing needs rotating. No recurring gitleaks step was added; GitHub's secret scanning and push protection own new commits.
+gitleaks 8.30.1 ran once over every commit of every branch and tag (176 commits scanned, 5.73 MB). It reported six findings, all in the test file `test_scripts.py` (in a different folder then; it is in `tests/` now), in three commits (`5ceb773`, `07614ba`, `c137e88`): one `generic-api-key`, three `jwt`, one `private-key` and one `stripe-access-token`. **All six are false positives.** That file tests the code that hides secrets from output, and its strings are made-up values in the shape of each secret kind, built in pieces (the test says "none was ever issued"): a JWT-shaped string, the header line of a private key with no key after it, and `sk_test_`/`whsec_`-shaped strings. No real secret was found, so nothing needs rotating. No recurring gitleaks step was added; GitHub's secret scanning and push protection own new commits.
 
 ## OpenSSF Scorecard
 
