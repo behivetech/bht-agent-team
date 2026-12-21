@@ -146,6 +146,11 @@ export function checkGetPath(slug: string, path: string): string {
   if (!inRepo || segments.some((s) => s === "." || s === "..") || /[\s#%\\]/.test(clean)) {
     throw new Error(`github_get only reads the repo's API: the path must start with ${prefix}/`);
   }
+  // A secret-scanning alert carries the secret's value. The typed tool `pr_alerts` reports the same
+  // alerts by type and location only, so this path is closed to a generic read.
+  if (segments.some((s) => s.toLowerCase() === "secret-scanning")) {
+    throw new Error("github_get does not read secret-scanning alerts, because they carry the secret's value. Use pr_alerts: it reports each alert by type and location.");
+  }
   return clean;
 }
 

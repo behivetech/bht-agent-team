@@ -38,9 +38,9 @@ describe.skipIf(!existsSync(BUNDLE))("the built server over stdio", () => {
     expect(byId.get(1)?.result.serverInfo.name).toBe("bht-cli");
     const names = byId.get(2)?.result.tools.map((t: { name: string }) => t.name);
     expect(names).toEqual(
-      expect.arrayContaining(["pr_context", "pr_diff", "post_review", "issue_labels", "codex_review", "repo_profile", "project_add_item", "project_set_field"]),
+      expect.arrayContaining(["pr_context", "pr_diff", "pr_alerts", "post_review", "issue_labels", "codex_review", "repo_profile", "project_add_item", "project_set_field"]),
     );
-    expect(names).toHaveLength(13);
+    expect(names).toHaveLength(14);
     expect(byId.get(3)?.result.isError).toBe(true);
     expect(byId.get(3)?.result.content[0].text).toMatch(/Only a human/);
     expect(byId.get(4)?.result?.isError ?? byId.get(4)?.error).toBeTruthy();

@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { githubGet, issueComment, issueLabels, issueList, issueRead } from "./tools/issues.js";
+import { ALERT_KINDS, prAlerts } from "./tools/alerts.js";
 import { postReview, prContext, prDiff } from "./tools/pull-requests.js";
 import { PROJECT, projectSync } from "./tools/projects.js";
 import { codexBudget, codexReview, repoProfile } from "./tools/scripts.js";
@@ -62,6 +63,21 @@ server.registerTool(
     },
   },
   async (args) => json(await prDiff(args.pr, args.since, args.repo)),
+);
+
+server.registerTool(
+  "pr_alerts",
+  {
+    title: "Scanner alerts for a pull request",
+    description:
+      "What the repo's scanners found for one pull request, by kind: `dependency` (known-vulnerable packages the diff adds, from GitHub's dependency graph), `secret` (open secret-scanning alerts located in the PR's commits, by type and location only: the secret's value is never returned) and `code` (open code-scanning alerts, such as CodeQL's, on the PR's merge ref). A kind that cannot be read (not turned on, no permission) answers `unreadable` with a reason, which is not the same as no alerts. Read-only, GitHub REST.",
+    inputSchema: {
+      pr,
+      kinds: z.array(z.enum(ALERT_KINDS)).min(1).optional().describe("Which kinds to read; all three when left out"),
+      repo,
+    },
+  },
+  async (args) => json(await prAlerts(args.pr, args.kinds, args.repo)),
 );
 
 server.registerTool(

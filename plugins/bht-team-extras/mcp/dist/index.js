@@ -36884,6 +36884,9 @@ function checkGetPath(slug, path) {
   if (!inRepo || segments.some((s) => s === "." || s === "..") || /[\s#%\\]/.test(clean)) {
     throw new Error(`github_get only reads the repo's API: the path must start with ${prefix}/`);
   }
+  if (segments.some((s) => s.toLowerCase() === "secret-scanning")) {
+    throw new Error("github_get does not read secret-scanning alerts, because they carry the secret's value. Use pr_alerts: it reports each alert by type and location.");
+  }
   return clean;
 }
 var labelKey = (label) => label.normalize("NFKC").replace(/[\p{Cf}\p{Cc}]/gu, "").replace(/[\p{Pd}\u2212]/gu, "-").trim().toLowerCase();
@@ -36944,6 +36947,105 @@ async function issueLabels(issue3, add = [], remove = [], repo2) {
 }
 async function githubGet(path, repo2) {
   return github("GET", checkGetPath(repoSlug(repo2), path));
+}
+
+// src/tools/alerts.ts
+var ALERT_KINDS = ["dependency", "secret", "code"];
+var MAX_ALERTS = 100;
+function unreadable(error62) {
+  const status = /returned (\d{3})/.exec(String(error62))?.[1];
+  const reasons = {
+    "401": "not signed in to GitHub",
+    "403": "no permission to read these alerts",
+    "404": "not turned on for this repository, or no access",
+    "422": "GitHub refused the request"
+  };
+  return { status: "unreadable", reason: status && reasons[status] || "GitHub could not be reached" };
+}
+async function dependencyAlerts(slug, pull) {
+  const changes = await github("GET", `repos/${slug}/dependency-graph/compare/${pull.base.sha}...${pull.head.sha}`);
+  const added = changes.filter((c) => c.change_type === "added" && (c.vulnerabilities?.length ?? 0) > 0);
+  const alerts = added.flatMap(
+    (c) => (c.vulnerabilities ?? []).map((v) => ({
+      package: c.name,
+      version: c.version ?? null,
+      ecosystem: c.ecosystem ?? null,
+      manifest: c.manifest ?? null,
+      severity: v.severity ?? "unknown",
+      advisory: v.advisory_ghsa_id ?? null,
+      summary: v.advisory_summary ?? null,
+      url: v.advisory_url ?? null
+    }))
+  );
+  return { status: "read", alerts: alerts.slice(0, MAX_ALERTS), truncated: alerts.length > MAX_ALERTS };
+}
+async function codeAlerts(slug, pr2) {
+  const list = await githubList(`repos/${slug}/code-scanning/alerts?state=open&ref=refs/pull/${pr2}/merge`, MAX_ALERTS + 1);
+  const alerts = list.slice(0, MAX_ALERTS).map((a) => ({
+    rule: a.rule?.id ?? null,
+    severity: a.rule?.security_severity_level ?? a.rule?.severity ?? "unknown",
+    tool: a.tool?.name ?? null,
+    path: a.most_recent_instance?.location?.path ?? null,
+    line: a.most_recent_instance?.location?.start_line ?? null,
+    state: a.state,
+    url: a.html_url
+  }));
+  return { status: "read", alerts, truncated: list.length > MAX_ALERTS };
+}
+async function secretAlerts(slug, pr2) {
+  const [commits, open2] = await Promise.all([
+    githubList(`repos/${slug}/pulls/${pr2}/commits`, 250),
+    githubList(`repos/${slug}/secret-scanning/alerts?state=open`, 500)
+  ]);
+  const shas = new Set(commits.map((c) => c.sha));
+  const found = [];
+  const values = [];
+  for (const alert of open2) {
+    if (alert.secret) {
+      values.push(alert.secret);
+    }
+    const locations = await githubList(`repos/${slug}/secret-scanning/alerts/${alert.number}/locations`, 50);
+    for (const l of locations) {
+      if (l.type === "commit" && l.details?.commit_sha && shas.has(l.details.commit_sha)) {
+        found.push({
+          type: alert.secret_type_display_name ?? alert.secret_type ?? "unknown",
+          path: l.details.path ?? null,
+          line: l.details.start_line ?? null,
+          commit: l.details.commit_sha,
+          state: alert.state,
+          url: alert.html_url
+        });
+      }
+    }
+  }
+  const alerts = withoutValues(found.slice(0, MAX_ALERTS), values);
+  return { status: "read", alerts, truncated: found.length > MAX_ALERTS };
+}
+function withoutValues(alerts, values) {
+  const text = JSON.stringify(alerts);
+  if (values.some((v) => v.length >= 4 && text.includes(v))) {
+    throw new Error("A secret's value reached the result of pr_alerts, so nothing is returned. Report this as a bug in the server.");
+  }
+  return alerts;
+}
+async function prAlerts(pr2, kinds = ALERT_KINDS, repo2) {
+  const slug = repoSlug(repo2);
+  const pull = await github("GET", `repos/${slug}/pulls/${pr2}`);
+  const readers = {
+    dependency: () => dependencyAlerts(slug, pull),
+    secret: () => secretAlerts(slug, pr2),
+    code: () => codeAlerts(slug, pr2)
+  };
+  const result = {};
+  for (const kind of [...new Set(kinds)]) {
+    result[kind] = await readers[kind]().catch((e) => {
+      if (e instanceof Error && e.message.startsWith("A secret's value")) {
+        throw e;
+      }
+      return unreadable(e);
+    });
+  }
+  return { pr: pr2, head: pull.head.sha, kinds: result };
 }
 
 // src/trust.ts
@@ -37156,6 +37258,19 @@ server.registerTool(
     }
   },
   async (args) => json2(await prDiff(args.pr, args.since, args.repo))
+);
+server.registerTool(
+  "pr_alerts",
+  {
+    title: "Scanner alerts for a pull request",
+    description: "What the repo's scanners found for one pull request, by kind: `dependency` (known-vulnerable packages the diff adds, from GitHub's dependency graph), `secret` (open secret-scanning alerts located in the PR's commits, by type and location only: the secret's value is never returned) and `code` (open code-scanning alerts, such as CodeQL's, on the PR's merge ref). A kind that cannot be read (not turned on, no permission) answers `unreadable` with a reason, which is not the same as no alerts. Read-only, GitHub REST.",
+    inputSchema: {
+      pr,
+      kinds: external_exports.array(external_exports.enum(ALERT_KINDS)).min(1).optional().describe("Which kinds to read; all three when left out"),
+      repo
+    }
+  },
+  async (args) => json2(await prAlerts(args.pr, args.kinds, args.repo))
 );
 server.registerTool(
   "post_review",
