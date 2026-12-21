@@ -808,6 +808,25 @@ class Lint(HookCase):
         self.assertSilent(self.lint(outer, target))
         self.assertEqual(self.recorded(outer), ("1", str(target)))
 
+    def test_a_nested_git_checkout_without_a_profile_is_skipped(self):
+        outer = self.repo("sh ./record.sh {file}")
+        (outer.root / "vendor" / "clone" / ".git").mkdir(parents=True)
+        self.assertSilent(self.lint(outer, outer.file("vendor/clone/src/a.ts")))
+        self.assertEqual(self.recorded(outer), (None, None))
+        outer.file("wt/.git", "gitdir: /elsewhere\n")
+        self.assertSilent(self.lint(outer, outer.file("wt/src/a.ts")))
+        self.assertEqual(self.recorded(outer), (None, None))
+        # A normal subfolder is still linted.
+        target = outer.file("src/deep/b.ts")
+        self.assertSilent(self.lint(outer, target))
+        self.assertEqual(self.recorded(outer), ("1", str(target)))
+
+    def test_a_project_that_is_not_set_up_does_not_lint_a_file_of_an_outside_repo(self):
+        plain = Repo(self)
+        other = self.repo("sh ./record.sh {file}")
+        self.assertSilent(self.lint(other, other.file("src/a.ts"), project=plain.root))
+        self.assertEqual(self.recorded(other), (None, None))
+
     def test_a_profile_planted_next_to_the_edited_file_outside_the_project_does_not_run(self):
         project = self.repo("sh ./record.sh {file}")
         scratch = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; true"}}, name="scratch")
