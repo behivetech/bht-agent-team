@@ -37033,6 +37033,55 @@ async function postReview(pr2, body2, repo2) {
   return { posted: true, url: review.html_url };
 }
 
+// src/tools/threads.ts
+import { createHash } from "crypto";
+var bodyHash = (body2) => createHash("sha256").update(body2 ?? "", "utf8").digest("hex");
+var isPosted = (review) => review.state?.toUpperCase() !== "PENDING" && Boolean(review.submitted_at);
+async function threadRead(number4, repo2) {
+  const slug = repoSlug(repo2);
+  const issue3 = await github("GET", `repos/${slug}/issues/${number4}`);
+  const isPullRequest = Boolean(issue3.pull_request);
+  const [comments, events, pull, reviews, reviewComments] = await Promise.all([
+    githubList(`repos/${slug}/issues/${number4}/comments`),
+    githubList(`repos/${slug}/issues/${number4}/events`),
+    isPullRequest ? github("GET", `repos/${slug}/pulls/${number4}`) : Promise.resolve(null),
+    isPullRequest ? githubList(`repos/${slug}/pulls/${number4}/reviews`) : Promise.resolve([]),
+    isPullRequest ? githubList(`repos/${slug}/pulls/${number4}/comments`) : Promise.resolve([])
+  ]);
+  const posted = reviews.filter(isPosted);
+  const everyone = [issue3, ...comments, ...posted, ...reviewComments];
+  const needLookup = [
+    ...new Set(
+      everyone.filter((item) => item.author_association === "MEMBER" || item.author_association === "COLLABORATOR").map((item) => item.user?.login ?? "").filter((login) => login !== "")
+    )
+  ];
+  const writers = await writeAccessLogins(slug, needLookup);
+  const person = (item) => ({
+    author: item.user?.login ?? null,
+    association: item.author_association ?? null,
+    trusted: isTrusted(item, writers)
+  });
+  const kept = (item) => ({ id: item.id, ...person(item), at: item.created_at ?? null, updatedAt: item.updated_at ?? null, bodyHash: bodyHash(item.body), body: item.body ?? "" });
+  return {
+    repo: slug,
+    number: issue3.number,
+    isPullRequest,
+    title: issue3.title,
+    state: issue3.state,
+    labels: issue3.labels.map((l) => l.name),
+    ...person(issue3),
+    at: issue3.created_at ?? null,
+    updatedAt: issue3.updated_at ?? null,
+    bodyHash: bodyHash(issue3.body),
+    body: issue3.body ?? "",
+    pull: pull ? { draft: pull.draft, merged: pull.merged, base: pull.base.ref, head: pull.head } : null,
+    comments: comments.map(kept),
+    reviews: posted.map((review) => ({ ...kept({ ...review, created_at: review.submitted_at }), state: review.state ?? null, sha: review.commit_id ?? null })),
+    reviewComments: reviewComments.map((c) => ({ ...kept(c), path: c.path ?? null, sha: c.original_commit_id ?? null })),
+    labelEvents: events.filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label).map((e) => ({ id: e.id, event: e.event === "labeled" ? "added" : "removed", label: e.label?.name ?? "", by: e.actor?.login ?? null, at: e.created_at }))
+  };
+}
+
 // src/run.ts
 import { execFile } from "child_process";
 import { join as join2 } from "path";
@@ -37156,6 +37205,15 @@ server.registerTool(
     }
   },
   async (args) => json2(await prDiff(args.pr, args.since, args.repo))
+);
+server.registerTool(
+  "thread_read",
+  {
+    title: "Read an issue or pull request thread",
+    description: "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). Read-only, GitHub REST.",
+    inputSchema: { number: external_exports.number().int().positive().describe("Issue or pull request number"), repo }
+  },
+  async (args) => json2(await threadRead(args.number, args.repo))
 );
 server.registerTool(
   "post_review",
