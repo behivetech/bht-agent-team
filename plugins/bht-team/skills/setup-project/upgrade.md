@@ -105,6 +105,7 @@ Write this?
 ```
 
 - **Yes:** write the profile, in the form section 6 of `SKILL.md` gives, and remove the listed lines from `CLAUDE.md`. Then go on to section 7.
+  An upgrade always writes over an existing profile. Say before you write it that the lint-config guard will block the write (the profile is lint config to the guard, because the lint hook runs its command), and give the two ways through: the person sets `BHT_ALLOW_LINT_CONFIG=1` in the environment Claude Code starts from and restarts it, or they save the profile you showed themselves. Either way the new or changed profile must be committed before the lint hook uses it: the hook runs a command only from a profile that is committed and unchanged from `HEAD`.
 - **No, or anything that is not a yes:** write nothing. The version 1 profile and `CLAUDE.md` stay as they are.
 
 The house style question (section 4 of `SKILL.md`) is asked during an upgrade too, before the upgrade is shown, with `adopt` as its default: plugin 2.x held every repo to the whole style, so adopting changes nothing, and the question is the person's first chance to keep their own conventions. A renamed value is carried as it is: `standards.a11y` keeps the level the old profile named and does not go back to the default.

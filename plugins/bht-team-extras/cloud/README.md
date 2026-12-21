@@ -7,10 +7,12 @@ Claude Code cloud sessions (`claude --cloud`, the web app, and routines) run on 
 Cloud sessions load a repo's own `.claude/agents/`, `.claude/skills/` and `.claude/settings.json` hooks from the clone, and nothing from your machine. So each repo that runs in the cloud carries a generated copy of the team:
 
 ```
-npx @behivetech/agent-team init
+npx @behivetech/agent-team@<version> init
 ```
 
-Run in the repo's folder, it writes `.claude/agents/bht/`, `.claude/skills/bht-*/` and `.claude/bht/` (the hook scripts, the bht-cli server and the record of the release), adds the hook entries to `.claude/settings.json` and the bht-cli entry to `.mcp.json`, and opens a pull request; merge it. In that copy the names carry a `bht-` prefix: agents `bht-ux`, `bht-frontend`, `bht-backend`, `bht-reviewer`, `bht-security-reviewer`, `bht-re-reviewer`, `bht-test-runner`, `bht-e2e-runner`, `bht-qa`; skills `/bht-work-issue`, `/bht-plan-epic`, `/bht-audit-planning`, `/bht-plan-feature`, `/bht-refine-issue`, `/bht-status`, `/bht-qa-release`, `/bht-welcome`. After a new release run `npx @behivetech/agent-team@latest init --update`; `.claude/bht/manifest.json` records which release a repo carries.
+`<version>` is an exact version, checked first as `docs/updating.md` says; never `@latest`.
+
+Run in the repo's folder, it writes `.claude/agents/bht/`, `.claude/skills/bht-*/` and `.claude/bht/` (the hook scripts, the bht-cli server and the record of the release), adds the hook entries to `.claude/settings.json` and the bht-cli entry to `.mcp.json`, and opens a pull request; merge it. In that copy the names carry a `bht-` prefix: agents `bht-ux`, `bht-frontend`, `bht-backend`, `bht-reviewer`, `bht-security-reviewer`, `bht-re-reviewer`, `bht-test-runner`, `bht-e2e-runner`, `bht-qa`; skills `/bht-work-issue`, `/bht-plan-epic`, `/bht-audit-planning`, `/bht-plan-feature`, `/bht-refine-issue`, `/bht-status`, `/bht-qa-release`, `/bht-welcome`. After a new release run `npx @behivetech/agent-team@<newest version> init --update`; `.claude/bht/manifest.json` records which release a repo carries.
 
 ## One-time setup, per environment (claude.ai/code → Environments)
 
