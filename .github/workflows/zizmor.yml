@@ -1,0 +1,38 @@
+# Checks the workflow files with zizmor, the one tool that owns "is this workflow safe" on a pull request
+# (docs/security-checks.md). It runs only on a pull request that changes a workflow,
+# never on a draft, and shows each finding as an annotation on the pull request's files.
+# It reads the files and uploads nothing, so the token is read-only.
+name: Check the workflows with zizmor
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run in progress.
+concurrency:
+  group: zizmor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    # Not on a draft: it runs when the pull request is marked ready.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # An exact zizmor version, so a new release of the tool cannot change what a pull request is held to.
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          advanced-security: false
+          annotations: true

@@ -22,9 +22,9 @@ plugins/bht-team-extras/            the optional extras plugin (it depends on bh
 package.json                        the installer's npm package; it ships both plugins' files
 scripts/                            release-check.sh, the tests run as the release runner will (`npm run test:release`); not part of the npm package
 tests/                              the Python tests of both plugins and of this layout (`npm run test:all`)
-.github/workflows/                  release-installer.yml tests on a tag or by hand, and publishes the installer to npmjs on a tag with trusted publishing
+.github/workflows/                  release-installer.yml tests on a tag or by hand, and publishes the installer to npmjs on a tag with trusted publishing; zizmor.yml checks the workflow files on a pull request that changes them
 LICENSE, CHANGELOG.md               MIT; what changed in each release
 SECURITY.md                         how to report a vulnerability in the plugin privately
 PRIVACY.md                          what the plugins read, where they send it, and every network call they make
-docs/                               the long guides the README links to, the directory submission answers, and contract records
+docs/                               the long guides the README links to (including `security-checks.md`, which tool owns each security check), the directory submission answers, and contract records
 ```

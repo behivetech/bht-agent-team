@@ -40,6 +40,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
+          # No dependency cache: nothing in this repo's release path should restore one an earlier run could have poisoned.
+          package-manager-cache: false
       - name: The tag matches the package version
         if: github.ref_type == 'tag'
         env:
@@ -65,7 +67,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
+      id-token: write # the OIDC token npm's trusted publishing checks; no other job has it
     steps:
       # The whole history, so the next step can tell whether the tagged commit is on main.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -85,9 +87,13 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+          # No dependency cache: a release job that publishes must not restore a cache an earlier run could have poisoned.
+          package-manager-cache: false
       # Trusted publishing needs npm 11.5.1 or newer; an exact version, so the release does not change with npm's latest.
       - name: npm new enough for trusted publishing
-        run: npm install -g npm@11.20.0
+        # zizmor's adhoc-packages note stays: npm is a global tool with no lockfile, and the exact version is the pin.
+        run: | # zizmor: ignore[adhoc-packages]
+          npm install -g npm@11.20.0
       # npm does not write gitHead into the published package.json; the installer records it as the copy's source commit,
       # so it is set here, from the commit the run checked out (read from the environment, not pasted into the script).
       - name: Record the source commit in the package

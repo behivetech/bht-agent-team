@@ -1,6 +1,7 @@
 import { github, githubList } from "../github.js";
-import { type MarkerSource, markerLast, reviewerMarkers, unresolvedRequest } from "../guards.js";
+import { type MarkerSource, markerAuthors, markerLast, reviewerMarkers, unresolvedRequest } from "../guards.js";
 import { repoSlug } from "../repo.js";
+import { writeAccessLogins } from "../trust.js";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
 const MAX_DIFF_CHARS = 500_000;
@@ -60,7 +61,8 @@ export async function prContext(pr: number, repo?: string) {
     githubList<MarkerSource>(`repos/${slug}/pulls/${pr}/reviews`),
     checks(slug, p.head.sha),
   ]);
-  const markers = reviewerMarkers(reviews);
+  // A member or collaborator counts only with write access, looked up per author of a marker review.
+  const markers = reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews)));
   return {
     repo: slug,
     number: p.number,
