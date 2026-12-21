@@ -3,15 +3,26 @@
 # wrote and hands what it found back to Claude as a block reason, so the agent fixes it before it
 # moves on.
 #
-# - It acts only on a file that sits in a repo set up for the team: a folder at or above the file
-#   holds .claude/bht-profile.json. Anywhere else it does nothing and prints nothing.
+# - It acts only on a file inside the session's own project, and only when that project is set up
+#   for the team: $CLAUDE_PROJECT_DIR (set by Claude Code, never taken from the hook input) holds
+#   .claude/bht-profile.json. With CLAUDE_PROJECT_DIR unset, or a file outside that folder (a name
+#   that merely starts like it, /proj-evil for /proj, is outside), it does nothing and prints nothing.
+#   The profile is read from that folder only, never from wherever the edited file happens to sit.
+# - A file inside a nested checkout is skipped, not linted with the project's command. A folder
+#   between the file and the project root (the root itself excluded) is a nested checkout when it
+#   holds its own .claude/bht-profile.json OR its own .git (a folder or a file, so a clone, a
+#   vendored repo and a linked worktree all count, profile or not). The nested profile was not
+#   vouched for by this session, a linter would load the nested repo's own config, and the project's
+#   command was written for the project's own files. Nothing in a nested profile is ever read.
 # - The command is the profile's commands.lintFile, a command with {file} in it. With no such key,
 #   or with "none", it does nothing.
 # - The file path is untrusted. It reaches the command as one argument ("$1" in place of {file}),
 #   so a space, a quote, a newline, $( ) or a leading dash in a name is part of the name and never
-#   part of the command. The command itself is the repo's own setting, as its other commands are.
-#   The profile lives under .claude/, which Claude Code lists as a protected path: in its default
-#   and accept-edits modes it asks the person before an agent writes there.
+#   part of the command. The command itself is the project's own setting, as its other commands
+#   are; that is the trust boundary. Claude Code's prompt before a write under .claude/ does not
+#   cover a shell write or a folder outside the project, so the hook does not rely on it: a profile
+#   anywhere but the project's own .claude/ is never read. Paths are compared as text (symlinks are
+#   not followed), so a project folder spelled differently from the file path means no linting.
 # - It fails open: when its own machinery breaks (no awk, input or a profile it cannot read, a
 #   command that cannot start) it logs one line and lets the action through. A hook that can only
 #   break must not stop the work.
@@ -55,7 +66,24 @@ bht_normalize "$FILE" || exit 0
 FILE=$BHT_PATH
 [ "${#FILE}" -le "$BHT_PATH_MAX" ] || exit 0
 [ -f "$FILE" ] || exit 0
-bht_profile_above "${FILE%/*}" || exit 0
+# The trusted root: the session's project, from the environment Claude Code started the hook with.
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || exit 0
+bht_normalize "$CLAUDE_PROJECT_DIR" || exit 0
+BHT_ROOT=$BHT_PATH
+[ "$BHT_ROOT" != / ] || exit 0
+[ -f "$BHT_ROOT/.claude/bht-profile.json" ] || exit 0
+# Inside the project, and the match ends at a separator ("$BHT_ROOT"/ quoted, so no glob in the name).
+case $FILE in
+  "$BHT_ROOT"/*) ;;
+  *) exit 0 ;;
+esac
+# A nested checkout (its own profile or its own .git, file or folder) is skipped. Only existence is asked.
+bht_dir=${FILE%/*}
+while [ "$bht_dir" != "$BHT_ROOT" ]; do
+  [ -f "$bht_dir/.claude/bht-profile.json" ] && exit 0
+  [ -e "$bht_dir/.git" ] && exit 0
+  bht_dir=${bht_dir%/*}
+done
 # Installed and generated files are not the agent's to fix, and linting them only costs time. Only
 # the part of the path below the repo is looked at, so a repo that itself sits in a folder named
 # build is still linted.

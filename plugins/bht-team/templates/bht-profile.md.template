@@ -173,7 +173,7 @@ Setup upgrades it in the conversation, shows every change first and writes nothi
 
 ## Hooks
 
-A hook acts only in a repo that is set up for the team. It knows by one test: a file named `.claude/bht-profile.json` exists in the project folder, or in a folder above the file being written. The hook does not read the file to decide, so a profile of either version counts and the test needs no JSON tool. With no profile the hook does nothing and prints nothing.
+A hook acts only in a repo that is set up for the team. It knows by one test: a file named `.claude/bht-profile.json` exists in the project folder. The lint hook reads the profile from there only and skips files outside the project or inside a nested checkout with a profile of its own. The hook does not read the file to decide, so a profile of either version counts and the test needs no JSON tool. With no profile the hook does nothing and prints nothing.
 
 The lint hook then reads one key, `commands.lintFile`, and runs it on the file just written. It passes the path as one quoted argument in place of `{file}` and never splices it into the command unquoted, so a path with a space or a shell character in it cannot change the command. The hook reads the profile with the same small JSON reader it uses for its own input (written in awk, so it needs no other tool), so the profile's layout does not matter: any valid JSON with the key in its place will do. The value must hold `{file}`, and no double quote, backslash or control character; a value outside that is not run, and the hook says so once. With the key absent or `none`, the hook does nothing.
 
