@@ -36818,10 +36818,12 @@ function humanOnlyLabels(file2 = LABELS_FILE) {
 var MARKER = /^<!-- bht-reviewer head=([0-9a-f]{40}) codex=(ran|requested|skipped|none) -->$/;
 var FOOTER = /(?:^|\n)[ \t]*(?:---[ \t]*\n\s*)?[^A-Za-z0-9\n<>]*Generated (?:by|with) \[Claude Code\]\([^)\s]*\)_?\s*$/;
 var NEEDS_LOOKUP = /* @__PURE__ */ new Set(["MEMBER", "COLLABORATOR"]);
+var WRITE_PERMISSIONS = ["admin", "write"];
+var WRITE_ROLES = ["admin", "maintain", "write"];
 function hasWriteAccess(answer) {
   const permission = answer?.permission?.toLowerCase() ?? "";
   const role = answer?.role_name?.toLowerCase() ?? "";
-  return ["admin", "write"].includes(permission) || ["admin", "maintain", "write"].includes(role);
+  return WRITE_PERMISSIONS.includes(permission) || WRITE_ROLES.includes(role);
 }
 function reviewerMarkers(items, writers = /* @__PURE__ */ new Set()) {
   const markers = [];
@@ -36844,12 +36846,7 @@ function reviewerMarkers(items, writers = /* @__PURE__ */ new Set()) {
 var isUnsubmittedReview = (item) => item.state?.toUpperCase() === "PENDING" || !item.submitted_at;
 var markerOf = (item) => MARKER.exec(lastLine(withoutFooter(item.body ?? "")));
 var loginOf = (item) => item.user?.login?.toLowerCase() ?? "";
-var isTrusted = (item, writers) => {
-  if (item.author_association === "OWNER") {
-    return true;
-  }
-  return Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
-};
+var isTrusted = (item, writers) => item.author_association === "OWNER" || Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
 function markerAuthors(items) {
   const logins = items.filter((i) => i.author_association && NEEDS_LOOKUP.has(i.author_association) && !isUnsubmittedReview(i) && markerOf(i) && loginOf(i)).map(loginOf);
   return [...new Set(logins)];

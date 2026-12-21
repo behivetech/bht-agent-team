@@ -12,6 +12,10 @@ const FOOTER = /(?:^|\n)[ \t]*(?:---[ \t]*\n\s*)?[^A-Za-z0-9\n<>]*Generated (?:b
 /** The owner needs no lookup; a member or collaborator is trusted only with write access (see `hasWriteAccess`). */
 const NEEDS_LOOKUP = new Set(["MEMBER", "COLLABORATOR"]);
 
+/** The `permission` values (GitHub's older field) and the `role_name` values that are write access or higher. */
+const WRITE_PERMISSIONS = ["admin", "write"];
+const WRITE_ROLES = ["admin", "maintain", "write"];
+
 /** What GitHub answers for `collaborators/<login>/permission`. */
 export interface CollaboratorPermission {
   permission?: string | null;
@@ -25,7 +29,7 @@ export interface CollaboratorPermission {
 export function hasWriteAccess(answer: CollaboratorPermission | null | undefined): boolean {
   const permission = answer?.permission?.toLowerCase() ?? "";
   const role = answer?.role_name?.toLowerCase() ?? "";
-  return ["admin", "write"].includes(permission) || ["admin", "maintain", "write"].includes(role);
+  return WRITE_PERMISSIONS.includes(permission) || WRITE_ROLES.includes(role);
 }
 
 export interface MarkerSource {
@@ -81,12 +85,9 @@ const markerOf = (item: MarkerSource): RegExpExecArray | null => MARKER.exec(las
 
 const loginOf = (item: MarkerSource): string => item.user?.login?.toLowerCase() ?? "";
 
-const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boolean => {
-  if (item.author_association === "OWNER") {
-    return true;
-  }
-  return Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
-};
+const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boolean =>
+  item.author_association === "OWNER" ||
+  Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
 
 /**
  * The logins whose write access decides a marker: members and collaborators of a posted review

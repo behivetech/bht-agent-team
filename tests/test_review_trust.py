@@ -66,7 +66,7 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
 
     def test_the_publish_pass_posts_the_body_as_text_or_on_standard_input_and_never_from_a_file(self):
         for needed in ("Pass the body as text", "`post-review` takes it as its `body` input",
-                       "pass it on standard input (the `gh` form reads `-F body=@-`), so no body file exists",
+                       "so no body file exists: never write the review body to a file",
                        "never write the review body to a file"):
             self.assertIn(needed, REVIEWER)
         for gone in ("Write the body to a file and pass the file", "mktemp -d", "post at once and delete it", "outside the shared scratchpad"):
@@ -74,11 +74,20 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
 
     def test_the_github_row_posts_a_review_body_on_standard_input(self):
         post_review = next(line for line in GITHUB.splitlines() if line.startswith("| `post-review`"))
-        self.assertIn("-F body=@-`, with the body on standard input", post_review)
+        self.assertIn("-F body=@- <<'BODY_<16 hex>'` with the body on standard input from a quoted here-document whose delimiter is random for each post", post_review)
         self.assertIn("so no body file exists", post_review)
         self.assertNotIn("review.md", post_review)
         self.assertNotIn("review.md", GITHUB)
-        self.assertIn("except a review's, which `post-review` reads from standard input", (SEAMS / "github.md").read_text())
+        github = (SEAMS / "github.md").read_text()
+        self.assertIn("except a review's, which `post-review` reads from standard input", github)
+        for needed in ("quoted here-document: `<<'BODY_<16 hex>'`", "`openssl rand -hex 8`", "before the body is composed into the command",
+                       "checked not to appear as a line of the body", "Never an unquoted delimiter", "never a fixed word such as `EOF`",
+                       "the body goes as a parameter and no shell sees it", "its handoff comment"):
+            self.assertIn(needed, github)
+        for needed in ("quoted here-document with a random delimiter for each post", "`openssl rand -hex 8`", "never an unquoted delimiter, never a fixed word such as `EOF`",
+                       "The same holds for the handoff comment"):
+            self.assertIn(needed, REVIEWER)
+        self.assertNotIn("(a here-document)", GITHUB)
 
 
 class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
@@ -209,7 +218,7 @@ class TrustedMeansWriteAccessOrHigher(unittest.TestCase):
     def test_the_github_adapter_looks_up_the_permission_for_a_member_and_a_collaborator_and_trusts_the_owner_alone_without_one(self):
         trusted = next(line for line in GITHUB.splitlines() if line.startswith("- **`trusted`.**"))
         for needed in ("write access or higher", "`OWNER` is trusted with no lookup", "`MEMBER` and `COLLABORATOR` are trusted only when the collaborator permission says so",
-                       "collaborators/<login>/permission", "its `permission` is `admin` or `write`, or its `role_name` is `maintain`",
+                       "collaborators/<login>/permission", "its `permission` is `admin` or `write`, or its `role_name` is `admin`, `maintain` or `write`",
                        "`triage` and `read` do not", "A lookup that fails (refused, not found, a network error) is not trusted",
                        "a missing `author_association` is not trusted",
                        "The connector has no tool that reads a collaborator's permission, so in that form only `OWNER` is trusted"):
@@ -220,7 +229,7 @@ class TrustedMeansWriteAccessOrHigher(unittest.TestCase):
         tracker = (SEAMS / "github-tracker.md").read_text()
         self.assertIn("(a missing `author_association` is not trusted", tracker)
         self.assertIn("write access or higher", tracker)
-        self.assertIn("the connector form trusts only `OWNER`", tracker)
+        self.assertIn("in the connector form only a personal repository's owner counts", tracker)
         self.assertNotIn("is true when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`", tracker)
         self.assertIn("write access or higher; being a member of an organization is not enough", CODE_HOST)
 
@@ -237,7 +246,7 @@ class TrustedMeansWriteAccessOrHigher(unittest.TestCase):
     def test_the_owner_is_told_who_counts_and_that_the_connector_trusts_the_owner_alone(self):
         for needed in ("someone who can write to the repository", "a member or a collaborator with write access or higher",
                        "a read-only collaborator is a collaborator too", "a lookup that fails counts as no",
-                       "which cannot look up a permission, only the owner counts"):
+                       "which cannot look up a permission, only the owner of a personal repository counts"):
             self.assertIn(needed, DOC)
 
 
@@ -274,16 +283,57 @@ class AQaReportAndAReviewCountOnlyOnTheFullHead(unittest.TestCase):
         text = (ROOT / "CHANGELOG.md").read_text()
         entry = text[text.index('- **"Trusted" now means write access, not membership.**'):]
         entry = entry[:entry.index("\n")]
-        for needed in ("`admin`, `write` or `maintain`", "a lookup that fails does not count", "only the owner counts",
+        for needed in ("`admin`, `write` or `maintain`", "a lookup that fails does not count", "only the owner of a personal repository counts",
                        "all 40 characters of the head sha", "standard input", "not a fix round",
                        "needs one QA re-run (`/qa-release <number>`)"):
             self.assertIn(needed, entry)
 
 
+class NoFileStatesTheOldMembershipRule(unittest.TestCase):
+    def test_no_plugin_or_doc_file_says_an_owner_a_member_or_a_collaborator_is_trusted(self):
+        old = r"(?i)`?OWNER`?, `?MEMBER`? or `?COLLABORATOR`?|owner, (a )?member,? or (a )?collaborator"
+        files = subprocess.run(["git", "ls-files", "plugins", "docs"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        for name in files:
+            path = ROOT / name
+            if path.suffix == ".md" and path.is_file():
+                self.assertNotRegex(path.read_text(), old, name)
+
+    def test_the_changelog_does_not_contradict_itself(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        self.assertNotIn("each count only from an owner, a member or a collaborator", text)
+
+    def test_the_connector_form_trusts_no_one_on_an_organizations_repository_and_every_place_says_so(self):
+        for name, text, needed in (
+                ("github-code-host", GITHUB, "In the connector form only the owner of a personal repository counts: GitHub never gives a person the association `OWNER` on a repository an organization owns (its owner reads as `MEMBER`), so on an organization's repository the connector form trusts no one"),
+                ("github-tracker", (SEAMS / "github-tracker.md").read_text(), "in the connector form only a personal repository's owner counts, and on an organization's repository it trusts no one"),
+                ("docs", DOC, "only the owner of a personal repository counts: GitHub never gives a person the association `OWNER` on a repository an organization owns, so there the connector form trusts no one"),
+                ("changelog", (ROOT / "CHANGELOG.md").read_text(), "on an organization's repository the connector form trusts no one")):
+            self.assertIn(needed, text, name)
+        self.assertIn("such a repository should use the `gh` form or the server", GITHUB)
+        self.assertIn("such a repository should use the `gh` form or the server", DOC)
+
+    def test_the_trusted_rule_lists_the_values_the_code_accepts(self):
+        self.assertIn("its `permission` is `admin` or `write`, or its `role_name` is `admin`, `maintain` or `write`", GITHUB)
+        self.assertIn('const WRITE_PERMISSIONS = ["admin", "write"];', GUARDS)
+        self.assertIn('const WRITE_ROLES = ["admin", "maintain", "write"];', GUARDS)
+
+    def test_fix_rounds_are_counted_from_the_branchs_commits(self):
+        self.assertIn('which each carry "review round N" in their message', SKILL)
+        self.assertIn("never per session", SKILL)
+        self.assertIn('commits whose message says "review round N"', row("| `in-progress`, the latest private report has must-fix items"))
+        for agent in ("frontend", "backend"):
+            self.assertIn('Put "review round N"', (CORE / "agents" / f"{agent}.md").read_text(), agent)
+
+    def test_the_qa_carry_note_names_the_full_sha(self):
+        qa = (CORE / "agents" / "qa.md").read_text()
+        self.assertIn("carried from <full 40-character sha>", qa)
+        self.assertNotIn("sha, 7 characters", qa)
+
+
 class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
     def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
-        for needed in ("That re-run is not a fix round", "fix rounds are counted from this session's own pushes on the branch",
-                       "never from reports, so the count survives a context summary"):
+        for needed in ("That re-run is not a fix round", "fix rounds are counted on the branch from the commits of earlier fix rounds",
+                       "so a context summary or a resumed run cannot grant two more"):
             self.assertIn(needed, SKILL)
 
     def test_the_fix_round_brief_carries_the_findings_text(self):

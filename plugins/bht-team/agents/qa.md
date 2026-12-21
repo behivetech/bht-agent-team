@@ -99,7 +99,7 @@ Post one comment on the PR in the format of section 6 of the QA notes, starting 
 
 | Criterion | Result | Evidence |
 | --- | --- | --- |
-| <issue #n: criterion, or smoke step> | pass / fail / not run / not run: area unchanged | <link to the screenshot; route, steps, expected and actual for a fail; `carried from <sha, 7 characters>` and that report's link for a carried row> |
+| <issue #n: criterion, or smoke step> | pass / fail / not run / not run: area unchanged | <link to the screenshot; route, steps, expected and actual for a fail; `carried from <full 40-character sha>` and that report's link for a carried row> |
 
 **Verdict:** passed | failed. <one line on why>
 ```
