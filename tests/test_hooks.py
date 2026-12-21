@@ -18,7 +18,7 @@ REPO_ROOT = REPO
 HOOKS_JSON = CORE / "hooks" / "hooks.json"
 
 FORBIDDEN = ("python3", "python", "node", "jq", "npm", "npx", "pnpm", "yarn", "bun")
-TOOLS = ("cat", "tr", "cut", "date", "mkdir", "ls", "sort", "tail")
+TOOLS = ("cat", "tr", "cut", "date", "mkdir", "ls", "sort", "tail", "git")
 OVERRIDE = "BHT_ALLOW_LINT_CONFIG=1"
 WHY = "gent fixes the code, not the rule"
 LINT_CONFIGS = ["eslint.config.js", "eslint.config.mjs", ".eslintrc", ".eslintrc.json", ".eslintignore", "stylelint.config.cjs",
@@ -125,6 +125,20 @@ class Repo:
         (self.root / ".claude").mkdir(exist_ok=True)
         text = profile if isinstance(profile, str) else json.dumps(profile, indent=2)
         (self.root / ".claude" / "bht-profile.json").write_text(text)
+
+    def git(self, *args):
+        """Run the real git in the repo, with no user config, so a test can commit the profile."""
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        for name in [n for n in env if n.startswith("GIT_") and n.endswith(("_DIR", "_FILE", "_TREE"))]:
+            del env[name]
+        subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, env=env)
+
+    def commit_profile(self):
+        """Make the profile what the lint hook trusts: tracked, and the same as HEAD."""
+        self.git("init", "-q")
+        self.git("add", "-f", ".claude/bht-profile.json")
+        self.git("commit", "-q", "-m", "profile")
 
     def file(self, rel, text="x\n"):
         path = self.root / rel
@@ -288,8 +302,8 @@ class Guard(HookCase):
 
     def test_other_files_pass_without_a_word(self):
         repo = Repo(self, {"version": 2})
-        for name in ["src/index.ts", "eslint.config", "my.eslintrc", "myeslint.config.js", "docs/prettierrc.md", ".claude/bht-profile.json",
-                     "package.json", "src/", "biome.json.d/", "src/biome.json/.."]:
+        for name in ["src/index.ts", "eslint.config", "my.eslintrc", "myeslint.config.js", "docs/prettierrc.md",
+                     "package.json", "src/", "biome.json.d/", "src/biome.json/..", ".claude/settings.json", "src/.claude/bht-profile.json.d/"]:
             self.assertSilent(run("guard-lint-config.sh", edit(f"{repo.root}/{name}"), project=repo.root), name)
 
     def test_a_package_json_edit_that_names_a_lint_config_key_is_blocked(self):
@@ -548,6 +562,27 @@ class Guard(HookCase):
             repo = Repo(self, profile)
             self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / "eslint.config.js"), project=repo.root), repr(profile))
 
+    def test_the_project_profile_is_lint_config_and_an_edit_to_it_is_blocked(self):
+        repo, elsewhere = Repo(self, {"version": 2}), Repo(self)
+        for tool in ("Edit", "Write", "MultiEdit"):
+            for spelling in (".claude/bht-profile.json", ".claude//bht-profile.json", ".claude/./bht-profile.json", "src/../.claude/bht-profile.json",
+                             ".claude/BHT-Profile.json", ".claude/bht-profile.json.", ".claude\\bht-profile.json"):
+                r = run("guard-lint-config.sh", event(tool, {"file_path": f"{repo.root}/{spelling}", "content": "x"}), project=repo.root)
+                self.assertBlocked(r, f"{tool} {spelling}")
+                self.assertIn("lint or formatter configuration", r.err)
+        # A relative path is read against the input's working directory.
+        self.assertBlocked(run("guard-lint-config.sh", event("Edit", {"file_path": ".claude/bht-profile.json"}, cwd=str(repo.root)), project=repo.root))
+        # A symlink or a hard link that is the profile is the profile.
+        os.symlink(repo.root / ".claude" / "bht-profile.json", repo.root / "notes.txt")
+        os.link(repo.root / ".claude" / "bht-profile.json", repo.root / "src" / "copy.txt")
+        for name in ("notes.txt", "src/copy.txt"):
+            self.assertBlocked(run("guard-lint-config.sh", edit(repo.root / name), project=repo.root), name)
+        # The override lifts it, as for any lint config; a repo that is not set up is left alone.
+        self.assertSilent(run("guard-lint-config.sh", edit(repo.root / ".claude" / "bht-profile.json"), project=repo.root, env={"BHT_ALLOW_LINT_CONFIG": "1"}))
+        self.assertSilent(run("guard-lint-config.sh", edit(elsewhere.root / ".claude" / "bht-profile.json"), project=elsewhere.root))
+        # Other files in .claude are not lint config.
+        self.assertSilent(run("guard-lint-config.sh", edit(repo.root / ".claude" / "settings.json"), project=repo.root))
+
     def test_the_override_lifts_the_guard(self):
         repo = Repo(self, {"version": 2})
         payload = edit(repo.root / "eslint.config.js")
@@ -687,6 +722,8 @@ class Lint(HookCase):
         repo.file("record.sh", self.RECORD)
         repo.file("fail.sh", self.RECORD + 'printf "%s\\n" "1:1  error  Unexpected thing  no-thing"\nexit 1\n')
         repo.rec = os.path.join(repo.base, "rec")
+        # The hook runs the profile's command only from a committed, unchanged profile.
+        repo.commit_profile()
         return repo
 
     def lint(self, repo, path, **more):
@@ -877,6 +914,134 @@ class Lint(HookCase):
         payload = event("Edit", {"file_path": "src/x/../a.ts"}, name="PostToolUse", cwd=str(repo.root))
         self.assertSilent(run("lint-on-write.sh", payload, project=repo.root, env={"REC": repo.rec}))
         self.assertEqual(self.recorded(repo), ("1", str(target)))
+
+    def test_a_symlinked_profile_or_claude_folder_runs_no_command(self):
+        # The profile is a link to a committed-looking file elsewhere.
+        repo = self.repo()
+        real = pathlib.Path(repo.base, "real-profile.json")
+        real.write_text((repo.root / ".claude" / "bht-profile.json").read_text())
+        (repo.root / ".claude" / "bht-profile.json").unlink()
+        os.symlink(real, repo.root / ".claude" / "bht-profile.json")
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("symlink", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+        # The .claude folder is the link.
+        other = self.repo()
+        moved = pathlib.Path(other.base, "claude-elsewhere")
+        shutil.move(str(other.root / ".claude"), moved)
+        os.symlink(moved, other.root / ".claude")
+        r = self.lint(other, other.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("symlink", r.err)
+        self.assertEqual(self.recorded(other), (None, None))
+
+    def test_an_untracked_profile_runs_no_command_and_says_why(self):
+        repo = self.repo()
+        repo.git("rm", "-q", "--cached", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "untrack")
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("not committed in HEAD", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+        # A repo with no commit at all has no HEAD to compare with.
+        fresh = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        fresh.file("record.sh", self.RECORD)
+        fresh.rec = os.path.join(fresh.base, "rec")
+        fresh.git("init", "-q")
+        r = self.lint(fresh, fresh.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("not committed in HEAD", r.err)
+        # A profile only staged, not committed, is not HEAD's either.
+        staged = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        staged.file("record.sh", self.RECORD)
+        staged.rec = os.path.join(staged.base, "rec")
+        staged.git("init", "-q")
+        staged.git("add", "-f", ".claude/bht-profile.json")
+        self.assertOneLine(self.lint(staged, staged.file("src/a.ts")), "lint-on-write")
+        self.assertEqual((self.recorded(fresh), self.recorded(staged)), ((None, None), (None, None)))
+        # A folder that is not a git repo at all.
+        plain = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        plain.file("record.sh", self.RECORD)
+        plain.rec = os.path.join(plain.base, "rec")
+        self.assertOneLine(self.lint(plain, plain.file("src/a.ts")), "lint-on-write")
+        self.assertEqual(self.recorded(plain), (None, None))
+
+    def test_a_profile_that_differs_from_head_runs_no_command_and_says_why(self):
+        repo = self.repo()
+        # A shell write swaps the command for another; the committed command must not run either.
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; touch pwned"}})
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("differs from HEAD", r.err)
+        self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []))
+        # Staging the change does not make it HEAD's; the change has to be committed.
+        repo.git("add", ".claude/bht-profile.json")
+        self.assertOneLine(self.lint(repo, repo.file("src/a.ts")), "lint-on-write")
+        # Even a whitespace-only change is a change.
+        again = self.repo()
+        with open(again.root / ".claude" / "bht-profile.json", "a") as handle:
+            handle.write("\n")
+        self.assertIn("differs from HEAD", self.lint(again, again.file("src/a.ts")).err)
+        self.assertEqual(self.recorded(again), (None, None))
+        # Once a person commits the change, the command in it runs.
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./fail.sh {file}"}})
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "change the command")
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertEqual(json.loads(r.out)["decision"], "block")
+
+    def test_a_file_marked_unchanged_in_the_index_is_still_compared_with_head(self):
+        repo = self.repo()
+        repo.git("update-index", "--assume-unchanged", ".claude/bht-profile.json")
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; touch pwned"}})
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("differs from HEAD", r.err)
+        self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []))
+
+    def test_with_no_git_no_command_runs_and_the_lint_is_skipped_with_one_line(self):
+        repo = self.repo()
+        no_git = make_bin("lint-no-git", shutil.which("sh"), shutil.which("awk"), drop=("git",))
+        self.assertIsNone(shutil.which("git", path=no_git))
+        r = self.lint(repo, repo.file("src/a.ts"), bin_dir=no_git)
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("git is not available", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+        # Where the team is not set up, the missing git is not worth a word.
+        plain = Repo(self)
+        self.assertSilent(run("lint-on-write.sh", event("Write", {"file_path": str(plain.file("a.ts"))}, name="PostToolUse"), project=plain.root, bin_dir=no_git))
+
+    def test_a_committed_profile_in_a_folder_below_the_repo_top_is_used(self):
+        # The project folder need not be the top of the git repo.
+        outer = Repo(self, name="mono")
+        project = pathlib.Path(outer.root, "apps", "web")
+        (project / ".claude").mkdir(parents=True)
+        (project / "src").mkdir()
+        (project / ".claude" / "bht-profile.json").write_text(json.dumps({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}}))
+        (project / "record.sh").write_text(self.RECORD)
+        outer.git("init", "-q")
+        outer.git("add", "-f", "apps/web/.claude/bht-profile.json")
+        outer.git("commit", "-q", "-m", "profile")
+        target = project / "src" / "a.ts"
+        target.write_text("x\n")
+        rec = os.path.join(outer.base, "rec")
+        r = run("lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"), project=project, env={"REC": rec})
+        self.assertSilent(r)
+        self.assertEqual(pathlib.Path(rec + ".arg").read_text(), str(target))
+
+    def test_git_variables_in_the_environment_do_not_redirect_the_check(self):
+        repo = self.repo()
+        decoy = Repo(self)
+        decoy.git("init", "-q")
+        decoy.file("a", "a")
+        decoy.git("add", "a")
+        decoy.git("commit", "-q", "-m", "decoy")
+        # A repo whose profile differs from HEAD stays refused whatever GIT_DIR names.
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; true"}})
+        r = self.lint(repo, repo.file("src/a.ts"), env={"GIT_DIR": str(decoy.root / ".git"), "GIT_WORK_TREE": str(decoy.root)})
+        self.assertOneLine(r, "lint-on-write")
+        self.assertEqual(self.recorded(repo), (None, None))
 
     def test_a_command_the_schema_would_refuse_is_not_run(self):
         bad = {'sh ./record.sh "{file}"': "double quote", "sh ./record.sh {file} \\": "backslash", "sh ./record.sh {file}\ntouch pwned": "control character",
@@ -1123,6 +1288,7 @@ class RunHook(HookCase):
         repo = self.copy()
         repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./fail.sh {file}"}})
         repo.file("fail.sh", 'echo "1:1 error"\nexit 1\n')
+        repo.commit_profile()
         target = repo.file("src/a.ts")
         r = self.through(repo, "lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"))
         self.assertEqual((r.returncode, r.err), (0, ""))
