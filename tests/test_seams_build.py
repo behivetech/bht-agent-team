@@ -97,9 +97,9 @@ class CommandsLiveInOnePlace(unittest.TestCase):
             body = body_of(markdown)
             for name in SERVER_NAMES:
                 found = [line for line in body.splitlines() if name in line and f"[{name}" not in line]
-                # The reviewer's provenance rule names the copied script by its path in a repo's copy: it is about which
-                # bytes the file holds, not about which form an operation takes.
-                if rel == "agents/reviewer.md" and name == "issue-labels.sh":
+                # The reviewer's provenance rule names the copied script by its path in a repo's copy, and the installer's
+                # substitutions (including the server tool prefix): it is about which bytes a file holds, not about which form an operation takes.
+                if rel == "agents/reviewer.md":
                     found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line]
                 self.assertEqual(found, [], f"{rel}: {name} is one form of an operation; name the operation")
 
