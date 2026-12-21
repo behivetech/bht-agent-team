@@ -10,9 +10,8 @@ The one line goes to the person as `systemMessage`; nothing is added to Claude's
 import json, os, pathlib, re, sys, time, urllib.request
 
 TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page=100"
-UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
-# A repo that carries its own copy (`agent-team init`) updates it with init --update, through a pull request.
-REPO_COPY_COMMAND = "npx @behivetech/agent-team@latest init --update"
+# {version} is the newest release the notice found: the command names that exact version, never @latest.
+UPDATE_COMMAND = "npx @behivetech/agent-team@{version} update"
 # A new major release changes how a repo is set up, so its notice says so and points at what to do afterwards.
 CHANGELOG_URL = "https://github.com/behivetech/bht-agent-team/blob/main/CHANGELOG.md"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
@@ -27,20 +26,13 @@ def parse(text):
 
 
 def installed(root):
-    """The version of this copy of the team: the plugin manifest's, the one `agent-team init` records in
-    .claude/bht/manifest.json, or the one a vendored copy records."""
+    """The version of this copy of the team: the plugin manifest's. A repo's own copy (`agent-team init`) does not carry
+    this script (the installer leaves it out, and no hook runs it), so there is no other place to read it from."""
     found = None
     manifest = root / ".claude-plugin" / "plugin.json"
-    repo_copy = root / "manifest.json"
-    marker = root / "VENDORED"
     try:
         if manifest.is_file():
             found = parse(json.loads(manifest.read_text()).get("version", ""))
-        elif repo_copy.is_file():
-            found = parse(json.loads(repo_copy.read_text()).get("version", ""))
-        elif marker.is_file():
-            m = re.search(r"from version (\S+) on ", marker.read_text())
-            found = parse(m.group(1)) if m else None
     except (OSError, ValueError):
         found = None
     return found
@@ -48,7 +40,7 @@ def installed(root):
 
 def from_another_marketplace(root):
     """True when this copy sits in Claude Code's plugin cache (plugins/cache/<marketplace>/...) under a
-    marketplace other than the team's own. A vendored copy and a checkout are in no cache: False."""
+    marketplace other than the team's own. A checkout is in no cache: False."""
     parts = root.parts
     spots = [i for i in range(len(parts) - 2) if parts[i:i + 2] == ("plugins", "cache")]
     return bool(spots) and parts[spots[-1] + 2] != OWN_MARKETPLACE
@@ -90,7 +82,7 @@ def notice(current, newest, command):
     if newest[0] > current[0]:
         line += (f"It is a new major version, which changes how the team works and is set up: read its changelog entry "
                  f"before you update ({CHANGELOG_URL}), and after updating run the team's setup once in every repo that uses it. ")
-    return line + f"To see what's new and update: {command}"
+    return line + f"To see what's new and update (after the provenance check in docs/updating.md): {command.format(version=new)}"
 
 
 def main(env=os.environ):
@@ -99,12 +91,11 @@ def main(env=os.environ):
              or env.get("CI", "").strip().lower() not in OFF)
     root = pathlib.Path(__file__).resolve().parent.parent
     current = None if quiet or from_another_marketplace(root) else installed(root)
-    command = REPO_COPY_COMMAND if (root / "manifest.json").is_file() else UPDATE_COMMAND
     config = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or pathlib.Path(env.get("HOME", "~")).expanduser() / ".claude")
     if current and not checked_today(config / "bht-team" / "update-checked", time.strftime("%Y-%m-%d")):
         newest = latest(env.get("BHT_TEAM_TAGS_URL") or TAGS_URL)
         if newest and newest > current:
-            print(json.dumps({"systemMessage": notice(current, newest, command)}))
+            print(json.dumps({"systemMessage": notice(current, newest, UPDATE_COMMAND)}))
     return 0
 
 

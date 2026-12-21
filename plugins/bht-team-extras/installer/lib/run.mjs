@@ -1,6 +1,7 @@
 // Everything the installer runs or reads goes through one of these, so tests can swap them out.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,6 +58,17 @@ export const system = {
   write: (path, text) => writeFileSync(path, text),
   makeDir: (path) => mkdirSync(path, { recursive: true }),
   remove: (path) => rmSync(path, { force: true }),
+  // A new empty folder under the computer's temp folder, by its real path (never inside a repo).
+  makeTempDir: (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix))),
+  realPath: (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return null;
+    }
+  },
+  // Removes a folder and everything in it. Only for a folder the installer made itself (verify's samples).
+  removeTree: (path) => rmSync(path, { recursive: true, force: true }),
   // Removes a folder only while it's empty.
   removeDir: (path) => {
     try {
