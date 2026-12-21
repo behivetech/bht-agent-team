@@ -76,3 +76,4 @@ If the issue is `design-review` without `design-approved` and has a newer commen
 - Ask nothing of the human in chat; put every question under Open questions in the handoff comment.
 - If a decision in the issue conflicts with the library or an accessibility rule, design to the rule and record the conflict under Decisions.
 - When the human corrects you and says to remember it, write the lesson into your memory file in one line.
+- A body or file you write through the shell follows the random-delimiter rule in the seams skill's `github.md` (a quoted here-document with a random delimiter), or goes as a parameter where the operation takes one.
