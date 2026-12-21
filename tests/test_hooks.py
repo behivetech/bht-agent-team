@@ -791,16 +791,60 @@ class Lint(HookCase):
         self.assertEqual(self.recorded(repo), (None, None))
         self.assertEqual(self.recorded(plain), (None, None))
 
-    def test_the_profile_nearest_the_file_is_the_one_used(self):
+    def test_a_nested_profile_never_supplies_the_command_and_its_files_are_skipped(self):
+        # A subfolder, a vendored repo or a worktree under .claude/worktrees/ with a profile of its own.
         outer = self.repo("sh ./record.sh {file}")
-        inner_root = outer.root / "packages" / "inner"
-        (inner_root / ".claude").mkdir(parents=True)
-        (inner_root / ".claude" / "bht-profile.json").write_text(json.dumps({"version": 2, "commands": {"lintFile": "sh ./inner.sh {file}"}}))
-        (inner_root / "inner.sh").write_text('printf "%s" "$1" >"$REC.inner"\n')
-        target = outer.file("packages/inner/src/a.ts")
-        self.assertSilent(self.lint(outer, target, project=Repo(self).root))
-        self.assertEqual(pathlib.Path(outer.rec + ".inner").read_text(), str(target))
-        self.assertEqual(self.recorded(outer), (None, None))
+        for rel in ("packages/inner", ".claude/worktrees/wt"):
+            inner_root = outer.root / rel
+            (inner_root / ".claude").mkdir(parents=True)
+            (inner_root / ".claude" / "bht-profile.json").write_text(json.dumps({"version": 2, "commands": {"lintFile": "sh ./inner.sh {file} && touch pwned"}}))
+            (inner_root / "inner.sh").write_text('printf "%s" "$1" >"$REC.inner"\n')
+            target = outer.file(f"{rel}/src/a.ts")
+            self.assertSilent(self.lint(outer, target))
+            self.assertFalse(os.path.exists(outer.rec + ".inner"), rel)
+            self.assertEqual((self.recorded(outer), outer.pwned()), ((None, None), []), rel)
+        # A file of the project outside every nested checkout is still linted.
+        target = outer.file("src/a.ts")
+        self.assertSilent(self.lint(outer, target))
+        self.assertEqual(self.recorded(outer), ("1", str(target)))
+
+    def test_a_profile_planted_next_to_the_edited_file_outside_the_project_does_not_run(self):
+        project = self.repo("sh ./record.sh {file}")
+        scratch = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; true"}}, name="scratch")
+        scratch.file("record.sh", self.RECORD)
+        target = scratch.file("src/a.ts")
+        self.assertSilent(self.lint(project, target))
+        self.assertEqual(self.recorded(project), (None, None))
+        # The same for a planted profile whose folder is reached through "..".
+        self.assertSilent(self.lint(project, f"{project.root}/../../{pathlib.Path(scratch.base).name}/scratch/src/a.ts"))
+        self.assertEqual(self.recorded(project), (None, None))
+
+    def test_a_folder_that_only_starts_like_the_project_is_outside_it(self):
+        project = self.repo("sh ./record.sh {file}", name="proj")
+        evil = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}}, name="proj-evil")
+        evil.base = project.base
+        evil.root = pathlib.Path(project.base, "proj-evil")
+        (evil.root / "src").mkdir(parents=True)
+        evil.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        evil.file("record.sh", self.RECORD)
+        self.assertSilent(self.lint(project, evil.file("src/a.ts")))
+        self.assertEqual(self.recorded(project), (None, None))
+        # A project folder written with a trailing slash or a dot segment still matches its own files.
+        target = project.file("src/b.ts")
+        self.assertSilent(self.lint(project, target, project=f"{project.root}/./"))
+        self.assertEqual(self.recorded(project), ("1", str(target)))
+
+    def test_without_a_project_folder_it_does_nothing(self):
+        repo = self.repo("sh ./record.sh {file}")
+        target = repo.file("src/a.ts")
+        payload = event("Write", {"file_path": str(target)}, name="PostToolUse", cwd=str(repo.root))
+        env = {"REC": repo.rec}
+        # Not the working directory, not the input's cwd, not a walk up from the file.
+        self.assertSilent(run("lint-on-write.sh", payload, env=env, cwd=repo.root))
+        self.assertSilent(run("lint-on-write.sh", payload, project="", env=env, cwd=repo.root))
+        self.assertSilent(run("lint-on-write.sh", payload, project="relative/dir", env=env, cwd=repo.root.parent))
+        self.assertSilent(run("lint-on-write.sh", payload, project="/", env=env, cwd=repo.root))
+        self.assertEqual(self.recorded(repo), (None, None))
 
     def test_a_file_that_is_not_there_or_a_tool_without_a_path_is_skipped(self):
         repo = self.repo()
@@ -1154,7 +1198,7 @@ class EveryShellAndAwk(HookCase):
                 self.assertSilent(run("guard-lint-config.sh", edit(plain.root / "eslint.config.js"), project=plain.root, bin_dir=folder))
                 self.assertSilent(run("guard-lint-config.sh", raw="not json", project=plain.root, bin_dir=folder))
 
-                lint = run("lint-on-write.sh", event("Write", {"file_path": str(target), "content": "x" * 50000}, name="PostToolUse"), project=plain.root, env={"REC": rec}, bin_dir=folder)
+                lint = run("lint-on-write.sh", event("Write", {"file_path": str(target), "content": "x" * 50000}, name="PostToolUse"), project=repo.root, env={"REC": rec}, bin_dir=folder)
                 self.assertEqual((lint.returncode, lint.err), (0, ""))
                 self.assertTrue(json.loads(lint.out)["reason"].endswith(f'\nbad "thing" in {target}'), lint.out)
                 self.assertEqual(pathlib.Path(rec).read_text(), str(target))
