@@ -160,11 +160,16 @@ class SelfTest(unittest.TestCase):
         self.assertIn(connector, SELF_TEST)
         for needle in ("installed outside the repo", "`command -v`", "symlinks followed", "The real path is what runs", "is an allowlist", "only on the exact `N. Command:` line",
                        "No call runs from the checkout", "stops before the call", "not a list to match", "exactly one argument", "`'\\''`", "Never bare, never in double quotes",
-                       "the owner's yes is the last gate", "inside any git work tree"):
+                       "the owner's yes is the last gate", "this repo or any of its worktrees, ignored or not", "RUN code",
+                       "`git clone --config core.hooksPath=hooks ...`", "Each call runs in its own new empty folder"):
             self.assertIn(needle, rule)
         for runner in ("make", "just", "npm run", "pnpm run", "yarn run", "npx", "bunx", "docker compose", "env", "xargs", "sudo", "timeout",
-                       "sh -c", "bash -c", "zsh -c", "git -c alias.x=...", "ssh -o ProxyCommand=..."):
+                       "sh -c", "bash -c", "zsh -c", "docker run"):
             self.assertIn(f"`{runner}`", rule)
+        self.assertNotIn("an option that runs code", ADAPTERS)
+        self.assertNotIn("cannot have been pushed", SELF_TEST)
+        self.assertNotIn("cannot be named", ADAPTERS)
+        self.assertIn("one fresh `mktemp -d` for each call, never shared", SELF_TEST)
         for text in (ADAPTERS, SELF_TEST, GUIDE):
             self.assertNotIn("no pinned version", text)
             self.assertNotIn("A call that needs the checkout runs there", text)
@@ -174,7 +179,7 @@ class SelfTest(unittest.TestCase):
             self.assertEqual(text.count("its program is the tool's own client named on the Access line, then arguments of the allowed form"), text.count("1. Command:"), path.name)
         self.assertIn("a tool is a program installed outside the repo", ADAPTERS.split("## What the file holds")[1].split("```\n\n")[0])
         self.assertIn("(`adapters.md`, What a command may run)", GUIDE)
-        self.assertIn("the client's own subcommands and options can still read, write or upload local files or install code", SELF_TEST)
+        self.assertIn("the client's own options and subcommands can still read, write or upload local files, install code or RUN code", SELF_TEST)
 
     def functions(self):
         """The shell functions of the self-test's checks section."""
@@ -252,6 +257,28 @@ class SelfTest(unittest.TestCase):
             plain = "- Access: `jira`\n\n## Setup\n\n1. Install it.\n\n## read-issue\n\n1. Command: jira view {ref}\n2. Result: the `key` field.\n3. Failures: not found looks like exit 1.\n4. Refusal: none.\nAlso: nothing.\n"
             self.assertEqual(self.checks("strict", plain, shell)[0], 0)
 
+    def test_the_strict_form_refuses_words_that_make_a_client_run_code_as_a_second_guard(self):
+        examples = ["git clone --config core.hooksPath=hooks u", "git --config-env=x=y status", "git config --global core.hooksPath hooks",
+                    "ssh -o KnownHostsCommand=zsh host", "docker run -it x sh", "gh alias set --shell x y", "gh extension install x/y",
+                    "git -c core.fsmonitor=x status", "git -c credential.helper=x fetch"]
+        for shell in self.shells():
+            for line in examples:
+                access = "- Access: `git` `ssh` `docker` `gh`"
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line, access=access), shell)[0], 1, (shell, line))
+
+    def test_a_digit_that_is_not_ascii_does_not_make_a_numbered_command_line(self):
+        for shell in self.shells():
+            for line in ("\u0661. Command: jira a", "\uff11. Command: jira a"):
+                self.assertEqual(self.checks("strict", self.adapter(line), shell)[0], 1, (shell, line))
+
+    def test_the_strict_form_refuses_a_word_or_flag_value_that_starts_with_a_dot_and_keeps_what_the_templates_need(self):
+        for shell in self.shells():
+            for line in ("git status ..", "git status .", "git --work-tree=.. status", "git --work-tree=. status", "curl --output-dir ..", "curl -o .zshrc u",
+                         "curl --output-dir=.. x", "git -C ../x status", "gh api ./x", "gh api .hidden/x"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
+            for line in ("gh api repos/{owner}/{repo}/issues/{number}", "git --git-dir=a.b status", "glab issue view {ref}", "curl https://x.example/a/b.c"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
+
     def test_both_templates_pass_the_strict_form_as_shipped_once_filled_in_as_the_guide_says(self):
         import re as _re
         for seam, path in TEMPLATES.items():
@@ -284,6 +311,20 @@ class SelfTest(unittest.TestCase):
             built = os.path.join(sibling, "built")
             shutil.copy("/bin/sh", built)
             os.symlink(built, os.path.join(plain_dir, "ignored"))
+            open(os.path.join(here, ".gitignore"), "w").write(".venv\n")
+            os.makedirs(os.path.join(here, ".venv", "bin"))
+            shutil.copy("/bin/sh", os.path.join(here, ".venv", "bin", "venvtool"))
+            os.symlink(os.path.join(here, ".venv", "bin", "venvtool"), os.path.join(bin_dir, "venv"))
+            subprocess.run(["git", "-C", here, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            linked = os.path.join(tmp, "linked")
+            subprocess.run(["git", "-C", here, "worktree", "add", "-q", linked], check=True)
+            os.makedirs(os.path.join(linked, ".venv", "bin"))
+            shutil.copy("/bin/sh", os.path.join(linked, ".venv", "bin", "linkedtool"))
+            os.symlink(os.path.join(linked, ".venv", "bin", "linkedtool"), os.path.join(bin_dir, "venvlinked"))
+            trackedfile = os.path.join(sibling, "trackedtool")
+            shutil.copy("/bin/sh", trackedfile)
+            subprocess.run(["git", "-C", sibling, "add", "trackedtool"], check=True)
+            os.symlink(trackedfile, os.path.join(bin_dir, "tracked"))
             env = dict(os.environ, PATH=f"{bin_dir}:{plain_dir}:{os.environ['PATH']}")
             for shell in self.shells():
                 def outside(name, cwd=here):
@@ -295,6 +336,10 @@ class SelfTest(unittest.TestCase):
                 code, out = outside("plain")
                 self.assertEqual((code, out.strip()), (0, os.path.realpath(os.path.join(plain_dir, "plain"))), shell)
                 self.assertEqual(outside("ignored")[0], 0, shell)
+                self.assertEqual(outside("venv", cwd=here)[0], 1, "ignored inside this repo is refused: " + shell)
+                self.assertEqual(outside("venv", cwd=linked)[0], 1, "also from a linked worktree: " + shell)
+                self.assertEqual(outside("venvlinked", cwd=here)[0], 1, "a tool in a linked worktree of this repo: " + shell)
+                self.assertEqual(outside("tracked", cwd=here)[0], 1, "tracked in an unrelated repo: " + shell)
                 self.assertEqual(self.checks("printf 'linkhere\\t2\\n' | cut -f1 | outsideall", b"", shell, cwd=here, env=env)[0], 1)
                 self.assertEqual(self.checks("printf 'plain\\t2\\n' | cut -f1 | outsideall", b"", shell, cwd=here, env=env)[0], 0)
         self.assertIn('"${resolved}"', SELF_TEST)

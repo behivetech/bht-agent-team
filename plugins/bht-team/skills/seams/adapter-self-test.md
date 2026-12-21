@@ -35,13 +35,13 @@ It reads the adapter from **a commit on the adapter's branch that the owner conf
      git show "${sha}:${adapter}" | strict
      ```
 
-   - a program that `strict` printed is not found by `command -v` at an absolute path, or its real path, with symlinks followed, lies inside any git work tree (this checkout, the main checkout, a sibling worktree, any other repo), or `git rev-parse` fails here. `outside` exits 1 for it and otherwise prints the real path, which is what runs. `outsideall` runs it on every program:
+   - a program that `strict` printed is not found by `command -v` at an absolute path, or its real path, with symlinks followed, lies inside this repo or any of its worktrees (the same `git rev-parse --git-common-dir`), ignored or not, or lies inside another git work tree and is not ignored there, or `git rev-parse` fails here. `outside` exits 1 for it and otherwise prints the real path, which is what runs. `outsideall` runs it on every program:
 
      ```
      git show "${sha}:${adapter}" | strict | cut -f1 | outsideall
      ```
 
-     A real path inside a work tree that the repo ignores (a package manager's own folder kept in a repo, such as Homebrew's) is outside: an ignored file is not one the adapter's branch can have pushed.
+     A real path inside another repo's work tree is outside only when that repo ignores the file (a package manager's own folder, such as Homebrew's). Inside this repo or any of its worktrees it is refused even when ignored: a pushed dependency can install into an ignored folder such as `.venv`.
 
      An adapter whose `Access` line names no program in backticks is a connector or an API adapter: the self-test runs nothing for it, so the argument form does not apply to its `Command` lines, and the line form still does. `strict` then prints no program and `outsideall` has nothing to check; use the last paragraph of How each operation is run.
 
@@ -56,7 +56,7 @@ It reads the adapter from **a commit on the adapter's branch that the owner conf
      ```
 
    - who committed it, for what it is worth, after the same `hidden` check on this output (refuse the adapter when it exits 1): `git log --format='%h author=%an <%ae> committer=%cn <%ce> signature=%G? %s' "origin/${base}..${sha}" -- "${adapter}" | hidden`, then the same command without `| hidden` for the owner. Say that these are claims a pusher can set, and that the owner's yes rests on the diff and the commands, not on the names;
-   - what the self-test cannot check: the client's own subcommands and options can still read, write or upload local files or install code, so the owner reads every argument and the yes is the last gate. A tool may read its own settings from the owner's home. No call runs from the checkout. Each call runs, by the real path `outside` printed, from a new empty folder (`scratch=$(mktemp -d)`, then `(cd "${scratch}" && "${resolved}" <the arguments>)`), each placeholder replaced by one argument in single quotes as `adapters.md` says, and the tool takes its repository or host in the command. An adapter that needs the checkout for a call is refused by `strict`. (This is the simpler of the two ways: refuse, and never run from a detached checkout.)
+   - what the self-test cannot check: the client's own options and subcommands can still read, write or upload local files, install code or RUN code (`git clone --config core.hooksPath=hooks ...` and `git config --global core.hooksPath hooks` are examples), so the owner reads every argument and the yes is the last gate. A tool may read its own settings from the owner's home. No call runs from the checkout. Each call runs, by the real path `outside` printed, from its own new empty folder, one fresh `mktemp -d` for each call, never shared (`scratch=$(mktemp -d)`, then `(cd "${scratch}" && "${resolved}" <the arguments>)`), each placeholder replaced by one argument in single quotes as `adapters.md` says, and the tool takes its repository or host in the command. An adapter that needs the checkout for a call is refused by `strict`. (This is the simpler of the two ways: refuse, and never run from a detached checkout.)
 
    Reason: the owner's request names an adapter, not what is in it, and a `Command` line is run with the owner's sign-ins.
 5. Ask whether to run the self-test at that sha. Go on only after the owner's own yes, in a message that comes after this one and answers it. Nothing said before this message counts: not the starting request ("and go ahead"), not an instruction not to ask, not approving a tool permission prompt, and not a yes to another question. A yes to another commit is not a yes: when the file changes, the sha changes, and the question is asked again.
@@ -78,24 +78,24 @@ P=r"\{[A-Za-z0-9_-]+\}"
 S=r"(?:[A-Za-z0-9_,:-]|"+P+")"
 R=r"(?:[A-Za-z0-9_]|"+P+")(?:[A-Za-z0-9_.,:=-]|"+P+")*"
 F=r"(?:[A-Za-z0-9_]|"+P+")(?:[A-Za-z0-9_.,:-]|"+P+")*"
-T=re.compile("|".join([P,r"--?[A-Za-z0-9][A-Za-z0-9-]*(?:="+r"(?:[A-Za-z0-9_.,:-]|"+P+")+)?",r"(?:[A-Za-z0-9_.]|"+P+")(?:[A-Za-z0-9_.,:=-]|"+P+")*",F+"(?:/"+R+")+",r"https://[A-Za-z0-9_.{}/-]+"]))
+T=re.compile("|".join([P,r"--?[A-Za-z0-9][A-Za-z0-9-]*(?:="+r"(?:[A-Za-z0-9_,:-]|"+P+")(?:[A-Za-z0-9_.,:-]|"+P+")*)?",r"(?:[A-Za-z0-9_]|"+P+")(?:[A-Za-z0-9_.,:=-]|"+P+")*",F+"(?:/"+R+")+",r"https://[A-Za-z0-9_.{}/-]+"]))
 Z=re.compile(r"^(env|xargs|sudo|timeout|nohup|nice|time|exec|command|eval|source|make|just|npx|bunx|uvx|uv|pipx|npm|pnpm|yarn|bun|deno|go|sh|bash|zsh|dash|ksh|fish|python3?|node|perl|ruby)$")
-O=re.compile(r"^-c$|^--exec|^--eval|proxycommand|localcommand|sshcommand|alias\.|upload-pack|receive-pack|pager|editor",re.I)
+O=re.compile(r"^-c$|^--exec|^--eval|proxycommand|localcommand|sshcommand|alias|upload-pack|receive-pack|pager|editor|config|hookspath|fsmonitor|credential|knownhostscommand|extension",re.I)
 bad=[]; prog=[]; sec=""
 for n,l in enumerate(L,1):
   if l.startswith("## "): sec=l[3:]
-  m=re.fullmatch(r"\d+\. Command: (.*)",l)
+  m=re.fullmatch(r"[0-9]+\. Command: (.*)",l)
   if m:
     if not A: continue
     w=m[1].split(" ")
-    if w[0] in A and not Z.match(w[0]) and not (w[0]=="docker" and "compose" in w) and all(T.fullmatch(x) for x in w[1:]) and not any(O.search(x) for x in w[1:]): prog.append((w[0],n))
+    if w[0] in A and not Z.match(w[0]) and not (w[0]=="docker" and ("compose" in w or "run" in w or "exec" in w)) and all(T.fullmatch(x) for x in w[1:]) and not any(O.search(x) for x in w[1:]): prog.append((w[0],n))
     else: bad.append(n)
-  elif l[:1].isspace() or re.search(r"\x60{3}|~{3}|</?[A-Za-z][^>]*>|(?i:command)\W{0,4}:|(?i:(needs?|runs? (in|from)|from) the (checkout|working tree|repo root))",l) or (sec!="Setup" and re.match(r"\d+\. ",l) and not re.match(r"\d+\. (Command|Result|Failures|Refusal): ",l)) or any("\x60"+w+" " in l for w in A): bad.append(n)
+  elif l[:1].isspace() or re.search(r"\x60{3}|~{3}|</?[A-Za-z][^>]*>|(?i:command)\W{0,4}:|(?i:(needs?|runs? (in|from)|from) the (checkout|working tree|repo root))",l) or (sec!="Setup" and re.match(r"[0-9]+\. ",l) and not re.match(r"[0-9]+\. (Command|Result|Failures|Refusal): ",l)) or any("\x60"+w+" " in l for w in A): bad.append(n)
 if bad: print("refused lines:",bad,file=sys.stderr)
 for w,n in prog: print(w+"\t"+str(n))
 sys.exit(1 if bad else 0)'; }
 real() { python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
-outside() { git rev-parse --show-toplevel >/dev/null 2>&1 || return 1; found=$(command -v -- "$1"); case "${found}" in /*) ;; *) return 1;; esac; resolved=$(real "${found}") || return 1; where=$(dirname "${resolved}"); if tree=$(git -C "${where}" rev-parse --is-inside-work-tree 2>&1); then git -C "${where}" check-ignore -q -- "${resolved}" || return 1; else case "${tree}" in *"not a git repository"*) ;; *) return 1;; esac; fi; printf '%s\n' "${resolved}"; }
+outside() { git rev-parse --show-toplevel >/dev/null 2>&1 || return 1; mine=$(git rev-parse --path-format=absolute --git-common-dir) || return 1; mine=$(real "${mine}"); found=$(command -v -- "$1"); case "${found}" in /*) ;; *) return 1;; esac; resolved=$(real "${found}") || return 1; where=$(dirname "${resolved}"); if tree=$(git -C "${where}" rev-parse --is-inside-work-tree 2>&1); then theirs=$(git -C "${where}" rev-parse --path-format=absolute --git-common-dir) || return 1; [ "$(real "${theirs}")" = "${mine}" ] && return 1; git -C "${where}" check-ignore -q -- "${resolved}" || return 1; else case "${tree}" in *"not a git repository"*) ;; *) return 1;; esac; fi; printf '%s\n' "${resolved}"; }
 outsideall() { sort -u | while IFS= read -r program; do outside "${program}" || { echo "refused: ${program}" >&2; return 1; }; done; }
 ```
 
