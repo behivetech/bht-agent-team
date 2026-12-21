@@ -2048,7 +2048,7 @@ class Installer(unittest.TestCase):
         self.assertIn("claude plugin marketplace add behivetech/bht-agent-team#v", install)
         self.assertNotIn("npx @behivetech/agent-team", install)
         guide = self.text("docs/installing.md")
-        self.assertLess(guide.index("claude plugin marketplace add behivetech/bht-agent-team"), guide.index("npx @behivetech/agent-team init"))
+        self.assertLess(guide.index("claude plugin marketplace add behivetech/bht-agent-team"), guide.index("npx @behivetech/agent-team@<version> init"))
         self.assertIn("## A repo's own copy (with the extras plugin's installer)", guide)
         # The installer is the extras plugin's: no guide of the core plugin names its command (#29).
         for guide in sorted(GUIDES.glob("*.md")):
@@ -2098,7 +2098,8 @@ class Updates(unittest.TestCase):
             self.assertEqual(list(json.loads(r.stdout)), ["systemMessage"])  # shown to the person; nothing goes to Claude
             self.assertIn(self.newer()[1:] + " is available", message)
             self.assertIn(f"you have {self.current()}", message)
-            self.assertIn("npx @behivetech/agent-team@latest update", message)
+            self.assertIn(f"npx @behivetech/agent-team@{self.newer()[1:]} update", message)
+            self.assertNotIn("@latest", message)
             self.assertNotIn("\n", message)
             again = self.hook(home, [self.newer()])
             self.assertEqual((again.returncode, again.stdout), (0, ""))
@@ -2178,7 +2179,8 @@ class Updates(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             message = json.loads(r.stdout)["systemMessage"]
             self.assertIn("you have 0.1.0", message)
-            self.assertIn("npx @behivetech/agent-team@latest init --update", message)
+            self.assertIn("npx @behivetech/agent-team@99.0.0 init --update", message)
+            self.assertNotIn("@latest", message)
 
     def test_the_notice_is_not_a_core_hook_and_never_updates(self):
         # It needs python3 and the network, so the core plugin does not wire it (issue #28). The script stays
@@ -2211,7 +2213,7 @@ class Updates(unittest.TestCase):
         self.assertIn("`docs/updating.md`", self.text("README.md"))
         updating = self.text("docs/updating.md")
         section = updating[updating.index("## Updating"):updating.index("## Staying on version 2")]
-        for phrase in ["npx @behivetech/agent-team@latest update", "Nothing updates on its own", "pinned to a release tag", "`v<version>` tag",
+        for phrase in ["npx @behivetech/agent-team@<version> update", "Nothing updates on its own", "pinned to a release tag", "`v<version>` tag",
                        "claude plugin marketplace add behivetech/bht-agent-team#v<version>"]:
             self.assertIn(phrase, section, phrase)
         self.assertIn("## Releasing (the owner)", updating)
@@ -2252,10 +2254,10 @@ class GoPublic(unittest.TestCase):
             self.assertIn(phrase, need, phrase)
         self.assertIn("https://www.behivetech.com/contact", readme)
         guide = self.text("docs/installing.md") + self.text("docs/updating.md")
-        for phrase in ["npx @behivetech/agent-team verify", "init --update", "npx @behivetech/agent-team init",
+        for phrase in ["npx @behivetech/agent-team@<version> verify", "init --update", "npx @behivetech/agent-team@<version> init",
                        "`BHT_PROJECT_TOKEN`", "## What you can skip", "**Codex.**", "**Figma.**", "**Vercel.**", "**Cloud sessions.**",
                        "## New to Claude Code?", "Claude desktop app", "VS Code extension", "## Your computer or the cloud",
-                       "npx @behivetech/agent-team@latest update"]:
+                       "npx @behivetech/agent-team@<version> update"]:
             self.assertIn(phrase, guide, phrase)
         self.assertLess(guide.index("Claude desktop app"), guide.index("VS Code extension"))
 
@@ -2679,6 +2681,23 @@ class IssueLabelsScript(unittest.TestCase):
         self.assertIn('GATES="design-approved contract-approved"', find_script("issue-labels.sh").read_text())
         for gate in gates:
             r, calls = self.labels("--add", gate)
+            self.assertEqual((r.returncode, calls), (3, []), gate)
+
+    def test_check_makes_every_refusal_and_never_calls_gh(self):
+        # create-issue runs --check before the issue exists, so a gate label never rides a creation call.
+        for label in ("design-approved", "Contract-Approved ", "ok%2fbad", "a?b"):
+            r, calls = self.labels("--add", label, issue="--check")
+            self.assertNotEqual(r.returncode, 0, label)
+            self.assertEqual(calls, [], label)
+        r, calls = self.labels("--add", "ready", "--add", "needs-design", issue="--check")
+        self.assertEqual((r.returncode, calls), (0, []), r.stderr)
+        r, calls = self.labels("--add", "ready", issue="--check", repo="other/repo")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(calls, [])
+
+    def test_the_gh_form_of_the_seams_writes_labels_through_this_script_only(self):
+        for gate in ("design-approved", "contract-approved"):
+            r, calls = self.labels("--add", "in-review", "--add", gate)
             self.assertEqual((r.returncode, calls), (3, []), gate)
 
     def test_a_labels_file_can_add_a_gate_and_can_never_lift_one(self):

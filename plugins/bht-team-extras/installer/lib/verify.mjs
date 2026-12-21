@@ -17,7 +17,8 @@ import { AGENTS_DIR, HOOK_RUNNER, IMPORT_LINE, LOG_DIR, NS, PACKAGE_NAME, SKILL_
  * git ignores, runs the hooks on files inside them, and removes them again. `passing` has a lint
  * command that accepts the file; `failing` has one that refuses it. Both commands are shell built-ins,
  * so the check needs no linter. `passing` also gets a copy of run-hook.sh with no hook script beside
- * it, which is what a broken copy looks like.
+ * it, which is what a broken copy looks like. The lint hook runs a profile's command only when git has it
+ * committed and unchanged, so each stand-in is a one-commit git repo of its own (removed whole afterwards).
  */
 const SAMPLE = `${LOG_DIR}/verify-sample`;
 const profileWith = (lintFile) => `${JSON.stringify({ version: 2, commands: { lintFile } }, null, 2)}\n`;
@@ -37,10 +38,19 @@ const makeSample = (system, root) => {
   const dirs = [join(passing, "src"), brokenScripts, join(failing, ".claude"), join(failing, "src")];
   dirs.forEach((dir) => system.makeDir(dir));
   files.forEach(([path, text]) => system.write(path, text));
+  // The profile is committed, as the lint hook requires of a profile whose command it runs.
+  for (const dir of [passing, failing]) {
+    const git = (...args) => system.capture("git", ["-C", dir, "-c", "user.name=agent-team verify", "-c", "user.email=verify@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args]);
+    git("init", "-q");
+    git("add", "-f", ".claude/bht-profile.json");
+    git("commit", "-q", "--no-verify", "-m", "sample");
+  }
   // Deepest first, so each folder is empty by the time it is removed.
   const brokenLogs = join(passing, NS, "logs");
   const emptied = [brokenScripts, brokenLogs, join(passing, NS), join(passing, ".claude"), join(passing, "src"), passing, join(failing, ".claude"), join(failing, "src"), failing, base];
   const remove = () => {
+    // The sample repos' own .git folders go first (a no-op where the system cannot remove a tree).
+    [passing, failing].forEach((dir) => system.removeTree?.(join(dir, ".git")));
     [...files.map(([path]) => path), join(brokenLogs, "hooks.log")].forEach((path) => system.remove(path));
     emptied.forEach((dir) => system.removeDir(dir));
   };
@@ -231,7 +241,7 @@ export const verify = async (flags, system) => {
   const root = top.status === 0 ? top.stdout.trim() : null;
   const manifest = root ? readManifest(system, root) : null;
   if (!manifest) {
-    system.error(`agent-team verify: ${root ? "this repo doesn't carry the team yet" : "this folder isn't a git repository"}. Run \`npx ${PACKAGE_NAME} init\` first.\n\n${CONTACT}`);
+    system.error(`agent-team verify: ${root ? "this repo doesn't carry the team yet" : "this folder isn't a git repository"}. Run \`npx ${PACKAGE_NAME}@<version> init\` first.\n\n${CONTACT}`);
     return 1;
   }
   log(`Checking the agent team (${PACKAGE_NAME} ${manifest.version}) in ${root}.\n`);
@@ -250,6 +260,6 @@ export const verify = async (flags, system) => {
     });
     log("");
   }
-  log(failed === 0 ? `All checks passed. Next: .claude/bht/GETTING-STARTED.md.` : `${failed} check${failed > 1 ? "s" : ""} failed. \`npx ${PACKAGE_NAME}@latest init --update\` restores the team's files.\n\n${CONTACT}`);
+  log(failed === 0 ? `All checks passed. Next: .claude/bht/GETTING-STARTED.md.` : `${failed} check${failed > 1 ? "s" : ""} failed. \`npx ${PACKAGE_NAME}@${manifest.version} init --update\` restores the team's files.\n\n${CONTACT}`);
   return failed === 0 ? 0 : 1;
 };

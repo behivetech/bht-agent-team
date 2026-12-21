@@ -10,9 +10,10 @@ The one line goes to the person as `systemMessage`; nothing is added to Claude's
 import json, os, pathlib, re, sys, time, urllib.request
 
 TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page=100"
-UPDATE_COMMAND = "npx @behivetech/agent-team@latest update"
+# {version} is the newest release the notice found: the command names that exact version, never @latest.
+UPDATE_COMMAND = "npx @behivetech/agent-team@{version} update"
 # A repo that carries its own copy (`agent-team init`) updates it with init --update, through a pull request.
-REPO_COPY_COMMAND = "npx @behivetech/agent-team@latest init --update"
+REPO_COPY_COMMAND = "npx @behivetech/agent-team@{version} init --update"
 # A new major release changes how a repo is set up, so its notice says so and points at what to do afterwards.
 CHANGELOG_URL = "https://github.com/behivetech/bht-agent-team/blob/main/CHANGELOG.md"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
@@ -90,7 +91,7 @@ def notice(current, newest, command):
     if newest[0] > current[0]:
         line += (f"It is a new major version, which changes how the team works and is set up: read its changelog entry "
                  f"before you update ({CHANGELOG_URL}), and after updating run the team's setup once in every repo that uses it. ")
-    return line + f"To see what's new and update: {command}"
+    return line + f"To see what's new and update (after the provenance check in docs/updating.md): {command.format(version=new)}"
 
 
 def main(env=os.environ):

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { EXTRAS_ROOT } from "../lib/run.mjs";
+import { EXTRAS_ROOT, PACKAGE_ROOT } from "../lib/run.mjs";
 
 const BIN = join(EXTRAS_ROOT, "installer", "bin", "agent-team.mjs");
 const REMOTE = "https://github.com/acme/app.git";
@@ -78,6 +78,10 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
   assert.equal(spawnSync("git", ["--git-dir", bare, "rev-parse", "--verify", "--quiet", "refs/heads/bht/agent-team"]).status, 0);
   assert.match(calls(), /gh api repos\/acme\/app\/labels -f name=in-progress/);
   assert.match(calls(), /gh pr create --repo acme\/app --base main --head bht\/agent-team --title chore: add the BEhive Tech agent team/);
+  // The copy says which commit of the plugin its files came from (#107): this test runs from a checkout, so git names it.
+  const manifest = JSON.parse(readFileSync(join(repo, ".claude", "bht", "manifest.json"), "utf8"));
+  assert.match(manifest.source?.commit ?? "", /^[0-9a-f]{40}$/, "manifest.json must name the plugin commit the files came from");
+  assert.equal(manifest.source.commit, spawnSync("git", ["-C", PACKAGE_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim());
   const body = readFileSync(join(repo, ".git", "BHT_PR_BODY.md"), "utf8");
   assert.match(body, /\| Hook \| Fires \| What it does \| Reads \| Writes \| Network \| Secrets \|/);
   assert.match(body, /### Uninstall\nRevert this commit/);
@@ -121,5 +125,5 @@ test("verify in a repo without the team says to run init", () => {
   const { run } = setUp();
   const result = run("verify");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /doesn't carry the team yet\. Run `npx @behivetech\/agent-team init` first/);
+  assert.match(result.stderr, /doesn't carry the team yet\. Run `npx @behivetech\/agent-team@<version> init` first/);
 });

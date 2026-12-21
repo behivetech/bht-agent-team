@@ -57,6 +57,8 @@ export const system = {
   write: (path, text) => writeFileSync(path, text),
   makeDir: (path) => mkdirSync(path, { recursive: true }),
   remove: (path) => rmSync(path, { force: true }),
+  // Removes a folder and everything in it. Only for a folder the installer made itself (verify's samples).
+  removeTree: (path) => rmSync(path, { recursive: true, force: true }),
   // Removes a folder only while it's empty.
   removeDir: (path) => {
     try {

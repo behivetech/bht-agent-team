@@ -19,7 +19,7 @@ Replace `<version>` with the release you want, such as `3.0.0`.
 | `scripts/project-sync.py` | GitHub Project placement; setup copies it to a repo as `.github/bht-project-sync.py` for cloud sessions |
 | `scripts/npm-publish-batches.sh`, `npm-trust-all.sh`, `npm-workspace-packages.py` | the npm-publishing skill's helpers, for npm, pnpm, yarn and bun workspaces (the Python file lists the packages and the manager for both) |
 | `scripts/setup-project.sh`, `run-hook.sh`, `issue-labels.sh` | the installer's repo refresh, the hook runner and the label script |
-| `scripts/update-notice.sh`, `update-notice.py` | the version 2 update notice, no longer hooked |
+| `scripts/update-notice.sh`, `update-notice.py` | the version 2 update notice, no longer hooked and not copied into a repo by `init` (nothing there would run it) |
 | `skills/extras-scripts/` | where these scripts are, for the core plugin's agents and skills (`bht-team-extras:extras-scripts`) |
 | `installer/` | the `npx @behivetech/agent-team` installer and its tests; the npm package is built from the repository's root `package.json` |
 | `cloud/` | the cloud environment's setup script and notes |
@@ -28,11 +28,11 @@ The installer reads the core plugin's agents, skills, hooks and templates from t
 
 ## The installer
 
-`npx @behivetech/agent-team init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@latest update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. The repository's `docs/installing.md` and `docs/updating.md` cover both.
+`npx @behivetech/agent-team@<version> init` copies the team into a repo's `.claude/` folder through one pull request, `npx @behivetech/agent-team@<version> update` moves the core plugin to a new release (and the extras plugin too, only when it is already installed) and refreshes the repo, and `init --update` refreshes a repo's own copy. `<version>` is an exact version (the newest tag on `main`), never `@latest`: `npx` runs whatever npm serves at that moment, even for `--dry-run`. The repository's `docs/updating.md` says how to check a version before running it, and `docs/installing.md` and `docs/updating.md` cover both commands.
 
 ## A copy of the team in the repo, for cloud sessions
 
-Cloud sessions don't load plugins from your computer, so a repo that runs there carries its own copy of the team. One command makes it: `npx @behivetech/agent-team init`, in the repo's folder. It opens a pull request with the team's files, the bht-cli tool server (cloud sessions need it to put issues in a GitHub Project) and its entry in `.mcp.json`; merge it. After a new release, `npx @behivetech/agent-team@latest init --update` refreshes the copy through a pull request of its own.
+Cloud sessions don't load plugins from your computer, so a repo that runs there carries its own copy of the team. One command makes it: `npx @behivetech/agent-team@<version> init`, in the repo's folder. It opens a pull request with the team's files, the bht-cli tool server (cloud sessions need it to put issues in a GitHub Project) and its entry in `.mcp.json`; merge it. After a new release, `npx @behivetech/agent-team@<version> init --update` refreshes the copy through a pull request of its own.
 
 `init` stops when the `bht-team` or `bht-team-extras` plugin is turned on for the repo or the computer, so nothing loads twice; with `--vendor-anyway` it makes the copy and leaves turning the plugin off to you.
 

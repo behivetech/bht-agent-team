@@ -15,6 +15,26 @@ export const markerPath = ({ env }) => join(env.CLAUDE_CONFIG_DIR || join(env.HO
 
 export const packageVersion = (system) => JSON.parse(system.read(join(PACKAGE_ROOT, "package.json"))).version;
 
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * The plugin commit this copy of the installer was built from, and the release tag on it when there is one:
+ * { commit, tag }, where commit is null when it cannot be told. The published package carries it as `gitHead`
+ * (npm writes that into package.json when it publishes from a git checkout); a checkout of the repo says it
+ * through git. The tag is only named when git shows `v<version>` on that very commit, so a version that was
+ * never tagged records none, and the reviewer's provenance check says what that means.
+ */
+export const sourceOf = (system) => {
+  const manifest = JSON.parse(system.read(join(PACKAGE_ROOT, "package.json")));
+  const fromGit = (args) => {
+    const result = system.capture("git", ["-C", PACKAGE_ROOT, ...args]);
+    return result.status === 0 ? result.stdout.trim() : "";
+  };
+  const commit = COMMIT.test(manifest.gitHead ?? "") ? manifest.gitHead : COMMIT.test(fromGit(["rev-parse", "HEAD"])) ? fromGit(["rev-parse", "HEAD"]) : null;
+  const tag = commit && fromGit(["tag", "--points-at", commit]).split("\n").includes(`v${manifest.version}`) ? `v${manifest.version}` : null;
+  return { commit, tag };
+};
+
 /** Record the installed release. Best effort: a computer where it can't be written still works. */
 export const writeMarker = (system, version) => {
   let written = true;
@@ -56,7 +76,7 @@ const showWhatsNew = (system, installed, version) => {
   const entries = installed === version ? [] : newerThan(changelog, installed);
   if (installed === version) {
     log(`You already have the newest release this command knows about (${version}). Refreshing the setup anyway.`);
-    log("If a session told you a newer one exists, run it as: npx @behivetech/agent-team@latest update");
+    log("If a session told you a newer one exists, run it with that exact version, after the provenance check in docs/updating.md: npx @behivetech/agent-team@<newer version> update");
   } else {
     log(installed ? `Updating the agent team from ${installed} to ${version}. What's new:` : `Updating the agent team to ${version}. In this release:`);
     entries.forEach((entry) => {
@@ -227,20 +247,20 @@ export const update = async (flags, system) => {
     code = 1;
   } else if (found.ok && system.exists(join(found.root, ".claude", "bht-team", "VENDORED"))) {
     // The old vendor script no longer exists: init makes the replacement copy and removes the old one in the same pull request.
-    system.error(`agent-team stopped: this repo carries a copy of the team made by the old vendor script, which update does not touch. Run \`npx @behivetech/agent-team@latest init\`: it shows every change, moves the repo to a copy it can update, and opens a pull request that also removes the old one (docs/updating.md at https://github.com/behivetech/bht-agent-team, "A copy made by the old vendor script").\n\n${CONTACT}`);
+    system.error(`agent-team stopped: this repo carries a copy of the team made by the old vendor script, which update does not touch. Run \`npx @behivetech/agent-team@${version} init\`: it shows every change, moves the repo to a copy it can update, and opens a pull request that also removes the old one (docs/updating.md at https://github.com/behivetech/bht-agent-team, "A copy made by the old vendor script").\n\n${CONTACT}`);
     code = 1;
   } else if (copy) {
     // A repo copy is updated through its own pull request, never in place.
-    log(`This repo carries its own copy of the team (${copy.version}), so update doesn't touch it. To move it to the newest release, run:\n\n  npx @behivetech/agent-team@latest init --update\n\nThat shows every change and opens a pull request for it.`);
+    log(`This repo carries its own copy of the team (${copy.version}), so update doesn't touch it. To move it to the newest release, run:\n\n  npx @behivetech/agent-team@<newest version> init --update\n\nName the exact version (the newest tag on main, after the provenance check in docs/updating.md), never @latest. That shows every change and opens a pull request for it.`);
   } else if (have && compareVersions(have, version) > 0) {
     // An older copy of this command (npx's cache, say) would install and set up an older release over a newer one.
-    system.error(`agent-team stopped: this copy of the command is ${version}, older than the ${have} already installed, so it changed nothing. Run the newest one: npx @behivetech/agent-team@latest update\n\n${CONTACT}`);
+    system.error(`agent-team stopped: this copy of the command is ${version}, older than the ${have} already installed, so it changed nothing. Run the newest one by its exact version (docs/updating.md has the provenance check first): npx @behivetech/agent-team@<newest version> update\n\n${CONTACT}`);
     code = 1;
   } else {
     showWhatsNew(system, have, version);
     const hasPlugin = currentMarketplace(system) !== null;
     if (!hasPlugin) {
-      system.error(`agent-team stopped: the plugin isn't installed on this computer. Run \`npx @behivetech/agent-team init\` instead.\n\n${CONTACT}`);
+      system.error(`agent-team stopped: the plugin isn't installed on this computer. Run \`npx @behivetech/agent-team@${version} init\` instead.\n\n${CONTACT}`);
       code = 1;
     } else {
       log(`\nMoving the plugin in Claude Code to release ${releaseRef(version)}...`);
