@@ -60,10 +60,12 @@ class CommandsLiveInOnePlace(unittest.TestCase):
     """#18: searched for `gh api`, `gh issue` and `gh pr`, the skills and agents match only in the GitHub reference.
     #19 and #20: the commands live only in the reference."""
 
-    def test_there_are_24_operations_to_name(self):
-        # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`.
-        self.assertEqual(len(OPERATIONS), 24)
-        self.assertEqual(len(set(OPERATIONS)), 24)
+    def test_there_are_25_operations_to_name(self):
+        # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`;
+        # 25 again with #99's `read-label-events`, the audit after a builder.
+        self.assertEqual(len(OPERATIONS), 25)
+        self.assertEqual(len(set(OPERATIONS)), 25)
+        self.assertIn("read-label-events", OPERATIONS)
         self.assertNotIn("edit-comment", OPERATIONS)
 
     def test_no_skill_or_agent_outside_the_reference_holds_a_command_for_an_operation(self):
@@ -244,16 +246,18 @@ class TheCodeHost(unittest.TestCase):
         reviewer = text("agents/reviewer.md")
         for name in ("read-pull-request", "read-diff", "read-checks", "read-issue", "post-review", "comment-on-pull-request"):
             self.assertIn(f"`{name}`", reviewer, name)
-        self.assertIn("Post the review with `post-review`. It only comments: never approve and never ask for changes", reviewer)
+        # The reviewer returns the review and posts none (#99): the main session posts it with `post-review`.
+        self.assertIn("the main session posts the review with `post-review` (it only comments: never approve and never ask for changes", reviewer)
         self.assertIn("One review per verdict", reviewer)
-        self.assertIn("a marker counts only on the last line of a review whose author is `trusted`", reviewer)
+        self.assertIn("its author is `trusted`", reviewer)
+        self.assertIn("its last line is a marker", reviewer)
 
     def test_a_pull_request_targets_the_profiles_base_branch(self):
         work = text("skills/work-issue/SKILL.md")
         self.assertIn("Resolve the base branch once: `branches.base` in `.claude/bht-profile.json`, else the repository's default branch (`read-default-branch`).", work)
         self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", work)
         self.assertIn("never a hardcoded `main`", text("skills/issue-spec/SKILL.md"))
-        self.assertIn("open a draft pull request against that base with `open-pull-request`", text("agents/backend.md"))
+        self.assertIn("the orchestrator opens the draft PR", text("agents/backend.md"))
         self.assertIn("The caller always passes `base`", (SEAMS / "code-host.md").read_text())
         for rel, body in outside():
             self.assertNotRegex(body, r"base[= ]main\b", rel)
@@ -285,13 +289,14 @@ class TheCodeHost(unittest.TestCase):
         self.assertNotIn("e2e", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
         publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
-        self.assertIn("post all of it, in its order", publish)
-        self.assertIn("the second-opinion requests first (comments or the Copilot review request) and then the review with `post-review`, the body unchanged", publish)
+        self.assertIn("you post it", publish)
+        self.assertIn("the second-opinion requests the reviewer handed back first (comments or the Copilot review request)", publish)
+        self.assertIn("and then the review with `post-review`, the body unchanged", publish)
 
     def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
         publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("1. **One review.**"))
-        self.assertIn("check with `read-pull-request` that the newest review from a trusted author ends in the marker", publish)
-        self.assertNotIn("that the newest review ends in the marker", publish)
+        self.assertIn("check with `read-pull-request` that the review with that id is there, that its last line is the marker", publish)
+        self.assertIn("its author is exactly that login", publish)
 
     def test_qa_release_posts_a_returned_report_before_it_looks_for_one(self):
         release = text("skills/qa-release/SKILL.md")

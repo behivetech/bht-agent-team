@@ -13,6 +13,7 @@ skills:
   - bht-team:performance-standards
   - bht-team:pii-compliance
   - bht-team:review-lessons
+disallowedTools: Agent, mcp__plugin_bht-team-extras_bht-cli__post_review, mcp__plugin_bht-team-extras_bht-cli__issue_comment, mcp__plugin_bht-team-extras_bht-cli__issue_labels, mcp__plugin_bht-team-extras_bht-cli__project_add_item, mcp__plugin_bht-team-extras_bht-cli__project_set_field, mcp__plugin_bht-team-extras_bht-cli__codex_review, mcp__claude_ai_github__add_issue_comment, mcp__claude_ai_github__add_reply_to_pull_request_comment, mcp__claude_ai_github__update_issue_comment, mcp__claude_ai_github__issue_write, mcp__claude_ai_github__sub_issue_write, mcp__claude_ai_github__create_pull_request, mcp__claude_ai_github__update_pull_request, mcp__claude_ai_github__merge_pull_request, mcp__claude_ai_github__pull_request_review_write, mcp__claude_ai_github__add_comment_to_pending_review, mcp__claude_ai_github__request_copilot_review
 color: cyan
 ---
 
@@ -28,7 +29,7 @@ Before starting, read your memory file and apply its lessons. Then read the issu
 
 Load a skill with the Skill tool, by the name above. Where that tool is not available, read its file: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`, or, in a repo's own copy of the team, the `SKILL.md` in the folder that ends in the skill's name under `.claude/skills/`. In a repo where none applies, load none. If one applies and you could load it neither way, stop and say so in your return: do not build without its rules.
 
-**You post nothing.** No comment, no review, no label, no issue or pull request opened or edited, no body changed: the main session does each of those from what you return (work-issue, "Launch the agent"), and a hook refuses them if you try (`docs/hooks.md`). The main session claims the issue (`in-progress`) before it launches you and opens a draft PR for the head you push, and the review runs on it privately; leave the labels alone. If you cannot proceed, push nothing more and return `blocked` with the reason and the handoff shape (Done, Decisions, Open questions): the main session adds `blocked`, removes `in-progress` and posts it.
+**You post nothing.** No comment, no review, no label, no issue or pull request opened or edited, no body changed: the main session does each of those from what you return (work-issue, "3. Launch the agent, then loop"), and a hook refuses them if you try (`docs/hooks.md`). The main session claims the issue (`in-progress`) before it launches you and opens a draft PR for the head you push, and the review runs on it privately; leave the labels alone. If you cannot proceed, push nothing more and return `blocked` with the reason and the handoff shape (Done, Decisions, Open questions): the main session adds `blocked`, removes `in-progress` and posts it.
 
 ## The design
 

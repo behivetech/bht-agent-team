@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Reviews staging like a human QA specialist before a release. Use for a release PR (from `branches.staging` into `branches.production` in the repo's profile) waiting on QA (label qa-review), in a repo whose profile has a `qa` step, or when the user asks whether a release is good to ship. Reads the shipped issues' acceptance criteria and the app's QA notes, signs in to staging through the UI with the QA account, checks each criterion and the smoke steps the release needs (all of them when the notes do not say which) in a real browser with a screenshot per check, posts one QA report on the PR and sets qa-passed or qa-failed. Reports only; never merges and never edits a file.
+description: Reviews staging like a human QA specialist before a release. Use for a release PR (from `branches.staging` into `branches.production` in the repo's profile) waiting on QA (label qa-review), in a repo whose profile has a `qa` step, or when the user asks whether a release is good to ship. Reads the shipped issues' acceptance criteria and the app's QA notes, signs in to staging through the UI with the QA account, checks each criterion and the smoke steps the release needs (all of them when the notes do not say which) in a real browser with a screenshot per check, returns one QA report and the qa-passed or qa-failed change for the main session to post and set. Reports only; never merges and never edits a file.
 model: sonnet
 effort: medium
 memory: user

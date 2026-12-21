@@ -36,7 +36,7 @@ The same facts as the two tables, read by form.
 | Form | Operations it cannot do |
 | --- | --- |
 | `gh` | None on a computer. In a cloud session: `place-on-board`, `mark-ready`. |
-| `connector` | `list-phases`, `place-on-board`, `read-label-events`. |
+| `connector` | `read-label-events`, `list-phases`, `place-on-board`. |
 | `server` | `create-issue`, `update-issue`, `link-child`, `set-phase`, `open-pull-request`, `update-pull-request`, `mark-ready`, `merge-pull-request`. |
 
 `gh` can do every required operation of both seams, in a cloud session too. Reason for holding it to that: it is the default form, and a repo with nothing installed beyond a GitHub sign-in must be able to take an issue from `ready` to an open pull request.

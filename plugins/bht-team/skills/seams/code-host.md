@@ -84,7 +84,7 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 
 - **Inputs:** `pullRequest`, `body`.
 - **Result:** `id` and `url`. The caller keeps the `id` in its context: within one session a verdict counts only as the review whose id the main session holds (work-issue, "Counting a verdict").
-- **Who calls it:** the main session only (rule 11). A subagent returns the review's text; a hook refuses a subagent that posts one. When the profile's `reviewLogin` names an account, the review is posted as that account, and the caller checks that the author of the posted review is exactly that login (`docs/review-and-compliance.md`, "A separate identity for the closing review").
+- **Who calls it:** the main session only (rule 11). A subagent returns the review's text; a hook refuses a subagent that posts one. When the profile's `reviewLogin` names an account, the person has arranged for the review to be posted as that account (the plugin does not switch sign-ins), and the caller checks that the author of the posted review is exactly that login (`docs/review-and-compliance.md`, "A separate identity for the closing review").
 - **Fails when:** the pull request is closed. The review is always of the kind that only comments. A call that would approve or ask for changes is refused. Reason: approving is a person's step. The implementation adds nothing after the body's last line, because the reviewer's marker must stay the last line to be found again. How many reviews a pull request gets is the caller's rule; the operation posts exactly one per call.
 - **Not supported:** the caller stops and names the operation. A host with no review object does support it: the review is posted as one comment (see `read-pull-request`).
 

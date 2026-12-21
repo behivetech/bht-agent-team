@@ -47,6 +47,7 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | `tracker`, `codeHost` | `github`: plugin 2.x ran on GitHub only. The `origin` remote is shown beside it when it says otherwise. |
 | `github` | The access the session has. |
 | `design` | From `## Design` in `CLAUDE.md`: `Figma: on` with a file link gives `by: agent` and `file`. Anything else gives `none`. |
+| `reviewLogin` | Not proposed: it names a separate account that posts the closing review, and only the owner can say whether there is one (`skills/setup-guides/guides/review-identity.md`). The key is left out. |
 | `secondOpinion` | From `compliance.codexAllowed`, as the table above says: carried only from an explicit answer in a repo with no health data, and asked otherwise. |
 | `e2e.tool` | `playwright` when the profile has an `e2e` object or `commands.e2e`. With neither, `e2e` is `none`. |
 | `qa` | From `## Release and QA` in `CLAUDE.md`: `QA agent: on` with every line filled gives the object. Anything else gives `none`. |
