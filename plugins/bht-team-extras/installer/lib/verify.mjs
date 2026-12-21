@@ -55,6 +55,10 @@ const samples = ({ passing, failing }) => ({
     { project: passing, input: toolInput("PreToolUse", "Edit", join(passing, "eslint.config.js")), expect: 2, what: "blocks an edit to eslint.config.js in a repo set up for the team" },
     { project: passing, input: toolInput("PreToolUse", "Edit", join(passing, "src", "index.ts")), expect: 0, what: "lets an edit to src/index.ts through" },
   ],
+  "guard-subagent-posts.sh": [
+    { project: passing, input: { hook_event_name: "PreToolUse", tool_name: "Bash", agent_id: "a1", agent_type: "reviewer", tool_input: { command: "gh pr review 1 --comment" } }, expect: 2, what: "blocks a subagent that posts a review" },
+    { project: passing, input: { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "gh pr review 1 --comment" } }, expect: 0, what: "lets the main session post a review" },
+  ],
   "lint-on-write.sh": [
     { project: passing, input: toolInput("PostToolUse", "Write", join(passing, "src", "index.ts")), expect: 0, prints: /^$/, what: "runs the profile's lint command on the file just written" },
     { project: failing, input: toolInput("PostToolUse", "Write", join(failing, "src", "index.ts")), expect: 0, prints: /"decision":"block"/, what: "hands a failed lint back to Claude" },

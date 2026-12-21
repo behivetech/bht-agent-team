@@ -1,0 +1,322 @@
+#!/bin/sh
+# PreToolUse on Bash and on the GitHub tools of an MCP server. A subagent never posts a review or a
+# verdict, and never writes a gate label: the main session posts for it, from what it returns, and the
+# owner opens a gate. A builder (backend, frontend) posts nothing at all, in any mode, and edits no
+# issue or pull request body: a builder that edits a Feature's `Merge Story PRs into it:` line could
+# grant a merge. Exit 2 blocks the call and stderr is the reason Claude is given.
+#
+# - It acts only inside a subagent. Claude Code puts `agent_id` and `agent_type` in a hook's input when
+#   the call comes from a subagent and leaves both out in the main session (confirmed by a logging hook
+#   run in a scratch project; docs/hooks.md). The main session is never touched.
+# - It needs no profile: the GitHub sign-in is the same in a repo that has never been set up.
+# - What it refuses, for EVERY subagent: `gh pr review`; a `gh api` (or any call to api.github.com) that
+#   writes to a pull request's reviews; a comment, by `gh`, an API call or a GitHub tool, whose text
+#   carries a verdict marker (`bht-reviewer head=`, `qa-report`), the body read from the command or from
+#   a body file the command names; any write of a gate label (design-approved, contract-approved) or a QA
+#   verdict label (qa-passed, qa-failed), by `gh`, an API call, the issue-labels script or a GitHub tool;
+#   and the tools that post a review.
+# - What it also refuses for a builder: every `gh` call that is not a read, every API call that writes,
+#   and every GitHub tool that writes.
+# - It reads the command as text. It sees a command that is written out: through `sh -c`, `env`, `xargs`,
+#   a quote or a backslash in a word, and a heredoc. It does not see a command built at run time from
+#   pieces, a body piped in from another program, or a program that calls GitHub by itself. A builder
+#   runs Bash as the person who holds the GitHub sign-in, so this is a guardrail, not a wall.
+# - It fails closed for a subagent: when it cannot read the input it names a subagent in, it blocks.
+#   It cannot do that for the main session, and does not try: unreadable input without `agent_id` in it
+#   passes, so a broken hook never stops the person's own work.
+#
+# Needs a POSIX shell, awk and tr. Reads stdin; writes nothing but the reason.
+
+LC_ALL=C
+export LC_ALL
+
+case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
+PREFIX='Blocked by the bht-team subagent guard:'
+
+block() {
+  printf '%s\n' "$PREFIX $1" >&2
+  exit 2
+}
+
+BHT_INPUT=$(cat 2>/dev/null)
+
+# The main session has no agent_id. This one test keeps its cost near nothing; a command that merely
+# quotes the word goes on to the exact test below.
+case $BHT_INPUT in
+  *'"agent_id"'*) ;;
+  *) exit 0 ;;
+esac
+
+REASON_REVIEW='a subagent does not post a review or a verdict. Return the review text to the main session: it posts the review itself and keeps its id, and a review it did not post itself is not a verdict the flow counts (work-issue, "The closing review").'
+REASON_VERDICT='a subagent does not post a comment that carries a verdict marker (bht-reviewer head=, qa-report). Return the text to the main session, which posts it (work-issue, "The closing review").'
+REASON_GATE='a subagent never adds or removes a gate label (design-approved, contract-approved) or a QA verdict label (qa-passed, qa-failed). The owner opens a gate; the main session sets a QA verdict from the report you return. Ask the owner.'
+REASON_BUILDER='a builder (backend, frontend) posts nothing on GitHub in any mode: no comment, review, label, issue or pull request change, and no edit of an issue or pull request body. Return what you would post; the main session posts it from what you return (work-issue, "Launch the agent").'
+
+[ -r "$HERE/_hook-lib.sh" ] || block 'its helper file _hook-lib.sh is missing, so it cannot read this subagent'"'"'s tool call and blocks to be safe.'
+. "$HERE/_hook-lib.sh"
+
+UNREADABLE='it could not read this subagent'"'"'s tool call, so it blocks to be safe.'
+
+bht_json_get agent_id
+case $? in
+  0) ;;
+  3) exit 0 ;;
+  *) block "$UNREADABLE" ;;
+esac
+
+# A builder is backend or frontend, with or without the plugin's name before it. An agent type that
+# is missing or unreadable is treated as a builder: the strict reading is the safe one.
+BUILDER=1
+if bht_json_get agent_type; then
+  case $BHT_VALUE in
+    backend | frontend | *:backend | *:frontend) BUILDER=1 ;;
+    '') BUILDER=1 ;;
+    *) BUILDER=0 ;;
+  esac
+fi
+
+# A subagent's one tool call this large is a file dumped through the shell, which the Write tool is for.
+[ "${#BHT_INPUT}" -le 250000 ] || block 'this tool call is too large for the guard to judge within its time limit, and a guard that times out lets the call through, so it blocks. Write a file with the Write tool, not through the shell.'
+
+bht_json_get tool_name || block "$UNREADABLE"
+TOOL=$BHT_VALUE
+
+# --- a GitHub tool of an MCP server -----------------------------------------------------------------
+case $TOOL in
+  mcp__*)
+    NAME=${TOOL##*__}
+    case $NAME in
+      post_review | pull_request_review_write | add_comment_to_pending_review | create_pending_pull_request_review | submit_pending_pull_request_review)
+        block "$REASON_REVIEW"
+        ;;
+    esac
+    if [ "$BUILDER" = 1 ]; then
+      case $NAME in
+        issue_comment | issue_labels | codex_review | project_add_item | project_set_field | add_issue_comment | add_reply_to_pull_request_comment | \
+          update_issue_comment | issue_write | sub_issue_write | update_issue_status | create_pull_request | update_pull_request | update_pull_request_branch | \
+          merge_pull_request | request_copilot_review | push_files | create_or_update_file | delete_file | create_branch | create_repository | \
+          fork_repository | delete_repository)
+          block "$REASON_BUILDER"
+          ;;
+      esac
+    fi
+    LOW=$(printf '%s' "$BHT_INPUT" | tr 'A-Z' 'a-z')
+    case $NAME in
+      issue_comment | add_issue_comment | add_reply_to_pull_request_comment | update_issue_comment)
+        case $LOW in
+          *'bht-reviewer head='* | *'qa-report'*) block "$REASON_VERDICT" ;;
+        esac
+        ;;
+      issue_labels | issue_write | update_issue_status | update_pull_request | project_set_field)
+        case $LOW in
+          *design-approved* | *contract-approved* | *qa-passed* | *qa-failed*) block "$REASON_GATE" ;;
+        esac
+        ;;
+    esac
+    exit 0
+    ;;
+  Bash) ;;
+  *) exit 0 ;;
+esac
+
+# --- a shell command ----------------------------------------------------------------------------------
+bht_json_get tool_input.command
+case $? in
+  0) ;;
+  3) exit 0 ;;
+  *) block "$UNREADABLE" ;;
+esac
+CMD=$BHT_VALUE
+CWD=
+bht_json_get cwd && CWD=$BHT_VALUE
+
+# One awk pass over the command, a line at a time (the awk that macOS ships splits a long string at
+# newlines, so no string here holds one). It prints one word, review, verdict, gate or builder, for the
+# first thing it refuses, and nothing when the command passes.
+BHT_AWK_COMMAND='
+function gate_in(s,    g) {
+  s = tolower(s)
+  for (g = 1; g <= NG; g++) if (index(s, GATE[g])) return 1
+  return 0
+}
+
+# A body file the segment names: a gate for the marker test, read as far as 400 lines.
+function file_has_marker(path,    line, n, hit) {
+  if (path == "" || path == "-" || index(path, "/dev/") == 1 || index(path, "/proc/") == 1) return 0
+  if (substr(path, 1, 1) != "/" && cwd != "") path = cwd "/" path
+  hit = 0
+  n = 0
+  while (n < 400 && (getline line < path) > 0) {
+    n++
+    line = tolower(line)
+    if (index(line, "bht-reviewer head=") || index(line, "qa-report")) { hit = 1; break }
+  }
+  close(path)
+  return hit
+}
+
+function body_file_marker(a, b,    k, w, cand, p) {
+  for (k = a; k <= b; k++) {
+    w = W[k]
+    cand = ""
+    if (w == "--body-file" || w == "-F" || w == "--input") cand = W[k + 1]
+    else if (index(w, "--body-file=") == 1) cand = substr(w, 13)
+    else if (index(w, "--input=") == 1) cand = substr(w, 9)
+    p = index(cand, "=@")
+    if (p > 0) cand = substr(cand, p + 2)
+    else if (index(w, "=@") > 1) cand = substr(w, index(w, "=@") + 2)
+    if (cand != "" && file_has_marker(cand)) return 1
+  }
+  return 0
+}
+
+# A gate label named where a label is written: the word that follows a label flag, a word that names
+# labels (labels[]=x, .../labels/x), or a word that holds the name beside the word label.
+function label_hit(a, b,    k, w, p) {
+  for (k = a; k <= b; k++) {
+    w = tolower(W[k])
+    if (!gate_in(w)) continue
+    p = (k > a) ? tolower(W[k - 1]) : ""
+    if (index(w, "label") || index(p, "label") || p == "-l") return 1
+  }
+  return 0
+}
+
+function is_write_method(m) { return m == "POST" || m == "PUT" || m == "PATCH" || m == "DELETE" }
+
+function deny(code) { print code; DONE = 1; exit }
+
+# One gh call, its words W[a..b] (the words after gh).
+function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes, key) {
+  j = a
+  while (j <= b && substr(W[j], 1, 1) == "-") { if (W[j] == "-R" || W[j] == "--repo" || W[j] == "--hostname") j++; j++ }
+  group = (j <= b) ? W[j] : ""
+  v = j + 1
+  while (v <= b && substr(W[v], 1, 1) == "-") { if (W[v] == "-R" || W[v] == "--repo") v++; v++ }
+  verb = (v <= b) ? W[v] : ""
+  if (group == "pr" && verb == "review") deny("review")
+  if (group == "api") {
+    m = ""; field = 0; rev = 0; gql = 0
+    for (k = a; k <= b; k++) {
+      w = W[k]
+      if (w == "-X" || w == "--method") m = toupper(W[k + 1])
+      else if (index(w, "-X") == 1 && length(w) > 2 && substr(w, 3, 1) != "-") m = toupper(substr(w, 3))
+      else if (index(w, "--method=") == 1) m = toupper(substr(w, 10))
+      if (w ~ /^-[fF]/ || w ~ /^--(field|raw-field|input)/) field = 1
+      if (index(tolower(w), "/reviews")) rev = 1
+      if (w == "graphql" || w ~ /\/graphql$/) gql = 1
+    }
+    writes = is_write_method(m) || (m == "" && field)
+    if (gql) writes = MUTATION
+    if (writes) {
+      if (rev || (gql && REVMUT)) deny("review")
+      if (label_hit(a, b) || LABELLINE) deny("gate")
+      if (MARKER || body_file_marker(a, b)) deny("verdict")
+      if (BUILDER) deny("builder")
+    }
+    return
+  }
+  if (verb == "comment" && (group == "pr" || group == "issue") && (MARKER || body_file_marker(a, b))) deny("verdict")
+  if ((verb == "edit" || verb == "create" || group == "label") && label_hit(a, b)) deny("gate")
+  if (group == "label" && verb != "list" && verb != "clone") {
+    for (k = a; k <= b; k++) if (gate_in(W[k])) deny("gate")
+  }
+  if (BUILDER && group != "" && substr(group, 1, 1) != "-" && !((group ":" verb) in READ) && !((group ":*") in READ)) deny("builder")
+}
+
+function analyze_segment(a, b,    i, w, inpre, base, k, j) {
+  i = a
+  inpre = 0
+  while (i <= b) {
+    w = W[i]
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { i++; continue }
+    if (w in PRE) { inpre = 1; i++; continue }
+    if (inpre && substr(w, 1, 1) == "-") { i++; continue }
+    break
+  }
+  if (i > b) return
+  base = W[i]
+  sub(/.*\//, "", base)
+  if (base == "gh") analyze_gh(i + 1, b)
+  # The label script of the team, started by name or by a shell: it writes labels, a gate among them.
+  for (k = i; k <= b; k++) {
+    base = W[k]
+    sub(/.*\//, "", base)
+    if (base == "issue-labels.sh" || base == "issue-labels") {
+      for (j = k + 1; j <= b; j++) if (gate_in(W[j])) deny("gate")
+      if (BUILDER) deny("builder")
+    }
+  }
+  # A shell started with -c, -lc and the like runs the words after the flag as a command.
+  for (k = i + 1; k <= b; k++) if (W[k] ~ /^-[A-Za-z]*c$/) { analyze_segment(k + 1, b); break }
+}
+
+BEGIN {
+  NG = split("design-approved contract-approved qa-passed qa-failed", GATE, " ")
+  n = split("env command exec sudo time nohup xargs then do else elif if while until ! builtin nice timeout stdbuf " "ev" "al", P, " ")
+  for (i = 1; i <= n; i++) PRE[P[i]] = 1
+  n = split("pr:view pr:list pr:status pr:diff pr:checks pr:checkout issue:view issue:list issue:status repo:view repo:list run:view run:list run:watch run:download workflow:view workflow:list release:view release:list release:download label:list project:view project:list project:field-list project:item-list ruleset:view ruleset:list ruleset:check auth:status config:get config:list extension:list cache:list alias:list gist:view gist:list secret:list variable:list variable:get search:* browse:* status:* help:* version:* completion:*", R, " ")
+  for (i = 1; i <= n; i++) READ[R[i]] = 1
+  Q = sprintf("%c", 39); DQ = sprintf("%c", 34); BT = sprintf("%c", 96)
+  BUILDER = (builder == 1)
+}
+{ LINE[NR] = $0 }
+END {
+  # The first pass learns what the whole command holds: a marker, a mutation, a label beside a gate
+  # name. A heredoc body is part of the command, so its text counts.
+  for (i = 1; i <= NR; i++) {
+    low = tolower(LINE[i])
+    if (index(low, "bht-reviewer head=") || index(low, "qa-report")) MARKER = 1
+    if (index(low, "mutation")) MUTATION = 1
+    if (index(low, "addpullrequestreview") || index(low, "submitpullrequestreview")) REVMUT = 1
+    if (index(low, "label") && gate_in(low)) LABELLINE = 1
+    if (index(low, "api.github.com") || index(low, "uploads.github.com")) APIHOST = 1
+  }
+  for (i = 1; i <= NR; i++) {
+    t = LINE[i]
+    gsub(Q, "", t); gsub(DQ, "", t); gsub(/\\/, "", t)
+    gsub(BT, " ; ", t)
+    gsub(/[;&|(){}]/, " ; ", t)
+    n = split(t, W, " ")
+    start = 1
+    for (k = 1; k <= n + 1; k++) {
+      if (k == n + 1 || W[k] == ";") {
+        if (k > start) analyze_segment(start, k - 1)
+        start = k + 1
+      }
+    }
+    if (DONE) exit
+  }
+  # A call to the API of GitHub by any program: the host name is in the command, and so is a way to write.
+  if (APIHOST) {
+    for (i = 1; i <= NR; i++) {
+      t = LINE[i]
+      gsub(Q, "", t); gsub(DQ, "", t); gsub(/[(),;]/, " ", t)
+      n = split(t, W, " ")
+      for (k = 1; k <= n; k++) {
+        w = W[k]
+        lw = tolower(w)
+        if (w == "POST" || w == "PUT" || w == "PATCH" || w == "DELETE" || w ~ /^-(d|F|T)$/ || w ~ /^--(data|data-raw|data-binary|data-urlencode|form|json|upload-file|post)/ || lw ~ /(^|[.])(post|put|patch|delete)$/ || w ~ /^-X/) GENW = 1
+      }
+    }
+    if (GENW) {
+      for (i = 1; i <= NR; i++) if (index(tolower(LINE[i]), "/reviews")) deny("review")
+      if (REVMUT) deny("review")
+      if (LABELLINE) deny("gate")
+      if (MARKER) deny("verdict")
+      if (BUILDER) deny("builder")
+    }
+  }
+}
+'
+
+VERDICT=$(printf '%s\n' "$CMD" | awk -v builder="$BUILDER" -v cwd="$CWD" "$BHT_AWK_COMMAND" 2>/dev/null)
+STATUS=$?
+[ "$STATUS" = 0 ] || block "$UNREADABLE"
+case $VERDICT in
+  review) block "$REASON_REVIEW" ;;
+  verdict) block "$REASON_VERDICT" ;;
+  gate) block "$REASON_GATE" ;;
+  builder) block "$REASON_BUILDER" ;;
+esac
+exit 0

@@ -62,7 +62,7 @@ test("--dry-run prints the whole manifest and changes nothing", async () => {
   assert.match(text, /Here is everything init would change in acme\/app/);
   assert.match(text, new RegExp(`add  ${AGENTS_DIR}/bht-reviewer\\.md`));
   assert.match(text, /add  \.claude\/skills\/bht-work-issue\/SKILL\.md/);
-  assert.match(text, /\.claude\/settings\.json: adds 4 hook entries/);
+  assert.match(text, /\.claude\/settings\.json: adds 5 hook entries/);
   assert.match(text, /GitHub labels: creates .*in-progress.*; reuses 1 already there/);
   assert.match(text, /Dry run: nothing was written/);
   assert.deepEqual(wrote(system), []);
@@ -176,7 +176,7 @@ test("a copy made by an earlier release loses its old hook entries when it is up
   const before = { hooks: { SessionStart: [{ matcher: "startup", hooks: [entry(old[0]), entry(old[1])] }], PreToolUse: [{ matcher: "Edit|Write|MultiEdit", hooks: [entry(old[2])] }, { matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }], PostToolUse: [{ matcher: "Edit|Write|MultiEdit", hooks: [entry(old[3])] }, { matcher: "Bash", hooks: [entry(old[4])] }] } };
   const merged = mergeSettings(JSON.stringify(before, null, 2), hookGroups());
   assert.deepEqual(merged.dropped.map((each) => each.split(" ").pop()).sort(), [...old].sort());
-  assert.equal(merged.added.length, 4);
+  assert.equal(merged.added.length, 5);
   const commands = Object.values(JSON.parse(merged.text).hooks).flat().flatMap((group) => group.hooks.map((hook) => hook.command));
   assert.equal(commands.filter((command) => command.startsWith("bash ")).length, 0);
   assert.equal(commands.some((command) => command.includes("update-notice")), false);
@@ -187,7 +187,7 @@ test("a copy made by an earlier release loses its old hook entries when it is up
 test("every hook runs through run-hook.sh", () => {
   const commands = Object.values(hookGroups()).flat().flatMap((group) => group.hooks);
   assert.ok(commands.every((hook) => hook.command.startsWith(`sh "$CLAUDE_PROJECT_DIR/${NS}/scripts/run-hook.sh" `)));
-  assert.deepEqual(commands.map((hook) => hook.command.split(" ").pop()), ["welcome-once.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh"]);
+  assert.deepEqual(commands.map((hook) => hook.command.split(" ").pop()), ["welcome-once.sh", "guard-lint-config.sh", "guard-subagent-posts.sh", "lint-on-write.sh", "filter-test-output.sh"]);
   // No `onFailure: "block"`: Claude Code would then block the edit in a repo that is not set up for the team
   // whenever the wrapper could not start. The wrapper itself fails the guard closed, in a set-up repo only.
   assert.equal(JSON.stringify(hookGroups()).includes("onFailure"), false);

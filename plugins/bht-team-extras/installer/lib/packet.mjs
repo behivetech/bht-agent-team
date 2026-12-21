@@ -20,6 +20,12 @@ export const HOOK_FACTS = {
     writes: LOG,
     network: "None",
   },
+  "guard-subagent-posts.sh": {
+    does: "Inside a subagent only (the main session is never touched, and it needs no profile): blocks posting a review or a verdict comment, and writing a gate label (design-approved, contract-approved) or a QA verdict label, by `gh`, an API call or a GitHub tool. For the builders (backend, frontend) it blocks every other write to GitHub too. A guardrail, not a wall: a builder runs Bash as the person who holds the GitHub sign-in",
+    reads: "The tool name and its input (the Bash command, or a GitHub tool's input) and `agent_id`, `agent_type` and `cwd` from the hook input, and a body file a `gh` command names",
+    writes: LOG,
+    network: "None",
+  },
   "lint-on-write.sh": {
     does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. With no profile or no such command it does nothing`,
     reads: `The path of the file just written (from the hook input) and ${PROFILE}`,
@@ -68,7 +74,7 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     `- Coding standards load from \`${NS}/STANDARDS.md\` through \`.claude/CLAUDE.md\`. The root \`CLAUDE.md\` is not changed.`,
     "",
     "### Hooks",
-    "The hooks are POSIX shell scripts that need a shell with its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. Each runs through `.claude/bht/scripts/run-hook.sh`, which logs each run. Until the repo is set up for the team (`.claude/bht-profile.json` exists, written by the setup step below) the lint-config guard, the lint hook and the test-log hook do nothing. After that the guard fails closed: when its script is missing or breaks, or it cannot read which file an edit is for, it blocks the edit and names the override (`BHT_ALLOW_LINT_CONFIG=1`), because a guard that fails open is no guard. The other hooks fail open: when one breaks it logs one line and lets the action through, because a hook that can only break must not stop the work. A hook that Claude Code cannot start, or cuts off at its time limit, lets the action through.",
+    "The hooks are POSIX shell scripts that need a shell with its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. Each runs through `.claude/bht/scripts/run-hook.sh`, which logs each run. Until the repo is set up for the team (`.claude/bht-profile.json` exists, written by the setup step below) the lint-config guard, the lint hook and the test-log hook do nothing. After that the guard fails closed: when its script is missing or breaks, or it cannot read which file an edit is for, it blocks the edit and names the override (`BHT_ALLOW_LINT_CONFIG=1`), because a guard that fails open is no guard. The other hooks fail open: when one breaks it logs one line and lets the action through, because a hook that can only break must not stop the work. The subagent guard blocks too, but only inside a subagent and in every repo (it needs no profile): when its script is missing or breaks it lets the call through, because a guard that broke would otherwise stop every shell command in the repo. A hook that Claude Code cannot start, or cuts off at its time limit, lets the action through.",
     "",
     ...hookTable(),
     "",

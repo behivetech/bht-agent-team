@@ -1,5 +1,5 @@
 {
-  "description": "Hooks that act only in a repo set up for the team (one with .claude/bht-profile.json) and do nothing anywhere else: block edits to lint and formatter configuration, run the profile's lint command on each file as it is written, and trim a long test log to its failures and summary. Once per computer, the first session after install opens the welcome walkthrough. They need a POSIX shell and its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. They make no network call.",
+  "description": "Hooks that act only in a repo set up for the team (one with .claude/bht-profile.json) and do nothing anywhere else: block edits to lint and formatter configuration, run the profile's lint command on each file as it is written, and trim a long test log to its failures and summary. One hook is the exception, because the GitHub sign-in is the same in every repo: it acts in every repo, only inside a subagent, and stops a subagent from posting a review or a verdict or writing a gate label (a builder from posting anything). Once per computer, the first session after install opens the welcome walkthrough. They need a POSIX shell and its standard tools (awk among them) and nothing else: no python3, node, jq or package manager. They make no network call.",
   "hooks": {
     "SessionStart": [
       {
@@ -22,6 +22,17 @@
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-lint-config.sh\"",
             "timeout": 10,
             "statusMessage": "Checking that this is not a lint config"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__.*(github|bht-cli).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-subagent-posts.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking that a subagent posts no verdict"
           }
         ]
       }
