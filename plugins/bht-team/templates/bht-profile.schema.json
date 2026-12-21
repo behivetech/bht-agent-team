@@ -195,6 +195,35 @@
         }
       ]
     },
+    "scanners": {
+      "description": "The scanners this repo runs, one for each check a tool can own, so the reviewers read a scanner's results in place of doing that check by hand. `none` (the default): the reviewers do every security check by reading the diff, as before. Otherwise an object that names the scanner for each check the repo has one for; a check left out is still done by hand. Read from the base branch like every key, so a pull request cannot switch a check off for itself; a pull request that removes a scanner is flagged and is still reviewed with the scanners the base names. What changes is who does a check, never whether it is done: the security checks stay a rule in every repo. Where a named scanner's result cannot be read in the session, the review says so in one line and does that check by hand. The scanners that GitHub keeps alerts for (`dependabot`, `secret-scanning`, `codeql`) are read with the code host's `read-security-alerts`; a scanner that runs as a CI check (`gitleaks`, `semgrep`, `zizmor`) is read as that check's result, found by the tool's name in the check's name. Naming a scanner turns nothing on: setup offers each one and the owner turns it on.",
+      "oneOf": [
+        { "const": "none", "description": "No scanner is named: the reviewers do every check by hand." },
+        {
+          "type": "object",
+          "description": "The scanner for each check that has one.",
+          "additionalProperties": false,
+          "properties": {
+            "dependencies": {
+              "enum": ["dependabot"],
+              "description": "Known-vulnerable dependency versions. `dependabot`: Dependabot alerts and GitHub's dependency graph (free, on public and private repositories). The reviewers report its alerts for a diff that adds or bumps a dependency, and make no claim of their own about known-vulnerable versions. They still read a new dependency's name, maintainer and install scripts: no scanner judges those."
+            },
+            "secrets": {
+              "enum": ["secret-scanning", "gitleaks"],
+              "description": "Secrets committed to the repository. `secret-scanning`: GitHub secret scanning with push protection (free on a public repository, a paid add-on on a private one). `gitleaks`: the free stand-in, run in CI as a check. The reviewers report open alerts by location and type, never a value. They still check that a secret reaches no client bundle, log or message, which no scanner judges."
+            },
+            "code": {
+              "enum": ["codeql", "semgrep"],
+              "description": "Static analysis of the code for known patterns of injection and unsafe calls. `codeql`: CodeQL code scanning (free on a public repository, a paid add-on on a private one). `semgrep`: the free stand-in, run in CI as a check. The reviewers report its alerts. They still judge what no pattern shows: who may call an entry point, whose record it touches, and where a trust boundary moved."
+            },
+            "workflows": {
+              "enum": ["zizmor"],
+              "description": "Unsafe patterns in the workflow files. `zizmor`: run in CI as a check on a pull request that changes a workflow. The reviewers report its result. They still read what each workflow's token and secrets are for and what starts a deploy. Where `code` is `codeql`, its `actions` analysis reads the same files: that overlap is kept on purpose for the workflow that publishes, and is offered only where the setup guide gives the reason."
+            }
+          }
+        }
+      ]
+    },
     "components": {
       "description": "Where UI components come from. Design, build and review reuse from this source before anything new is built, because a rebuilt component is a second copy to keep in step. Default: `none`, because no agent may install a package the repo did not choose.",
       "anyOf": [
