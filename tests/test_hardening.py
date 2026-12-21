@@ -73,7 +73,7 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
 
     def test_every_file_is_byte_matched_not_kinds_of_file(self):
         for phrase in ("**Every file, not kinds of file:**", "EVERY file under `.claude/bht/scripts/`", "`_hook-lib.sh`, `_node-path.sh` and `_npm-guard.sh`",
-                       "`issue-labels.sh`", "`codex-review.sh` and `.py`", "`npm-publish-batches.sh`", "`npm-trust-all.sh`", "`pq-handshake.sh`",
+                       "`.claude/bht/scripts/issue-labels.sh`", "`codex-review.sh` and `.py`", "`npm-publish-batches.sh`", "`npm-trust-all.sh`", "`pq-handshake.sh`",
                        "`repo-profile.py`", "`setup-project.sh`", "EVERY file under `.claude/bht/mcp/`", "`.claude/bht/templates/bht-profile.schema.json`",
                        "whether or not the PR touches them", "has no source at that commit"):
             self.assertIn(phrase, self.text, phrase)
