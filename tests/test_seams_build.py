@@ -376,7 +376,7 @@ class TheSkillShips(unittest.TestCase):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
         table = CORE[CORE.index("| File | What it holds |"):CORE.index("## Words used here")]
         self.assertEqual(sorted(re.findall(r"^\| `([a-z-]+\.md)` \|", table, re.M)), beside)
-        self.assertEqual(beside, ["adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
+        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")

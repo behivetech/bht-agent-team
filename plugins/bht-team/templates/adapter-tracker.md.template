@@ -1,0 +1,97 @@
+# Tracker adapter: <name>
+
+- Contract: 1
+- Seam: tracker
+- Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo, written in backticks>
+- Credentials: <the environment variable or the connector that holds them; never a value>
+- Reference: <how an issue is written in text, such as PROJ-42>
+- Closing line: <the line in a pull request body that closes the issue on merge, or "none: the owner closes it">
+- Tested: <the date and the tool's version>
+
+## Setup
+
+<what must exist before the first call: the status names, the types, the sign-in>
+
+## read-issue
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+Also: <how a pull request is told from an issue, if this tracker shares its numbering with pull requests; otherwise say that a pull request's number answers "not found">
+
+## list-issues
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+
+## create-issue
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
+
+## update-issue
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
+
+## set-status
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
+
+## comment-on-issue
+
+Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+
+## link-child
+
+Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+
+## list-phases
+
+Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+
+## set-phase
+
+Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+
+## place-on-board
+
+Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
