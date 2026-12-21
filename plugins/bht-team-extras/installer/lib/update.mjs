@@ -15,6 +15,38 @@ export const markerPath = ({ env }) => join(env.CLAUDE_CONFIG_DIR || join(env.HO
 
 export const packageVersion = (system) => JSON.parse(system.read(join(PACKAGE_ROOT, "package.json"))).version;
 
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * The plugin commit this copy of the installer was built from, and the release tag on it when there is one:
+ * { commit, tag }, where commit is null when it cannot be told. npm does not write `gitHead` into a published
+ * package.json; the release workflow sets it before `npm publish` (.github/workflows/release-installer.yml), and
+ * that is where the commit comes from for a published package. Failing that, a checkout of the plugin repo says it
+ * through git, but only when git's top folder is this package's own folder and the plugin folders have no
+ * uncommitted change (a copy of the files that differ from HEAD must not claim HEAD). Anything else is null.
+ * The tag is only named when git shows `v<version>` on that very commit.
+ */
+export const sourceOf = (system) => {
+  const manifest = JSON.parse(system.read(join(PACKAGE_ROOT, "package.json")));
+  const fromGit = (args) => {
+    const result = system.capture("git", ["-C", PACKAGE_ROOT, ...args]);
+    return result.status === 0 ? result.stdout.trim() : "";
+  };
+  const isRepoRoot = () => {
+    const top = fromGit(["rev-parse", "--show-toplevel"]);
+    const own = system.realPath ? system.realPath(PACKAGE_ROOT) : PACKAGE_ROOT;
+    return top !== "" && top === own;
+  };
+  const unchanged = () => {
+    const result = system.capture("git", ["-C", PACKAGE_ROOT, "status", "--porcelain", "--untracked-files=all", "--", "plugins/bht-team", "plugins/bht-team-extras"]);
+    return result.status === 0 && result.stdout.trim() === "";
+  };
+  const head = fromGit(["rev-parse", "HEAD"]);
+  const commit = COMMIT.test(manifest.gitHead ?? "") ? manifest.gitHead : COMMIT.test(head) && isRepoRoot() && unchanged() ? head : null;
+  const tag = commit && fromGit(["tag", "--points-at", commit]).split("\n").includes(`v${manifest.version}`) ? `v${manifest.version}` : null;
+  return { commit, tag };
+};
+
 /** Record the installed release. Best effort: a computer where it can't be written still works. */
 export const writeMarker = (system, version) => {
   let written = true;
@@ -56,7 +88,7 @@ const showWhatsNew = (system, installed, version) => {
   const entries = installed === version ? [] : newerThan(changelog, installed);
   if (installed === version) {
     log(`You already have the newest release this command knows about (${version}). Refreshing the setup anyway.`);
-    log("If a session told you a newer one exists, run it as: npx @behivetech/agent-team@latest update");
+    log("If a session told you a newer one exists, run it with that exact version, after the provenance check in docs/updating.md: npx @behivetech/agent-team@<newer version> update");
   } else {
     log(installed ? `Updating the agent team from ${installed} to ${version}. What's new:` : `Updating the agent team to ${version}. In this release:`);
     entries.forEach((entry) => {
@@ -227,20 +259,20 @@ export const update = async (flags, system) => {
     code = 1;
   } else if (found.ok && system.exists(join(found.root, ".claude", "bht-team", "VENDORED"))) {
     // The old vendor script no longer exists: init makes the replacement copy and removes the old one in the same pull request.
-    system.error(`agent-team stopped: this repo carries a copy of the team made by the old vendor script, which update does not touch. Run \`npx @behivetech/agent-team@latest init\`: it shows every change, moves the repo to a copy it can update, and opens a pull request that also removes the old one (docs/updating.md at https://github.com/behivetech/bht-agent-team, "A copy made by the old vendor script").\n\n${CONTACT}`);
+    system.error(`agent-team stopped: this repo carries a copy of the team made by the old vendor script, which update does not touch. Run \`npx @behivetech/agent-team@${version} init\`: it shows every change, moves the repo to a copy it can update, and opens a pull request that also removes the old one (docs/updating.md at https://github.com/behivetech/bht-agent-team, "A copy made by the old vendor script").\n\n${CONTACT}`);
     code = 1;
   } else if (copy) {
     // A repo copy is updated through its own pull request, never in place.
-    log(`This repo carries its own copy of the team (${copy.version}), so update doesn't touch it. To move it to the newest release, run:\n\n  npx @behivetech/agent-team@latest init --update\n\nThat shows every change and opens a pull request for it.`);
+    log(`This repo carries its own copy of the team (${copy.version}), so update doesn't touch it. To move it to the newest release, run:\n\n  npx @behivetech/agent-team@<newest version> init --update\n\nName the exact version (the newest tag on main, after the provenance check in docs/updating.md), never @latest. That shows every change and opens a pull request for it.`);
   } else if (have && compareVersions(have, version) > 0) {
     // An older copy of this command (npx's cache, say) would install and set up an older release over a newer one.
-    system.error(`agent-team stopped: this copy of the command is ${version}, older than the ${have} already installed, so it changed nothing. Run the newest one: npx @behivetech/agent-team@latest update\n\n${CONTACT}`);
+    system.error(`agent-team stopped: this copy of the command is ${version}, older than the ${have} already installed, so it changed nothing. Run the newest one by its exact version (docs/updating.md has the provenance check first): npx @behivetech/agent-team@<newest version> update\n\n${CONTACT}`);
     code = 1;
   } else {
     showWhatsNew(system, have, version);
     const hasPlugin = currentMarketplace(system) !== null;
     if (!hasPlugin) {
-      system.error(`agent-team stopped: the plugin isn't installed on this computer. Run \`npx @behivetech/agent-team init\` instead.\n\n${CONTACT}`);
+      system.error(`agent-team stopped: the plugin isn't installed on this computer. Run \`npx @behivetech/agent-team@${version} init\` instead.\n\n${CONTACT}`);
       code = 1;
     } else {
       log(`\nMoving the plugin in Claude Code to release ${releaseRef(version)}...`);

@@ -4,6 +4,7 @@ import { main } from "../lib/cli.mjs";
 import { HOOK_FACTS, hookTable, prBody } from "../lib/packet.mjs";
 import { buildPlan, mergeSettings } from "../lib/plan.mjs";
 import { AGENTS_DIR, MANIFEST, NS, agentNames, gettingStarted, hookGroups, hookList, labels, sha256, skillNames, teamFiles } from "../lib/team.mjs";
+import { PACKAGE_ROOT } from "../lib/run.mjs";
 import { fakeSystem, READY } from "./helpers.mjs";
 
 /** A repo on GitHub, on its default branch, with nothing of the team in it yet. */
@@ -317,7 +318,7 @@ test("a repo with an older copy of the team is pointed at --update, and an unkno
   assert.deepEqual(wrote(older.system), [`/repo/${MANIFEST}`]);
   const newer = await run(["--yes", "--update"], { files: { ...PKG, [`/repo/${MANIFEST}`]: JSON.stringify({ package: "@behivetech/agent-team", version: "99.0.0", files: {} }) } });
   assert.equal(newer.code, 1);
-  assert.match(newer.errors, /newer than this copy of the command.*@latest init/s);
+  assert.match(newer.errors, /newer than this copy of the command.*npx @behivetech\/agent-team@99\.0\.0 init/s);
   const typo = await run(["--dry-rnu", "--yes"]);
   assert.equal(typo.code, 1);
   assert.match(typo.errors, /unknown option --dry-rnu\. Nothing was changed/);
@@ -383,4 +384,71 @@ test("on GitHub, init stops when the default branch can't be read; with no GitHu
   assert.deepEqual(wrote(unreadable.system), []);
   const noGithub = await run(["--yes"], { programs: { ...REPO, "git -C /repo remote get-url origin": { status: 1 } } });
   assert.equal(noGithub.code, 0, noGithub.errors);
+});
+
+// #107: a repo that carries the copy can say which commit of the plugin it came from, and nothing tells it to run @latest.
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const CHECKOUT = (top = PACKAGE_ROOT, changed = "") => ({
+  [`git -C ${PACKAGE_ROOT} rev-parse HEAD`]: { stdout: `${SHA}\n` },
+  [`git -C ${PACKAGE_ROOT} rev-parse --show-toplevel`]: { stdout: `${top}\n` },
+  [`git -C ${PACKAGE_ROOT} status --porcelain`]: { stdout: changed },
+});
+const FROM_COMMIT = (tags = "", checkout = CHECKOUT()) => ({ ...REPO, ...checkout, [`git -C ${PACKAGE_ROOT} tag --points-at ${SHA}`]: { stdout: tags } });
+const recordedSource = (system) => JSON.parse(system.store[`/repo/${MANIFEST}`]).source;
+
+test("init --update records the plugin commit in manifest.json, and the tag when that commit has one", async () => {
+  const untagged = await run(["--yes", "--update"], { programs: FROM_COMMIT() });
+  assert.equal(untagged.code, 0, untagged.errors);
+  assert.deepEqual(recordedSource(untagged.system), { commit: SHA });
+  const tagged = await run(["--yes", "--update"], { programs: FROM_COMMIT("v0.0.1\nv3.1.0\n") });
+  assert.deepEqual(recordedSource(tagged.system), { commit: SHA, tag: "v3.1.0" });
+  // A tag of another version on the commit is not this release's tag.
+  const other = await run(["--yes", "--update"], { programs: FROM_COMMIT("v3.0.1\n") });
+  assert.deepEqual(recordedSource(other.system), { commit: SHA });
+});
+
+test("the git fallback names HEAD only for the plugin repo's own root with unchanged plugin folders", async () => {
+  const other = await run(["--yes", "--update"], { programs: FROM_COMMIT("", CHECKOUT("/somewhere/else")) });
+  assert.deepEqual(recordedSource(other.system), { commit: null }, "a package inside another repo is not that repo's HEAD");
+  const edited = await run(["--yes", "--update"], { programs: FROM_COMMIT("", CHECKOUT(PACKAGE_ROOT, " M plugins/bht-team/scripts/lint-on-write.sh\n")) });
+  assert.deepEqual(recordedSource(edited.system), { commit: null }, "an edited plugin folder does not match HEAD");
+});
+
+test("a package that carries gitHead (the release workflow sets it before publishing) names that commit without git", async () => {
+  const published = JSON.stringify({ ...JSON.parse(fakeSystem().read(`${PACKAGE_ROOT}/package.json`)), gitHead: SHA });
+  const { code, system, errors } = await run(["--yes", "--update"], { files: { ...PKG, [`${PACKAGE_ROOT}/package.json`]: published } });
+  assert.equal(code, 0, errors);
+  assert.equal(recordedSource(system).commit, SHA);
+});
+
+test("when the commit cannot be told, manifest.json says null and the plan says what that costs", async () => {
+  const { code, system, text } = await run(["--yes", "--update"]);
+  assert.equal(code, 0);
+  assert.deepEqual(recordedSource(system), { commit: null });
+  assert.match(text, /could not tell which commit of the plugin it was built from.*provenance check by that tag/s);
+});
+
+test("a copy does not carry the update notice, which no hook runs", () => {
+  const paths = teamFiles().map((file) => file.path);
+  assert.deepEqual(paths.filter((path) => path.includes("update-notice")), []);
+  assert.ok(paths.includes(`${NS}/scripts/lint-on-write.sh`));
+  assert.ok(paths.includes(`${NS}/scripts/issue-labels.sh`), "the repo copy holds the label script the gh form runs");
+  assert.ok(!hookList().some(({ script }) => script.includes("update-notice")));
+});
+
+test("nothing the installer prints or writes tells a repo to run it at @latest", async () => {
+  const everything = [gettingStarted(), ...teamFiles().map((file) => file.content), (await run(["--dry-run"])).text];
+  for (const text of everything) {
+    assert.doesNotMatch(text, /agent-team@latest/);
+  }
+  const help = fakeSystem();
+  await main(["--help"], help);
+  assert.doesNotMatch(help.out.join("\n"), /agent-team@latest/);
+  assert.match(help.out.join("\n"), /agent-team@<version> init/);
+  assert.match(gettingStarted(), /agent-team@<newest version> init --update/);
+  // The file a repo gets names the actual version in its verify command; the docs, with no version, say <version>.
+  assert.match(gettingStarted("3.1.0"), /npx @behivetech\/agent-team@3\.1\.0 verify/);
+  const written = teamFiles("3.1.0").find((file) => file.path.endsWith("GETTING-STARTED.md")).content;
+  assert.match(written, /agent-team@3\.1\.0 verify/);
+  assert.doesNotMatch(written, /agent-team@<version> verify/);
 });

@@ -8,7 +8,7 @@ import { prBody } from "./packet.mjs";
 import { chooseBase, git, openPullRequest } from "./pr.mjs";
 import { CONTACT } from "./run.mjs";
 import { AGENTS_DIR, MANIFEST, NS, PACKAGE_NAME, gettingStarted, labels } from "./team.mjs";
-import { packageVersion } from "./update.mjs";
+import { packageVersion, sourceOf } from "./update.mjs";
 
 export const DEFAULT_BRANCH = "bht/agent-team";
 const NEEDED = ["Node", "git"];
@@ -77,7 +77,7 @@ export const detect = async (system, flags) => {
   const top = system.capture("git", ["-C", system.cwd, "rev-parse", "--show-toplevel"]);
   if (top.status !== 0) {
     return {
-      stop: `This folder isn't a git repository yet, so there's nowhere to put the team. To start one here:\n\n  git init\n  git add -A && git commit -m "First commit"\n  gh repo create <name> --private --source . --push   (optional: puts it on GitHub, so init can open the pull request and add the labels)\n\nThen run \`npx ${PACKAGE_NAME} init\` again.`,
+      stop: `This folder isn't a git repository yet, so there's nowhere to put the team. To start one here:\n\n  git init\n  git add -A && git commit -m "First commit"\n  gh repo create <name> --private --source . --push   (optional: puts it on GitHub, so init can open the pull request and add the labels)\n\nThen run \`npx ${PACKAGE_NAME}@${packageVersion(system)} init\` again.`,
     };
   }
   const root = top.stdout.trim();
@@ -341,7 +341,7 @@ export const init = async (flags, system) => {
   const version = packageVersion(system);
   const recorded = readManifest(system, found.root);
   if (recorded && recorded.version !== version && newer(recorded.version, version)) {
-    system.error(`agent-team stopped: this repo has the team at ${recorded.version}, newer than this copy of the command (${version}). Run \`npx ${PACKAGE_NAME}@latest init\` instead, so the repo isn't moved back.\n\n${CONTACT}`);
+    system.error(`agent-team stopped: this repo has the team at ${recorded.version}, newer than this copy of the command (${version}). Run \`npx ${PACKAGE_NAME}@${recorded.version} init\` (the version the repo has) instead, so the repo isn't moved back.\n\n${CONTACT}`);
     return 1;
   }
   if (recorded && recorded.version !== version && !flags.update) {
@@ -352,7 +352,7 @@ export const init = async (flags, system) => {
   log(`Found: ${[found.repo ? `GitHub repo ${found.repo}` : "no GitHub remote", found.manager ? `package manager ${found.manager}` : "no package.json", found.claudeVersion ? `Claude Code ${found.claudeVersion}` : null, found.existing.length > 0 ? `your ${found.existing.join(", ")}` : null].filter(Boolean).join("; ")}.`);
   found.notes.forEach((note) => log(`Note: ${note}`));
 
-  const plan = buildPlan(system, found.root, { update: flags.update, version });
+  const plan = buildPlan(system, found.root, { update: flags.update, version, source: sourceOf(system) });
   if (plan.entries.some((entry) => entry.path === MANIFEST && entry.action === "skip")) {
     system.error(`agent-team stopped: ${NS}/manifest.json is already there and isn't this team's, so ${NS}/ looks like a folder of your own. Move it, then run this again.\n\n${CONTACT}`);
     return 1;
@@ -411,6 +411,6 @@ export const init = async (flags, system) => {
     log(`\nYou're on the branch ${found.branch} now; \`git switch ${found.base}\` takes you back.`);
   }
   log("\nWhat to do next (also in .claude/bht/GETTING-STARTED.md):\n");
-  log(gettingStarted().split("\n").slice(4).join("\n").trimEnd());
+  log(gettingStarted(version).split("\n").slice(4).join("\n").trimEnd());
   return code;
 };
