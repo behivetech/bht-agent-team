@@ -64,11 +64,21 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
                        "and the text of the clean report", "the text of the security-reviewer's report"):
             self.assertIn(needed, REVIEWER)
 
-    def test_the_publish_pass_posts_the_body_as_text_or_from_a_private_folder(self):
+    def test_the_publish_pass_posts_the_body_as_text_or_on_standard_input_and_never_from_a_file(self):
         for needed in ("Pass the body as text", "`post-review` takes it as its `body` input",
-                       "outside the repo and outside the shared scratchpad", "a fresh private folder (`mktemp -d`)", "post at once and delete it"):
+                       "pass it on standard input (the `gh` form reads `-F body=@-`), so no body file exists",
+                       "never write the review body to a file"):
             self.assertIn(needed, REVIEWER)
-        self.assertNotIn("Write the body to a file and pass the file", REVIEWER)
+        for gone in ("Write the body to a file and pass the file", "mktemp -d", "post at once and delete it", "outside the shared scratchpad"):
+            self.assertNotIn(gone, REVIEWER)
+
+    def test_the_github_row_posts_a_review_body_on_standard_input(self):
+        post_review = next(line for line in GITHUB.splitlines() if line.startswith("| `post-review`"))
+        self.assertIn("-F body=@-`, with the body on standard input", post_review)
+        self.assertIn("so no body file exists", post_review)
+        self.assertNotIn("review.md", post_review)
+        self.assertNotIn("review.md", GITHUB)
+        self.assertIn("except a review's, which `post-review` reads from standard input", (SEAMS / "github.md").read_text())
 
 
 class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
@@ -102,7 +112,7 @@ class TheMergeConditionsAreStatedOnceAndTheTrustRuleIsWhereTheyLive(unittest.Tes
         self.assertIn("GitHub does not say who last edited a body", CODE_HOST)
 
     def test_the_tracker_says_a_missing_association_is_not_trusted(self):
-        self.assertIn("(a missing `author_association` is not trusted)", (SEAMS / "github-tracker.md").read_text())
+        self.assertIn("a missing `author_association` is not trusted", (SEAMS / "github-tracker.md").read_text())
 
 
 class OnlyATrustedAuthorsCommentIsActedOn(unittest.TestCase):
@@ -159,7 +169,7 @@ class AMarkerCountsOnlyFromATrustedAuthorWithTheFullSha(unittest.TestCase):
     def test_the_server_counts_only_a_trusted_author_and_a_full_sha(self):
         self.assertIn("([0-9a-f]{40})", GUARDS)
         self.assertNotIn("{7,40}", GUARDS)
-        self.assertIn("!item.author_association || !TRUSTED.has(item.author_association)", GUARDS)
+        self.assertIn("item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item))", GUARDS)
         self.assertIn("a missing `author_association` is not trusted", GITHUB)
 
     def test_no_other_reader_of_the_marker_is_left(self):
@@ -192,6 +202,97 @@ class OtherStatesAnOutsiderCouldPost(unittest.TestCase):
         self.assertIn("The newest comment from a trusted author is the latest handoff", (SEAMS / "tracker.md").read_text().replace("the newest", "The newest"))
 
 
+class TrustedMeansWriteAccessOrHigher(unittest.TestCase):
+    """GitHub calls a read-only collaborator a collaborator and any member of an organization a member. A verdict, a handoff or a
+    merge permission has to come from someone who can change the repo."""
+
+    def test_the_github_adapter_looks_up_the_permission_for_a_member_and_a_collaborator_and_trusts_the_owner_alone_without_one(self):
+        trusted = next(line for line in GITHUB.splitlines() if line.startswith("- **`trusted`.**"))
+        for needed in ("write access or higher", "`OWNER` is trusted with no lookup", "`MEMBER` and `COLLABORATOR` are trusted only when the collaborator permission says so",
+                       "collaborators/<login>/permission", "its `permission` is `admin` or `write`, or its `role_name` is `maintain`",
+                       "`triage` and `read` do not", "A lookup that fails (refused, not found, a network error) is not trusted",
+                       "a missing `author_association` is not trusted",
+                       "The connector has no tool that reads a collaborator's permission, so in that form only `OWNER` is trusted"):
+            self.assertIn(needed, trusted)
+        self.assertNotIn("when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`", GITHUB)
+
+    def test_the_tracker_and_the_code_host_say_write_access_not_membership(self):
+        tracker = (SEAMS / "github-tracker.md").read_text()
+        self.assertIn("(a missing `author_association` is not trusted", tracker)
+        self.assertIn("write access or higher", tracker)
+        self.assertIn("the connector form trusts only `OWNER`", tracker)
+        self.assertNotIn("is true when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`", tracker)
+        self.assertIn("write access or higher; being a member of an organization is not enough", CODE_HOST)
+
+    def test_the_server_looks_up_a_member_and_a_collaborator_and_trusts_the_owner_without_a_lookup(self):
+        self.assertIn('const NEEDS_LOOKUP = new Set(["MEMBER", "COLLABORATOR"]);', GUARDS)
+        self.assertNotIn('"OWNER", "MEMBER", "COLLABORATOR"', GUARDS)
+        self.assertIn('item.author_association === "OWNER"', GUARDS)
+        trust = (EXTRAS / "mcp" / "src" / "trust.ts").read_text()
+        self.assertIn("collaborators/${encodeURIComponent(login)}/permission", trust)
+        self.assertIn("catch {", trust)
+        pulls = (EXTRAS / "mcp" / "src" / "tools" / "pull-requests.ts").read_text()
+        self.assertIn("reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews)))", pulls)
+
+    def test_the_owner_is_told_who_counts_and_that_the_connector_trusts_the_owner_alone(self):
+        for needed in ("someone who can write to the repository", "a member or a collaborator with write access or higher",
+                       "a read-only collaborator is a collaborator too", "a lookup that fails counts as no",
+                       "which cannot look up a permission, only the owner counts"):
+            self.assertIn(needed, DOC)
+
+
+class AQaReportAndAReviewCountOnlyOnTheFullHead(unittest.TestCase):
+    def test_the_qa_report_is_matched_and_written_with_all_40_characters(self):
+        qa = (CORE / "agents" / "qa.md").read_text()
+        release = (CORE / "skills" / "qa-release" / "SKILL.md").read_text()
+        status = (CORE / "skills" / "status" / "SKILL.md").read_text()
+        self.assertIn("the full 40-character current head sha (compared in full; a short sha never matches)", qa)
+        self.assertIn("### QA report: <release name>, <full 40-character head sha>", qa)
+        self.assertIn("The heading carries the release name and the full 40-character PR head sha", qa)
+        self.assertIn("all 40 characters of the head sha in its heading (a short sha never matches)", release)
+        self.assertIn("carries the full 40-character head sha", release)
+        self.assertIn("all 40 characters of that sha in its heading (a short sha never matches)", status)
+        for name, text in (("qa", qa), ("qa-release", release), ("status", status)):
+            self.assertNotRegex(text, r"(?i)first seven characters|7 characters of the (PR )?head|head sha, 7", name)
+
+    def test_the_docs_say_an_open_release_pull_request_needs_one_qa_rerun(self):
+        self.assertIn("a release pull request that is already open with a report that carries a short commit id needs one QA re-run", DOC)
+        self.assertIn("/qa-release <number>", DOC)
+
+    def test_a_pending_review_is_never_a_verdict_in_any_form(self):
+        pending = next(line for line in GITHUB.splitlines() if line.startswith("- **Pending reviews never count.**"))
+        for needed in ("`PENDING`", "no `submitted_at`", "in every form", "with `gh` and the connector, drop each review whose `state` is `PENDING` or that has no `submitted_at`",
+                       "`pr_context` does so itself"):
+            self.assertIn(needed, pending)
+        self.assertIn("a review its author has not submitted (pending) is left out, and is never a verdict", CODE_HOST)
+
+    def test_the_server_counts_only_a_submitted_review(self):
+        self.assertIn('item.state?.toUpperCase() === "PENDING" || !item.submitted_at', GUARDS)
+        self.assertNotIn("item.state !== undefined || item.submitted_at !== undefined", GUARDS)
+
+    def test_the_changelog_says_what_changed_and_what_to_do(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        entry = text[text.index('- **"Trusted" now means write access, not membership.**'):]
+        entry = entry[:entry.index("\n")]
+        for needed in ("`admin`, `write` or `maintain`", "a lookup that fails does not count", "only the owner counts",
+                       "all 40 characters of the head sha", "standard input", "not a fix round",
+                       "needs one QA re-run (`/qa-release <number>`)"):
+            self.assertIn(needed, entry)
+
+
+class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
+    def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
+        for needed in ("That re-run is not a fix round", "fix rounds are counted from this session's own pushes on the branch",
+                       "never from reports, so the count survives a context summary"):
+            self.assertIn(needed, SKILL)
+
+    def test_the_fix_round_brief_carries_the_findings_text(self):
+        first = next(line for line in SKILL.splitlines() if line.startswith("1. **One fix round**"))
+        for needed in ("the findings' text (the report's must-fix and should-fix items as written, with their root causes) in its brief",
+                       "never only a path or a summary of it"):
+            self.assertIn(needed, first)
+
+
 class TheSecurityReviewerKnowsTheReReviewerRunsAfterIt(unittest.TestCase):
     def test_after_not_beside(self):
         self.assertIn("the `re-reviewer` checks the same fix after you, on your report", SECURITY)
@@ -200,7 +301,7 @@ class TheSecurityReviewerKnowsTheReReviewerRunsAfterIt(unittest.TestCase):
 
 class TheOwnerIsToldWhoTheFlowTrusts(unittest.TestCase):
     def test_the_paragraph(self):
-        for needed in ("anyone can post a review or a comment", "an owner, a member or a collaborator", "Code review limits",
+        for needed in ("anyone can post a review or a comment", "an owner, or a member or a collaborator with write access", "Code review limits",
                        "Limit to users explicitly granted read or higher access", "approving reviews before merge",
                        "the plugin sets none of them"):
             self.assertIn(needed, DOC)

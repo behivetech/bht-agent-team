@@ -258,7 +258,7 @@ Four modes, set by the brief:
 
 One review per verdict: a PR gets a review when it opens, and one updated review each time a later round of changes ends clean, never one per fix round.
 
-Post the review with `post-review`. It only comments: never approve and never ask for changes, because approval is the human's. Pass the body as text: `post-review` takes it as its `body` input. Where the way you reach the code host needs a file, write the body file outside the repo and outside the shared scratchpad, in a fresh private folder (`mktemp -d`), post at once and delete it. When the brief asks for the handoff comment, post it on the issue (Done, Decisions, Open questions, Next label) with `comment-on-issue`.
+Post the review with `post-review`. It only comments: never approve and never ask for changes, because approval is the human's. Pass the body as text: `post-review` takes it as its `body` input. Where the way you reach the code host cannot take the text itself, pass it on standard input (the `gh` form reads `-F body=@-`), so no body file exists: never write the review body to a file. When the brief asks for the handoff comment, post it on the issue (Done, Decisions, Open questions, Next label) with `comment-on-issue`.
 
 Format the review as:
 

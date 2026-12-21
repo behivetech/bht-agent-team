@@ -194,7 +194,7 @@ class Operations(unittest.TestCase):
         self.assertIn("`gh api --paginate repos/{owner}/{repo}/issues/N/events`", row["gh"])
         self.assertIn(f"`repos/<owner>/<repo>/issues/N/events?{PAGED}`", row["server"])
         self.assertIn("the connector has no tool that reads an issue's events, so every `at` is `unknown`", row["connector"])
-        for phrase in ("`trusted` is true when `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`",
+        for phrase in ("`trusted` is true when the author has write access or higher: `OWNER`, or `MEMBER` or `COLLABORATOR` whose collaborator permission says so",
                        "The newest `labeled` event for a label gives `statusAdded` its `at`", "its `editedAt` is its `updated_at`"):
             self.assertIn(phrase, GH_TRACKER, phrase)
 
