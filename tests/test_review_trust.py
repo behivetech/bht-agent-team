@@ -81,8 +81,14 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
         github = (SEAMS / "github.md").read_text()
         self.assertIn("except a review's, which `post-review` reads from standard input", github)
         for needed in ("quoted here-document: `<<'BODY_<16 hex>'`", "`openssl rand -hex 8`", "before the body is composed into the command",
-                       "checked not to appear as a line of the body", "Never an unquoted delimiter", "never a fixed word such as `EOF`",
-                       "the body goes as a parameter and no shell sees it", "its handoff comment"):
+                       "never an unquoted delimiter", "never a fixed word such as `EOF`",
+                       "the body goes as a parameter and no shell sees it", "its handoff comment included",
+                       "**A body or a file any agent writes through the shell**", "every agent, not only the reviewer",
+                       "in an earlier, separate shell call", "written out literally in the delimiter",
+                       "a shell variable in a delimiter word is never expanded, so `<<\"BODY_$D\"` is a fixed string",
+                       "the operator is `<<`, never `<<-`",
+                       "checked not to appear as a line of the body on the text the agent holds, never by passing the body to a command",
+                       "is preferred whenever the session has it"):
             self.assertIn(needed, github)
         for needed in ("quoted here-document with a random delimiter for each post", "`openssl rand -hex 8`", "never an unquoted delimiter, never a fixed word such as `EOF`",
                        "The same holds for the handoff comment"):
@@ -317,12 +323,24 @@ class NoFileStatesTheOldMembershipRule(unittest.TestCase):
         self.assertIn('const WRITE_PERMISSIONS = ["admin", "write"];', GUARDS)
         self.assertIn('const WRITE_ROLES = ["admin", "maintain", "write"];', GUARDS)
 
-    def test_fix_rounds_are_counted_from_the_branchs_commits(self):
-        self.assertIn('which each carry "review round N" in their message', SKILL)
-        self.assertIn("never per session", SKILL)
-        self.assertIn('commits whose message says "review round N"', row("| `in-progress`, the latest private report has must-fix items"))
-        for agent in ("frontend", "backend"):
-            self.assertIn('Put "review round N"', (CORE / "agents" / f"{agent}.md").read_text(), agent)
+    def test_every_mention_of_a_here_document_names_or_points_to_the_random_delimiter_rule(self):
+        files = subprocess.run(["git", "ls-files", "plugins"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        found = 0
+        for name in files:
+            path = ROOT / name
+            if path.suffix != ".md" or not path.is_file():
+                continue
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if re.search(r"(?i)heredoc|here-document", line):
+                    found += 1
+                    self.assertRegex(line, r"random[- ]delimiter|`github\.md`", f"{name}:{number}")
+        self.assertGreater(found, 3)
+
+    def test_every_agent_that_writes_through_the_shell_points_at_the_rule(self):
+        for name in ("pm", "ux", "qa"):
+            self.assertIn("random-delimiter rule in the seams skill's `github.md`", (CORE / "agents" / f"{name}.md").read_text(), name)
+        self.assertIn("random-delimiter rule of the seams skill's `github.md`", (CORE / "skills" / "plan-epic" / "SKILL.md").read_text())
+        self.assertNotIn("with a quoted heredoc in Bash", (CORE / "skills" / "plan-epic" / "SKILL.md").read_text())
 
     def test_the_qa_carry_note_names_the_full_sha(self):
         qa = (CORE / "agents" / "qa.md").read_text()
@@ -332,9 +350,22 @@ class NoFileStatesTheOldMembershipRule(unittest.TestCase):
 
 class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
     def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
-        for needed in ("That re-run is not a fix round", "fix rounds are counted on the branch from the commits of earlier fix rounds",
-                       "so a context summary or a resumed run cannot grant two more"):
+        for needed in ("That re-run is not a fix round.",):
             self.assertIn(needed, SKILL)
+
+    def test_a_fix_round_is_every_push_after_the_reviewed_head_whatever_its_message_says(self):
+        for needed in ("A fix round is every builder push to the branch after the head round 1 reviewed, whatever its commit message says",
+                       "counted only within `origin/<base>..HEAD`", "which you read from your own posted or held review of it",
+                       "a commit in that range that no returned head accounts for counts as a round too",
+                       "count as if both rounds were used and stop for the owner",
+                       "a label for people, never the counter"):
+            self.assertIn(needed, SKILL)
+        self.assertNotIn("which each carry", SKILL)
+        self.assertNotIn("commits whose message says", row("| `in-progress`, the latest private report has must-fix items"))
+        self.assertIn("pushes after the head round 1 reviewed", row("| `in-progress`, the latest private report has must-fix items"))
+        for agent in ("frontend", "backend"):
+            text = (CORE / "agents" / f"{agent}.md").read_text()
+            self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", text, agent)
 
     def test_the_fix_round_brief_carries_the_findings_text(self):
         first = next(line for line in SKILL.splitlines() if line.startswith("1. **One fix round**"))
