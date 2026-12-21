@@ -43,7 +43,7 @@ The `npm-release` environment gate is untouched. After the changes zizmor report
 
 ## Dependabot alerts
 
-Five alerts were open on 2026-12-21, all in `plugins/bht-team-extras/mcp/pnpm-lock.yaml`. Four are closed by updating the lockfile (`pnpm update --depth Infinity vite cross-spawn`, no override): `vite` 8.4.4 (critical, GHSA-p4f5-76q4-ffq7) and `cross-spawn` 7.1.2 (one critical and two high, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). The bundled `mcp/dist/index.js` was rebuilt from the new lockfile.
+Five alerts were open on 2026-12-21, all in `plugins/bht-team-extras/mcp/pnpm-lock.yaml`. Four are closed by updating the lockfile (`pnpm update --depth Infinity vite cross-spawn`, no override): `vite` 8.4.4 (critical, GHSA-p4f5-76q4-ffq7) and `cross-spawn` 7.1.2 (one critical and two high, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). The bundled server (`plugins/bht-team-extras/mcp/dist/index.js`) was rebuilt from the new lockfile.
 
 **One stays open: `esbuild` (low, GHSA-g7r4-m6w7-qqqr).** The lockfile holds esbuild 0.27.7 because `tsup` 8.5.1 declares `esbuild ^0.27.0`, and forcing it onto 0.28 with an override would run `tsup` on a version it does not claim to support. The flaw is a path traversal in `esbuild serve` on Windows; nothing here runs `esbuild serve` (it is a build-time tool for a bundle, never a server). It closes when `tsup` accepts esbuild 0.28.1 or later.
 
