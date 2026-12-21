@@ -214,7 +214,7 @@ class Operations(unittest.TestCase):
         self.assertIn("a status or a phase the tracker does not know", part(detail("list-issues"), "Fails when"))
         for name in ("set-status", "list-issues", "create-issue", "label-pull-request"):
             forms = cells()[name]
-            for form, check in (("gh", "{repo}/labels/<name>`"), ("connector", "`get_label`"), ("server", "<repo>/labels/<name>`")):
+            for form, check in (("gh", '{repo}/labels/<name>"`'), ("connector", "`get_label`"), ("server", "<repo>/labels/<name>`")):
                 if not forms[form].startswith(CANNOT):
                     self.assertIn(check, forms[form], f"{name}, {form}: the name is not checked first")
 
@@ -362,7 +362,7 @@ class GitHub(unittest.TestCase):
         diff = cells()["read-diff"]
         for form in ("gh", "server"):
             self.assertIn("must answer `ahead` or `identical`", diff[form], form)
-        self.assertIn("`git merge-base --is-ancestor <since> FETCH_HEAD` must succeed", diff["connector"])
+        self.assertIn('`git merge-base --is-ancestor "<since>" FETCH_HEAD` must succeed', diff["connector"])
 
     def test_the_owner_and_the_issue_types_are_read_inside_the_implementation(self):
         notes = GH_TRACKER
@@ -373,6 +373,30 @@ class GitHub(unittest.TestCase):
     def test_a_head_filter_names_its_owner(self):
         for form in FORMS:
             self.assertIn("<owner>:<branch>", cells()["list-pull-requests"][form], form)
+
+    def test_no_value_from_the_host_is_pasted_bare_or_in_single_quotes_into_a_shell_command(self):
+        """Every `gh` and `git` command of the two tables: a placeholder that is not the repo's own is in double quotes."""
+        own = {"owner", "repo", "page", "number", "child", "parent", "that id", "draft", "file", "16 hex"}
+        spans = [span for text in (GH_TRACKER, GH_CODE_HOST) for span in named(text) if re.match(r"(gh|git) ", span)]
+        self.assertGreater(len(spans), 40)
+        for span in spans:
+            outside = re.sub(r'"[^"]*"', "", span)
+            outside = re.sub(r"<<'BODY_<16 hex>'", "", outside)
+            self.assertEqual([p for p in re.findall(r"<([^<>]+)>", outside) if p not in own], [], span)
+            self.assertNotIn("title='", span, span)
+
+    def test_a_title_goes_in_a_file_and_the_text_says_how_each_value_is_checked(self):
+        for name, cell in (("create-issue", cells()["create-issue"]["gh"]), ("update-issue", cells()["update-issue"]["gh"]),
+                           ("set-phase", cells()["set-phase"]["gh"]), ("open-pull-request", cells()["open-pull-request"]["gh"]),
+                           ("update-pull-request", cells()["update-pull-request"]["gh"])):
+            self.assertIn("-F title=@title.txt", cell, name)
+        self.assertIn("-F title=@title.txt", GH_TRACKER[GH_TRACKER.index("repos/behivetech/bht-agent-team/issues"):])
+        for needed in ("never in the command line", "`^[A-Za-z0-9._][A-Za-z0-9._/,-]*$`", "no leading `-`", "refused, not repaired",
+                       "a branch name the agent did not make itself", "`gh api` can read only one field from standard input per call"):
+            self.assertIn(needed, GITHUB, needed)
+        self.assertIn("is checked against `^[A-Za-z0-9._][A-Za-z0-9._/-]*$`", ADAPTERS)
+        for name in ("adapter-guide.md", "../../templates/adapter-tracker.md.template", "../../templates/adapter-code-host.md.template"):
+            self.assertIn("checked against a plain pattern", (SKILL / name).read_text(), name)
 
 
 class Rules(unittest.TestCase):
