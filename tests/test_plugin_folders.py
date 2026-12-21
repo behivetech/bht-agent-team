@@ -268,7 +268,7 @@ class ThePluginsMeet(unittest.TestCase):
     def test_the_extras_scripts_skill_names_files_that_are_there(self):
         skill = (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text()
         named = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", skill)
-        self.assertEqual(sorted(named), ["scripts/codex-review.sh", "scripts/issue-labels.sh", "scripts/npm-publish-batches.sh", "scripts/npm-trust-all.sh", "scripts/project-sync.py"])
+        self.assertEqual(sorted(named), ["scripts/codex-review.sh", "scripts/npm-publish-batches.sh", "scripts/npm-trust-all.sh", "scripts/pq-handshake.sh", "scripts/project-sync.py"])
         for rel in named:
             self.assertTrue((EXTRAS / rel).is_file(), rel)
         for path in text_files(CORE):

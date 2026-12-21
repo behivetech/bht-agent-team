@@ -18,6 +18,7 @@ Replace `<version>` with the release you want, such as `3.0.0`.
 | `scripts/repo-profile.py` | the repo profile next to live detection, for the server's `repo_profile` tool; it writes nothing (the profile is the setup-project skill's) |
 | `scripts/project-sync.py` | GitHub Project placement; setup copies it to a repo as `.github/bht-project-sync.py` for cloud sessions |
 | `scripts/npm-publish-batches.sh`, `npm-trust-all.sh`, `npm-workspace-packages.py` | the npm-publishing skill's helpers, for npm, pnpm, yarn and bun workspaces (the Python file lists the packages and the manager for both) |
+| `scripts/pq-handshake.sh` | a report-only check of the TLS key exchange and certificate result each host you name gives this computer; the security-standards skill's post-quantum section points to it |
 | `scripts/setup-project.sh`, `run-hook.sh`, `issue-labels.sh` | the installer's repo refresh, the hook runner and the label script |
 | `scripts/update-notice.sh`, `update-notice.py` | the version 2 update notice, no longer hooked and not copied into a repo by `init` (nothing there would run it) |
 | `skills/extras-scripts/` | where these scripts are, for the core plugin's agents and skills (`bht-team-extras:extras-scripts`) |
