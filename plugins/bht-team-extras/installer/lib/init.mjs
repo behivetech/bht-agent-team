@@ -411,6 +411,6 @@ export const init = async (flags, system) => {
     log(`\nYou're on the branch ${found.branch} now; \`git switch ${found.base}\` takes you back.`);
   }
   log("\nWhat to do next (also in .claude/bht/GETTING-STARTED.md):\n");
-  log(gettingStarted().split("\n").slice(4).join("\n").trimEnd());
+  log(gettingStarted(version).split("\n").slice(4).join("\n").trimEnd());
   return code;
 };

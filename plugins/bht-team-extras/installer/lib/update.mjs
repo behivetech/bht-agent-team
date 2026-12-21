@@ -19,10 +19,12 @@ const COMMIT = /^[0-9a-f]{40}$/;
 
 /**
  * The plugin commit this copy of the installer was built from, and the release tag on it when there is one:
- * { commit, tag }, where commit is null when it cannot be told. The published package carries it as `gitHead`
- * (npm writes that into package.json when it publishes from a git checkout); a checkout of the repo says it
- * through git. The tag is only named when git shows `v<version>` on that very commit, so a version that was
- * never tagged records none, and the reviewer's provenance check says what that means.
+ * { commit, tag }, where commit is null when it cannot be told. npm does not write `gitHead` into a published
+ * package.json; the release workflow sets it before `npm publish` (.github/workflows/release-installer.yml), and
+ * that is where the commit comes from for a published package. Failing that, a checkout of the plugin repo says it
+ * through git, but only when git's top folder is this package's own folder and the plugin folders have no
+ * uncommitted change (a copy of the files that differ from HEAD must not claim HEAD). Anything else is null.
+ * The tag is only named when git shows `v<version>` on that very commit.
  */
 export const sourceOf = (system) => {
   const manifest = JSON.parse(system.read(join(PACKAGE_ROOT, "package.json")));
@@ -30,7 +32,17 @@ export const sourceOf = (system) => {
     const result = system.capture("git", ["-C", PACKAGE_ROOT, ...args]);
     return result.status === 0 ? result.stdout.trim() : "";
   };
-  const commit = COMMIT.test(manifest.gitHead ?? "") ? manifest.gitHead : COMMIT.test(fromGit(["rev-parse", "HEAD"])) ? fromGit(["rev-parse", "HEAD"]) : null;
+  const isRepoRoot = () => {
+    const top = fromGit(["rev-parse", "--show-toplevel"]);
+    const own = system.realPath ? system.realPath(PACKAGE_ROOT) : PACKAGE_ROOT;
+    return top !== "" && top === own;
+  };
+  const unchanged = () => {
+    const result = system.capture("git", ["-C", PACKAGE_ROOT, "status", "--porcelain", "--untracked-files=all", "--", "plugins/bht-team", "plugins/bht-team-extras"]);
+    return result.status === 0 && result.stdout.trim() === "";
+  };
+  const head = fromGit(["rev-parse", "HEAD"]);
+  const commit = COMMIT.test(manifest.gitHead ?? "") ? manifest.gitHead : COMMIT.test(head) && isRepoRoot() && unchanged() ? head : null;
   const tag = commit && fromGit(["tag", "--points-at", commit]).split("\n").includes(`v${manifest.version}`) ? `v${manifest.version}` : null;
   return { commit, tag };
 };

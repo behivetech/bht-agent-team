@@ -303,7 +303,7 @@ export const buildPlan = (system, root, { update = false, version, source = { co
   const entries = [];
   const owned = {};
 
-  for (const file of teamFiles()) {
+  for (const file of teamFiles(version)) {
     const current = read(file.path);
     if (current === null) {
       entries.push({ ...file, action: "create" });
@@ -395,7 +395,7 @@ export const buildPlan = (system, root, { update = false, version, source = { co
   // tell which commit of the plugin the bytes match, and a reviewer can check that commit is on main.
   const recordedSource = { commit: source.commit ?? null, ...(source.tag ? { tag: source.tag } : {}) };
   if (recordedSource.commit === null) {
-    notes.push(`This installer could not tell which commit of the plugin it was built from (its package.json has no gitHead and it is not a git checkout), so ${MANIFEST} records "commit": null and the reviewer's provenance check cannot pass for this copy. Run it from the published package, or from a checkout of the repo.`);
+    notes.push(`This installer could not tell which commit of the plugin it was built from (its package.json has no gitHead, and it is not a clean checkout of the plugin repo), so ${MANIFEST} records "commit": null. A copy from a release that has a tag still passes the reviewer's provenance check by that tag; any other copy cannot. Run it from the published package, or from a clean checkout of the repo.`);
   }
   const manifestText = `${JSON.stringify({ package: PACKAGE_NAME, version, source: recordedSource, files: owned }, null, 2)}\n`;
   const currentManifest = read(MANIFEST);

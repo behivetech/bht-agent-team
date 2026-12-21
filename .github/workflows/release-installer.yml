@@ -88,5 +88,11 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or newer; an exact version, so the release does not change with npm's latest.
       - name: npm new enough for trusted publishing
         run: npm install -g npm@11.20.0
+      # npm does not write gitHead into the published package.json; the installer records it as the copy's source commit,
+      # so it is set here, from the commit the run checked out (read from the environment, not pasted into the script).
+      - name: Record the source commit in the package
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: npm pkg set gitHead="$SOURCE_COMMIT"
       - name: Publish
         run: npm publish
