@@ -141,6 +141,7 @@ The plugin collects nothing and has no server of its own. It acts on your GitHub
 - `docs/review-and-compliance.md`: the review rounds, the compliance doc and the optional second opinion (Codex, Copilot or a command you name).
 - `docs/hooks.md`: what each hook does, and how each fails.
 - `docs/installing.md` and `docs/updating.md`: every way to install and update.
+- `docs/security-checks.md`: which free tool owns each security check on this repository, when it runs, and what it found.
 - `docs/repository-layout.md`: where each part of this repository lives.
 - `CHANGELOG.md`: what changed in each release, and what to do after updating.
 - `LICENSE`: MIT.
