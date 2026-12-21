@@ -2,7 +2,7 @@
 // bare repository on disk, with stand-ins for gh and claude on PATH.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -78,10 +78,17 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
   assert.equal(spawnSync("git", ["--git-dir", bare, "rev-parse", "--verify", "--quiet", "refs/heads/bht/agent-team"]).status, 0);
   assert.match(calls(), /gh api repos\/acme\/app\/labels -f name=in-progress/);
   assert.match(calls(), /gh pr create --repo acme\/app --base main --head bht\/agent-team --title chore: add the BEhive Tech agent team/);
-  // The copy says which commit of the plugin its files came from (#107): this test runs from a checkout, so git names it.
+  // The copy says which commit of the plugin its files came from (#107): this test runs from a checkout, so git names it, but only
+  // when the plugin folders have no uncommitted change (a checkout under edit must not claim HEAD).
   const manifest = JSON.parse(readFileSync(join(repo, ".claude", "bht", "manifest.json"), "utf8"));
-  assert.match(manifest.source?.commit ?? "", /^[0-9a-f]{40}$/, "manifest.json must name the plugin commit the files came from");
-  assert.equal(manifest.source.commit, spawnSync("git", ["-C", PACKAGE_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim());
+  const head = spawnSync("git", ["-C", PACKAGE_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  const top = spawnSync("git", ["-C", PACKAGE_ROOT, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim();
+  const dirty = spawnSync("git", ["-C", PACKAGE_ROOT, "status", "--porcelain", "--untracked-files=all", "--", "plugins/bht-team", "plugins/bht-team-extras"], { encoding: "utf8" }).stdout.trim() !== "";
+  if (top === realpathSync(PACKAGE_ROOT) && !dirty) {
+    assert.equal(manifest.source?.commit, head, "manifest.json must name the plugin commit the files came from");
+  } else {
+    assert.equal(manifest.source?.commit, null, "an edited or nested checkout must not claim HEAD");
+  }
   const body = readFileSync(join(repo, ".git", "BHT_PR_BODY.md"), "utf8");
   assert.match(body, /\| Hook \| Fires \| What it does \| Reads \| Writes \| Network \| Secrets \|/);
   assert.match(body, /### Uninstall\nRevert this commit/);
@@ -100,8 +107,8 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
   assert.match(verify.stdout, /ok {4}Any other hook whose script is missing lets the action through \(fails open\)/);
   assert.match(verify.stdout, /All \d+ labels exist in acme\/app/);
   const log = readFileSync(join(repo, ".claude", "bht", "logs", "hooks.log"), "utf8");
-  assert.match(log, /guard-lint-config\.sh\tPreToolUse\tEdit\t[^\t]*\/verify-sample\/passing\/eslint\.config\.js\t2\tblocked\n/);
-  assert.match(log, /lint-on-write\.sh\tPostToolUse\tWrite\t[^\t]*\/verify-sample\/failing\/src\/index\.ts\t0\tok\n/);
+  assert.match(log, /guard-lint-config\.sh\tPreToolUse\tEdit\t[^\t]*\/agent-team-verify-[^\t]*\/passing\/eslint\.config\.js\t2\tblocked\n/);
+  assert.match(log, /lint-on-write\.sh\tPostToolUse\tWrite\t[^\t]*\/agent-team-verify-[^\t]*\/failing\/src\/index\.ts\t0\tok\n/);
   // verify leaves nothing behind but its log lines, and the repo itself is not set up yet: its own
   // lint config can still be edited, because no hook acts before .claude/bht-profile.json exists.
   assert.equal(existsSync(join(repo, ".claude", "bht", "logs", "verify-sample")), false);
