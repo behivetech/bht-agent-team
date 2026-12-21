@@ -108,6 +108,15 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 - Wrapping a pressable in an outer `Pressable` forwards `disabled` and makes the inner one `accessible={false}`, or a disabled trigger still fires and screen readers find two buttons; a test changed to `getAllByRole(…)[0]` hides exactly this.
 - A rewrite of how class names are built, a conversion to a block included, keeps every class the old code emitted, including the default variant's modifier that has no rule (a `Skeleton--text`, for example): a block gives a class only to a variant it declares, so declare that one empty, and compare the old and new output for the default props.
 
+## A hardening change keeps the defaults it did not mean to remove
+
+- A change that pins a TLS cipher or group list, a `minVersion`, a runtime or a library version must not remove a protection the default gave (the hybrid key exchange `X25519MLKEM768` is the case today); check the result the connection negotiates (`openssl s_client … -brief`), not the config that was set.
+
+## Say what a test or an exemption really covers
+
+- A parser of a tool's output is tested against output captured from a real run of each outcome, never against output written to match the parser. [pq-handshake.sh]
+- An exemption written for one threat names that threat, not only the algorithm, or it hides misuse an older rule still catches. [security-standards/SKILL.md]
+
 ## What the page actually loads
 
 - A module that imports or spreads every package of a library ships all of it to each client that imports the module, and to every iframe that boots it; trace each client import of a generated or "registry" module to what it pulls in. Desktop Chromium held such a page at 250 MB while iPhone WebKit killed it at ~2 GB.
