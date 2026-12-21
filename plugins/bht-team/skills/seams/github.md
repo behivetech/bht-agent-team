@@ -26,7 +26,7 @@ The tables are `github-tracker.md` and `github-code-host.md`.
 - A cloud session reaches only the repositories attached to it. An issue or a pull request in another repository is out of reach from there, whatever the form.
 - A cell that starts with `git` is plain git against the remote. It needs the checkout and no GitHub tool, so it works beside any form.
 - The connector tools are those of GitHub's own MCP server, read from its version 2.3.0. A connector that names its tools otherwise is matched by what each tool does, and when no tool does it the cell reads "cannot". The connector and the extras server both have a tool called `issue_read`; in a session the tool's prefix says which server it belongs to.
-- The server column uses `github_get` for most reads. Its typed tools are left out where they give less than the result promises: `issue_list` stops at 300 issues and returns no state, type or phase; `issue_read` returns comments without their id or their author's standing; `pr_context` reads at most 200 check runs and gives no link for a check.
+- The server column uses `github_get` for most reads, and `thread_read` for the two thread reads (`read-issue`'s comments and `read-pull-request`'s reviews and comments), because it gives each item its id, its GitHub times, the hash of its body and its author's `trusted`, worked out in code. Its other typed tools are left out where they give less than the result promises: `issue_list` stops at 300 issues and returns no state, type or phase; `issue_read` returns comments without their id or their author's standing; `pr_context` reads at most 200 check runs and gives no link for a check.
 - **Cannot.** at the start of a cell means the form has no way to do the operation. "When a session lacks the form the profile names", below, says what the session does then.
 
 ## What each form cannot do
@@ -36,7 +36,7 @@ The same facts as the two tables, read by form.
 | Form | Operations it cannot do |
 | --- | --- |
 | `gh` | None on a computer. In a cloud session: `place-on-board`, `mark-ready`. |
-| `connector` | `list-phases`, `place-on-board`. |
+| `connector` | `list-phases`, `place-on-board`, `read-label-events`. |
 | `server` | `create-issue`, `update-issue`, `link-child`, `set-phase`, `open-pull-request`, `update-pull-request`, `mark-ready`, `merge-pull-request`. |
 
 `gh` can do every required operation of both seams, in a cloud session too. Reason for holding it to that: it is the default form, and a repo with nothing installed beyond a GitHub sign-in must be able to take an issue from `ready` to an open pull request.

@@ -33,6 +33,7 @@ The file starts with these facts, one per line, and then has one section per ope
 <what must exist before the first call: the status names, the types, the sign-in>
 
 ## read-issue
+## read-label-events
 ## list-issues
 ## create-issue
 ## update-issue
