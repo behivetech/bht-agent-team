@@ -248,11 +248,11 @@ merged, try these in order.
    labels. The team writes labels through a script that refuses the human-only gate labels
    (\`design-approved\`, \`contract-approved\`); these rules, in \`.claude/settings.json\`, are a second line
    that asks about the common raw forms. They leave paths uncovered: a script file that calls the API, a body
-   read from a file, and the connector:
+   read from a file, the attached short form (-l<label>), a gh alias, an absolute path to gh, and the connector:
 
    \`\`\`
    "permissions": { "ask": [
-     "Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh api graphql*)",
+     "Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh api *graphql*)",
      "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)", "Bash(gh * -l *)",
      "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)"
    ] }

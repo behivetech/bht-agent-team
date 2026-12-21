@@ -432,6 +432,7 @@ test("a copy does not carry the update notice, which no hook runs", () => {
   const paths = teamFiles().map((file) => file.path);
   assert.deepEqual(paths.filter((path) => path.includes("update-notice")), []);
   assert.ok(paths.includes(`${NS}/scripts/lint-on-write.sh`));
+  assert.ok(paths.includes(`${NS}/scripts/issue-labels.sh`), "the repo copy holds the label script the gh form runs");
   assert.ok(!hookList().some(({ script }) => script.includes("update-notice")));
 });
 

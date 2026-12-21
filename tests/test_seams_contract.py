@@ -545,7 +545,7 @@ class Rules(unittest.TestCase):
         rules = named(note)
         for rule_text in ("Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)",
                           "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)",
-                          "Bash(gh * -l *)", "Bash(gh api graphql*)"):
+                          "Bash(gh * -l *)", "Bash(gh api *graphql*)"):
             self.assertIn(rule_text, rules, rule_text)
         # They are a second line that leaves paths uncovered, and the text never calls them a cover.
         for phrase in ("a second line, and they leave paths uncovered", "a call made from inside a script file", "a connector's tool"):

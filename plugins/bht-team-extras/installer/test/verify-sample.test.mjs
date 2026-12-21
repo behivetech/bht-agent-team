@@ -2,19 +2,30 @@
 // the folder that was made, and never built on after a failed git call.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { system as real } from "../lib/run.mjs";
 import { makeSample } from "../lib/verify.mjs";
 import { HOOK_RUNNER } from "../lib/team.mjs";
+
+// Every folder these tests make is removed when they end, whatever they asserted.
+const made = [];
+const temp = (prefix) => {
+  const folder = mkdtempSync(join(tmpdir(), prefix));
+  made.push(folder);
+  return folder;
+};
+after(() => {
+  for (const folder of made) rmSync(folder, { recursive: true, force: true });
+});
 
 const gitEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "noreply@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "noreply@example.com" };
 const git = (cwd, ...args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: gitEnv });
 
 const repoWithRunner = () => {
-  const root = mkdtempSync(join(tmpdir(), "verify-root-"));
+  const root = temp("verify-root-");
   mkdirSync(join(root, HOOK_RUNNER, ".."), { recursive: true });
   writeFileSync(join(root, HOOK_RUNNER), "#!/bin/sh\n");
   return root;
@@ -33,7 +44,7 @@ test("the samples are made outside the repo, as repos of their own, and removed 
 
 test("a committed symlink where the old sample folder was is never followed", () => {
   const root = repoWithRunner();
-  const victim = mkdtempSync(join(tmpdir(), "verify-victim-"));
+  const victim = temp("verify-victim-");
   git(victim, "init", "-q");
   writeFileSync(join(victim, "keep.txt"), "mine\n");
   git(victim, "add", "keep.txt");
@@ -52,7 +63,7 @@ test("remove deletes only the folder that was made: a swapped link is left alone
   const root = repoWithRunner();
   const sample = makeSample(real, root);
   const base = join(sample.passing, "..");
-  const other = mkdtempSync(join(tmpdir(), "verify-other-"));
+  const other = temp("verify-other-");
   writeFileSync(join(other, "keep.txt"), "mine\n");
   real.removeTree(base);
   symlinkSync(other, base);

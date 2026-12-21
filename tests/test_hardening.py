@@ -34,7 +34,7 @@ class NoInstallerAtLatest(unittest.TestCase):
         section = updating[updating.index("### Run the installer pinned, after checking where it came from"):]
         section = section[:section.index("A marketplace install is pinned")]
         for phrase in ("`@latest`", "`--dry-run` runs the downloaded code too", "npm audit signatures", "git merge-base --is-ancestor refs/tags/v<version>^{commit} refs/remotes/origin/main",
-                       "npm view @behivetech/agent-team@<version> gitHead", "`source.commit`", "--ignore-scripts"):
+                       "npm view --@behivetech:registry=https://registry.npmjs.org/ @behivetech/agent-team@<version> gitHead", "`source.commit`", "--ignore-scripts"):
             self.assertIn(phrase, section, phrase)
 
     def test_the_update_runs_the_package_that_was_checked_not_a_fresh_download(self):
@@ -43,9 +43,12 @@ class NoInstallerAtLatest(unittest.TestCase):
         section = section[:section.index("A marketplace install is pinned")]
         step4 = section[section.index("4. **Run the one you checked"):]
         for phrase in ("node <scratch folder>/node_modules/@behivetech/agent-team/plugins/bht-team-extras/installer/bin/agent-team.mjs update",
-                       "npm config get @behivetech:registry", "--registry=https://registry.npmjs.org/", "can point the `@behivetech` scope at another registry"):
+                       "npm config get @behivetech:registry", "--@behivetech:registry=https://registry.npmjs.org/ @behivetech/agent-team@<version> update"):
             self.assertIn(phrase, step4, phrase)
-        self.assertIn("--registry=https://registry.npmjs.org/ @behivetech/agent-team@<version>", section)  # the install in step 3 too
+        for command in ("npm install --ignore-scripts --@behivetech:registry=https://registry.npmjs.org/ @behivetech/agent-team@<version>",
+                        "npm view --@behivetech:registry=https://registry.npmjs.org/ @behivetech/agent-team@<version> gitHead", "npm config get @behivetech:registry"):
+            self.assertIn(command, section[:section.index("4. **Run the one")], command)
+        self.assertIn("the plain `--registry` flag does not override it", section)
         self.assertTrue((EXTRAS / "installer" / "bin" / "agent-team.mjs").is_file())
 
     def test_the_update_notice_names_the_newest_version_in_its_command(self):
@@ -68,15 +71,57 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
                        "It fails, and is must-fix, when `source.commit` is missing, `null`, not a full sha, or not an ancestor of main"):
             self.assertIn(phrase, self.text, phrase)
 
-    def test_the_seam_run_scripts_are_on_the_must_match_list(self):
-        for phrase in ("**Scripts the agents run themselves**", "`.claude/bht/scripts/issue-labels.sh`", "any other script a seam table names",
-                       "A change to one of them is must-fix unless it byte-matches"):
+    def test_every_file_is_byte_matched_not_kinds_of_file(self):
+        for phrase in ("**Every file, not kinds of file:**", "EVERY file under `.claude/bht/scripts/`", "`_hook-lib.sh`, `_node-path.sh` and `_npm-guard.sh`",
+                       "`issue-labels.sh`", "`codex-review.sh` and `.py`", "`npm-publish-batches.sh`", "`npm-trust-all.sh`", "`pq-handshake.sh`",
+                       "`repo-profile.py`", "`setup-project.sh`", "EVERY file under `.claude/bht/mcp/`", "`.claude/bht/templates/bht-profile.schema.json`",
+                       "whether or not the PR touches them", "has no source at that commit"):
             self.assertIn(phrase, self.text, phrase)
 
-    def test_every_executed_copied_file_is_checked_and_a_downgrade_fails(self):
-        for phrase in ("**Every executed copied file, not only the changed ones:**", "one mismatch is must-fix", "**No downgrade:**",
-                       "git merge-base --is-ancestor <the base branch's source.commit> <the new one>", "a downgrade to an older release or commit is must-fix"):
+    def test_the_downgrade_rule_has_a_base_when_the_base_recorded_no_commit(self):
+        for phrase in ("**No downgrade:**", "`git merge-base --is-ancestor <base> <new>` succeeds", "records `null`",
+                       "the commit of the base manifest's own `v<version>` tag on main", "when neither exists, say so",
+                       "treat a `version` older than the base manifest's as must-fix"):
             self.assertIn(phrase, self.text, phrase)
+
+    def test_the_reviewers_rewrite_is_the_installers_rewrite(self):
+        """The four substitutions the reviewer documents, applied in its order to each plugin source, give exactly the bytes the
+        installer copies, so the rule can pass for a correct copy and cannot drift from rewrite() without this failing."""
+        import json
+        steps = re.findall(r"\(\d\) `([^`]+)` becomes `([^`]+)`", self.text)
+        self.assertEqual([old for old, _ in steps], ["mcp__plugin_bht-team-extras_bht-cli__", "bht-team-extras:", "bht-team:", "${CLAUDE_PLUGIN_ROOT}"])
+        script = ('import {teamFiles} from "./plugins/bht-team-extras/installer/lib/team.mjs";'
+                  'console.log(JSON.stringify(teamFiles("1.0.0").filter(f => /\\/(scripts|mcp|templates)\\//.test(f.path)).map(f => [f.path, f.content])));')
+        out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        copied = dict(json.loads(out))
+        self.assertGreater(len(copied), 30)
+
+        def source(path):
+            rel = path[len(".claude/bht/"):]
+            if rel == "mcp/bundle/index.js":
+                return EXTRAS / "mcp" / "dist" / "index.js"
+            if rel.startswith("mcp/bin/"):
+                return EXTRAS / rel
+            if rel.startswith("templates/"):
+                return CORE / rel
+            return CORE / rel if (CORE / rel).exists() else EXTRAS / rel
+
+        def rewritten(text):
+            for old, new in steps:
+                text = text.replace(old, new)
+            return text
+
+        for path, content in copied.items():
+            text = source(path).read_text()
+            as_is = path.endswith("codex-seccomp.json") or "/mcp/" in path
+            self.assertEqual(content, text if as_is else rewritten(text), path)
+        # The helpers and the scripts a skill names are among what is checked.
+        for name in ("_hook-lib.sh", "_node-path.sh", "_npm-guard.sh", "issue-labels.sh", "codex-review.sh", "codex-review.py", "npm-publish-batches.sh",
+                     "npm-trust-all.sh", "pq-handshake.sh", "repo-profile.py", "setup-project.sh", "welcome-once.sh"):
+            self.assertIn(f".claude/bht/scripts/{name}", copied, name)
+        self.assertIn(".claude/bht/templates/bht-profile.schema.json", copied)
+        # The copy of the repo holds the label script (item: one copy, in core).
+        self.assertIn(".claude/bht/scripts/issue-labels.sh", copied)
 
     def test_the_tagged_rule_is_still_there(self):
         self.assertIn("byte-matches the plugin at the release tag `v<version>`", self.text)
@@ -93,7 +138,7 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
                        "a profile that differs from `HEAD`", "no `git` on the computer", "logs one line that says why",
                        "a profile rewritten by a shell command is not the committed one",
                        "the hook trusts `HEAD` of the checked-out branch", "A pushed branch that commits a hostile `lintFile`",
-                       "an agent that commits the profile itself", "reading the command from the base branch instead of `HEAD` is a planned change",
+                       "an agent that commits the profile itself", "Only reading the command from the base branch instead of `HEAD` closes it", "does not stop the local run", "a local commit need never reach a pull request",
                        "ignores replace refs (`--no-replace-objects`)", "line endings aside", "set `BHT_ALLOW_LINT_CONFIG=1` and restart Claude Code, or save the profile setup shows yourself"):
             self.assertIn(phrase, hooks, phrase)
 
@@ -121,7 +166,7 @@ class LabelAskRulesAreSuggested(unittest.TestCase):
     """#109: the rules reach the person where they set the repo up, not only the seams skill."""
 
     RULES = ("Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)",
-             "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)", "Bash(gh * -l *)", "Bash(gh api graphql*)")
+             "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)", "Bash(gh * -l *)", "Bash(gh api *graphql*)")
 
     def test_the_installing_guide_and_the_getting_started_file_list_every_rule(self):
         getting_started = (EXTRAS / "installer" / "lib" / "team.mjs").read_text()
@@ -135,6 +180,10 @@ class LabelAskRulesAreSuggested(unittest.TestCase):
             self.assertNotRegex(text, r"They cover both")
         self.assertIn("second line", installing)
         self.assertIn("a script file that calls the API", getting_started)
+        for text in (installing, getting_started, (CORE / "skills" / "seams" / "github-tracker.md").read_text()):
+            self.assertIn("-l<label>", text)
+            self.assertRegex(text, r"alias")
+            self.assertRegex(text, r"absolute path to (`)?gh")
 
 
 if __name__ == "__main__":
