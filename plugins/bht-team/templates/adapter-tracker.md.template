@@ -16,7 +16,7 @@
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 Also: <how a pull request is told from an issue, if this tracker shares its numbering with pull requests; otherwise say that a pull request's number answers "not found">
@@ -25,7 +25,7 @@ Also: <how a pull request is told from an issue, if this tracker shares its numb
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 
@@ -33,7 +33,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
@@ -42,7 +42,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
@@ -51,7 +51,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
@@ -60,7 +60,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 
@@ -68,7 +68,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 
@@ -76,7 +76,7 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 
@@ -84,7 +84,7 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
 
@@ -92,6 +92,6 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the one the Access line names, never a script in the repo or a package runner>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then plain arguments, no shell metacharacter, nothing run from the repo>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>

@@ -78,13 +78,17 @@ The `find-branch` section also says how the host reports a protected branch, or 
 
 ## What a command may run
 
-Rule 7 pins the text of the adapter to the base branch. It does not pin what a `Command` line runs, so the adapter's commands are limited in every use, the self-test included:
+Rule 7 pins the text of the adapter to the base branch. It does not pin what a `Command` line runs, so a command has one strict form, in every use, the self-test included:
 
-- The program of a `Command` is named on the `Access` line, is installed outside the repo, and is found by `command -v` at an absolute path that is not inside the checkout.
-- It is never a script or file in the checkout (`./scripts/jira.sh`), a relative path, an interpreter or a shell given a file to run, or a package runner that fetches code with no pinned version (`npx`, `npm exec`, `pnpm dlx`, `pnpm exec`, `yarn dlx`, `bunx`, `bun x`, `uvx`, `uv tool run`, `pipx run`, `deno run`, `go run`).
+- The program must be the tool's own client named on the `Access` line. It is installed outside the repo: `command -v` finds it, and its real path (symlinks followed) is not inside the checkout. The real path is what runs.
+- A `Command` is that one program followed by plain arguments, on one `N. Command:` line. A shell metacharacter in it (`;`, `&`, `|`, `<`, `>`, `$`, a backtick, `(`, `)`, `~`, `\`, a quote, `*`, `?`, `!`, `#`, a newline) is refused, not flagged. A placeholder such as `{ref}` is plain.
+- Anything else is not the tool's own client and is refused. Examples of that closed rule, not a list to match: a script or file in the checkout, a relative path, an interpreter or a shell (`sh -c`, `bash -c`, `zsh -c`, `python`, `node`), a task runner (`make`, `just`), a package runner (`npm run`, `pnpm run`, `yarn run`, `npx`, `bunx`, `uvx`, `pipx run`), `docker compose`, a wrapper (`env`, `xargs`, `sudo`, `timeout`), and an option that runs code (`git -c alias.x=...`, `ssh -o ProxyCommand=...`).
+- Command text is accepted only on the exact `N. Command:` line. An adapter with command text in any other place (another list marker, bold, a fenced block, a `Result:` line) is refused.
+- No call runs from the checkout. An adapter that marks a call as needing the checkout is refused.
 - A session that finds a `Command` that breaks this stops before the call, names it and does not run it.
+- An `Access` that is a connector or an API has no program for `command -v` to find. Its calls are not run through a shell and the program check does not apply to them; the form above still does. The self-test checks them by reading only (`adapter-self-test.md`).
 
-Reason: a file in the checkout, or code fetched by name, can change without the adapter changing, so a reviewed adapter would still run unreviewed code. What this cannot cover: a tool may read its own settings from the folder it runs in or from the owner's home, and the session cannot see them.
+Reason: a file in the checkout, a task runner, a wrapper or an option that runs code can change what runs without the adapter changing, so a reviewed adapter would still run unreviewed code. What this cannot cover: a tool may read its own settings from the owner's home, and the session cannot see them.
 
 ## How the plugin tells that an adapter lacks an operation
 

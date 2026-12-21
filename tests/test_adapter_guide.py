@@ -146,46 +146,112 @@ class SelfTest(unittest.TestCase):
     def test_the_owner_is_told_the_names_are_claims_and_what_cannot_be_checked(self):
         for needle in ("author=%an <%ae> committer=%cn <%ce> signature=%G?", "claims a pusher can set",
                        "the owner's yes rests on the diff and the commands, not on the names",
-                       "what the self-test cannot check", "its own settings from the folder it runs in or from the owner's home",
-                       "`scratch=$(mktemp -d)`", "the tool's own files in the checkout are then outside the pin"):
+                       "what the self-test cannot check", "its own settings from the owner's home",
+                       "`scratch=$(mktemp -d)`", "No call runs from the checkout", "and never run from a detached checkout"):
             self.assertIn(needle, SELF_TEST)
 
-    def test_a_command_may_run_only_a_program_outside_the_repo_and_every_adapter_says_so(self):
-        runners = ["npx", "npm exec", "pnpm dlx", "yarn dlx", "bunx", "uvx", "pipx run"]
+    def test_the_runner_rule_is_worded_one_way_in_adapters_and_the_self_test_and_the_templates(self):
         rule = ADAPTERS[ADAPTERS.index("## What a command may run"):ADAPTERS.index("## How the plugin tells")]
-        for needle in ("named on the `Access` line", "installed outside the repo", "`command -v`", "not inside the checkout",
-                       "a script or file in the checkout", "a relative path", "stops before the call"):
-            self.assertIn(needle, rule)
-        for runner in runners:
+        sentence = "The program must be the tool's own client named on the `Access` line."
+        self.assertIn(sentence, rule)
+        self.assertIn(sentence, SELF_TEST)
+        for needle in ("installed outside the repo", "`command -v`", "symlinks followed", "The real path is what runs", "exactly one", "refused, not flagged",
+                       "only on the exact `N. Command:` line", "No call runs from the checkout", "stops before the call", "closed rule, not a list to match"):
+            self.assertIn(needle.replace("exactly one", "one `N. Command:` line"), rule)
+        for runner in ("make", "just", "npm run", "pnpm run", "yarn run", "npx", "bunx", "docker compose", "env", "xargs", "sudo", "timeout",
+                       "sh -c", "bash -c", "zsh -c", "git -c alias.x=...", "ssh -o ProxyCommand=..."):
             self.assertIn(f"`{runner}`", rule)
-            self.assertIn(f"`{runner}`", SELF_TEST)
+        for text in (ADAPTERS, SELF_TEST, GUIDE):
+            self.assertNotIn("no pinned version", text)
+            self.assertNotIn("A call that needs the checkout runs there", text)
         for path in TEMPLATES.values():
             text = path.read_text()
             self.assertIn("a tool is a program installed outside the repo", text, path.name)
-            self.assertEqual(text.count("its program is the one the Access line names, never a script in the repo or a package runner"), text.count("1. Command:"), path.name)
+            self.assertEqual(text.count("its program is the tool's own client named on the Access line, then plain arguments"), text.count("1. Command:"), path.name)
         self.assertIn("a tool is a program installed outside the repo", ADAPTERS.split("## What the file holds")[1].split("```\n\n")[0])
         self.assertIn("(`adapters.md`, What a command may run)", GUIDE)
 
-    def test_the_hidden_character_check_refuses_an_override_and_an_escape_and_passes_plain_text(self):
-        import re as _re, subprocess, tempfile
-        block = _re.search(r"git show \"\$\{sha\}:\$\{adapter\}\" \| (python3 -I -c '.*?')\n", SELF_TEST).group(1)
-        for bad in ("1. Command: jira \u202eevil\n", "1. Command: x \x1b[8m hidden\n", "a\u200bb\n", "a\rb\n", "\ufeffx\n"):
-            run = subprocess.run(f"{block}", shell=True, input=bad.encode(), capture_output=True)
-            self.assertEqual(run.returncode, 1, repr(bad))
-        run = subprocess.run(block, shell=True, input="# Tracker adapter: jira\n1. Command: jira issue view {ref}\tok \u00e9\n".encode(), capture_output=True)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        run = subprocess.run(block, shell=True, input=b"bad \xff byte\n", capture_output=True)
-        self.assertEqual(run.returncode, 1)
+    def functions(self):
+        """The shell functions of the self-test's checks section."""
+        start = SELF_TEST.index("### The checks, as functions")
+        begin = SELF_TEST.index("```\n", start) + 4
+        return SELF_TEST[begin:SELF_TEST.index("\n```\n", begin)]
 
-    def test_each_command_is_shown_on_its_own_line_with_shell_operators_flagged(self):
+    def checks(self, call, text):
+        """Runs one of the self-test's shell functions (hidden, strict, outside) on text and returns (exit code, stdout)."""
         import subprocess
-        lines = [l.strip() for l in SELF_TEST.splitlines() if l.strip().startswith("git show") and "grep -nE" in l]
-        self.assertEqual(len(lines), 2)
-        sample = "- Access: jira\n1. Command: jira a\n2. Command: jira a; b\n3. Command: jira a | b\n4. Command: x $(y)\n5. Command: x `y`\n6. Command: x > f\n7. Command: x && y\n8. Command: x || y\n"
-        shown = subprocess.run(lines[0].split("| ", 1)[1], shell=True, input=sample.encode(), capture_output=True).stdout.decode().splitlines()
-        self.assertEqual(len(shown), 9)
-        flagged = subprocess.run(lines[1].split("| ", 1)[1], shell=True, input=sample.encode(), capture_output=True).stdout.decode().splitlines()
-        self.assertEqual([l.split(":")[0] for l in flagged], ["3", "4", "5", "6", "7", "8", "9"])
+        block = self.functions()
+        run = subprocess.run(["bash", "-c", block + "\n" + call], input=text if isinstance(text, bytes) else text.encode(), capture_output=True)
+        return run.returncode, run.stdout.decode()
+
+    def test_the_hidden_character_check_refuses_an_override_and_an_escape_and_passes_plain_text(self):
+        for bad in ("1. Command: jira \u202eevil\n", "1. Command: x \x1b[8m hidden\n", "a\u200bb\n", "a\rb\n", "\ufeffx\n"):
+            self.assertEqual(self.checks("hidden", bad)[0], 1, repr(bad))
+        self.assertEqual(self.checks("hidden", "# Tracker adapter: jira\n1. Command: jira issue view {ref}\tok \u00e9\n")[0], 0)
+        self.assertEqual(self.checks("hidden", b"bad \xff byte\n")[0], 1)
+
+    def test_the_hidden_character_check_also_runs_on_the_git_log_output_shown_to_the_owner(self):
+        line = next(l for l in SELF_TEST.splitlines() if "git log --format=" in l)
+        self.assertIn("| hidden", line)
+        self.assertIn("refuse the adapter when it exits 1", line)
+
+    def test_the_strict_form_accepts_one_program_with_plain_arguments_and_placeholders(self):
+        sample = "- Access: jira\n1. Command: jira issue view {ref}\n2. Command: jira list -p {project_key} --plain\n"
+        code, out = self.checks("strict", sample)
+        self.assertEqual(code, 0, out)
+        self.assertIn("(2, 'jira'), (3, 'jira')", out)
+
+    def test_the_strict_form_refuses_a_shell_metacharacter_a_wrapper_a_runner_and_code_running_options(self):
+        refused = ["1. Command: jira a; b", "1. Command: jira a | b", "1. Command: jira a & b", "1. Command: jira a && b", "1. Command: jira a > f",
+                   "1. Command: jira a < f", "1. Command: jira $(x)", "1. Command: jira ${HOME}", "1. Command: jira `x`", "1. Command: jira (x)",
+                   "1. Command: jira ~/x", "1. Command: jira a\\b", "1. Command: jira 'a'", '1. Command: jira "a"', "1. Command: jira *", "1. Command: jira {ref",
+                   "1. Command: curl -o ~/.zshrc u", "1. Command: make jira-view REF={ref}", "1. Command: just jira", "1. Command: npm run jira", "1. Command: pnpm run x",
+                   "1. Command: yarn run x", "1. Command: npx x", "1. Command: bunx x", "1. Command: docker compose run x", "1. Command: env jira a",
+                   "1. Command: xargs jira", "1. Command: sudo jira", "1. Command: timeout 5 jira", "1. Command: sh -c x", "1. Command: bash -c x",
+                   "1. Command: zsh -c x", "1. Command: git -c alias.x=log log", "1. Command: ssh -o ProxyCommand=x host", "1. Command: /usr/bin/jira a",
+                   "1. Command: ./jira a", "1. Command: jira a\tb"]
+        for line in refused:
+            self.assertEqual(self.checks("strict", "- Access: jira curl git ssh docker\n" + line + "\n")[0], 1, line)
+
+    def test_the_strict_form_refuses_command_text_anywhere_but_the_exact_numbered_line(self):
+        for line in ("- Command: jira a", "**Command:** jira a", "1) Command: jira a", "* Command: jira a", "Command: jira a", "2. Result: run `jira view {ref}` first",
+                     "```", "    ```sh", "This call needs the checkout.", "It runs from the working tree."):
+            self.assertEqual(self.checks("strict", "- Access: jira\n" + line + "\n")[0], 1, line)
+
+    def test_the_program_check_resolves_symlinks_and_refuses_a_tool_linked_in_from_the_checkout(self):
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, bin_dir = os.path.join(tmp, "repo"), os.path.join(tmp, "bin")
+            os.makedirs(repo), os.makedirs(bin_dir)
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            tool = os.path.join(repo, "tool")
+            open(tool, "w").write("#!/bin/sh\n")
+            os.chmod(tool, 0o755)
+            os.symlink(tool, os.path.join(bin_dir, "linked"))
+            import shutil
+            shutil.copy("/bin/sh", os.path.join(bin_dir, "plain"))
+            block = self.functions()
+            def outside(name):
+                return subprocess.run(["bash", "-c", block + f"\nPATH={bin_dir}:$PATH outside {name}"], cwd=repo, capture_output=True)
+            self.assertEqual(outside("linked").returncode, 1)
+            self.assertEqual(outside("nosuchprogram").returncode, 1)
+            ok = outside("plain")
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(ok.stdout.decode().strip(), os.path.realpath(os.path.join(bin_dir, "plain")))
+        self.assertIn('"${resolved}"', SELF_TEST)
+
+    def test_no_call_runs_from_the_checkout_and_each_call_runs_by_its_real_path(self):
+        self.assertIn("(This is the simpler of the two ways: refuse, and never run from a detached checkout.)", SELF_TEST)
+        self.assertIn('(cd "${scratch}" && "${resolved}" <plain arguments>)', SELF_TEST)
+
+    def test_an_adapter_whose_access_is_a_connector_or_an_api_is_checked_by_reading_only_and_does_not_stop_the_run(self):
+        table = SELF_TEST[SELF_TEST.index("## How each operation is run"):SELF_TEST.index("## The report")]
+        for needle in ("**A connector or an API.**", "makes none of the adapter's calls", "tags every operation **read only**", "every refusal section **refusal only**",
+                       "nothing was called", "the verdict covers the written text only", "No scratch object is created"):
+            self.assertIn(needle, table)
+        self.assertIn("skip this check for it", SELF_TEST)
+        self.assertIn("An `Access` that is a connector or an API has no program", ADAPTERS)
+        self.assertEqual(self.checks("strict", "- Access: the Jira connector\n1. Command: jira_get_issue key={ref}\n")[0], 0)
 
     def test_no_call_ever_carries_a_gate_status_a_guarded_line_or_an_approval(self):
         self.assertIn("No call of the self-test, on a scratch object or any other, ever carries a gate status, a line `Feature branch:` or `Merge Story PRs into it:`, or an approving review", SELF_TEST)
