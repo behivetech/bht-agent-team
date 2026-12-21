@@ -12,7 +12,7 @@ This repository publishes an npm package and a Claude Code plugin, so it runs fr
 | Secrets in new commits | GitHub secret scanning and push protection | Always on, GitHub's own | A gitleaks step in CI |
 | Secrets in old history | gitleaks | Once, by hand, over the full history (done; see below) | A recurring gitleaks run |
 | Repository settings and practices (branch rules, pinned actions, token permissions) | OpenSSF Scorecard | On each release, by hand | Running it on each pull request |
-| The server's TLS handshake offering post-quantum key exchange | `pq-handshake.sh` | When a check of it is asked for | testssl.sh |
+| Whether an endpoint's TLS handshake offers post-quantum key exchange (the hosts the repo's base branch names) | `plugins/bht-team-extras/scripts/pq-handshake.sh` | When a check of it is asked for | testssl.sh |
 | Quantum-vulnerable cryptography in the code | `@quantakrypto/qscan` | Once, by hand (done; see below); not a per-release step | A routine run |
 
 Secret scanning, push protection and Dependabot alerts were turned on through the GitHub API on 2026-12-20. They are free for a public repository and each can be turned off again.
@@ -26,7 +26,7 @@ Default setup is on, read back through `GET /repos/behivetech/bht-agent-team/cod
 The two alerts it opened are left for the owner to read and dismiss with a reason or fix; neither was touched here:
 
 - the rule "py/clear-text-logging-sensitive-data" in `plugins/bht-team-extras/scripts/codex-review.py`, line 169 (the skip report). Every line that function prints goes through `output_problem` first, which replaces anything that looks like a secret, so this is likely a false positive.
-- the rule "js/bad-code-sanitization" in `plugins/bht-team-extras/mcp/dist/index.js`, line 13480. That is the bundled schema library's code generator (`new Function`), built from the library's own schema, not from input. Likely a false positive.
+- the rule "js/bad-code-sanitization" in `plugins/bht-team-extras/mcp/dist/index.js`, line 13479. That is the bundled schema library's code generator (`new Function`), built from the library's own schema, not from input. Likely a false positive.
 
 ## zizmor
 
@@ -35,11 +35,17 @@ The two alerts it opened are left for the owner to read and dismiss with a reaso
 zizmor 1.33.1 was run on the release workflow (`release-installer.yml`) before this check was added. It reported two `cache-poisoning` errors (high), one `adhoc-packages` note (low), and, with the auditor persona, one `undocumented-permissions` note and two `anonymous-definition` notes (informational). Handled:
 
 - **`cache-poisoning`, both `setup-node` steps: fixed.** `package-manager-cache: false` turns the dependency cache off, so a run that publishes never restores a cache an earlier run could have written.
-- **`undocumented-permissions`: fixed.** A comment now says why the publish job has `id-token: write`.
+- **`undocumented-permissions`: fixed.** A comment on the `id-token: write` line says why the publish job has it. The auditor persona now reports only the three `anonymous-definition` notes (two in the release workflow, one in `zizmor.yml`).
 - **`adhoc-packages` (`npm install -g npm@11.20.0`): stays.** Trusted publishing needs a newer npm than the runner has, a global tool has no lockfile, and the exact version is the pin. The line carries `# zizmor: ignore[adhoc-packages]` and a comment with this reason.
 - **`anonymous-definition`: stays.** The jobs have no `name:`; the job id is the name everywhere it is used. Informational, and shown only to the auditor persona, which the pull request check does not use.
 
 The `npm-release` environment gate is untouched. After the changes zizmor reports no findings (one ignored, with the reason above).
+
+## Dependabot alerts
+
+Five alerts were open on 2026-12-21, all in `plugins/bht-team-extras/mcp/pnpm-lock.yaml`. Four are closed by updating the lockfile (`pnpm update --depth Infinity vite cross-spawn`, no override): `vite` 8.4.4 (critical, GHSA-p4f5-76q4-ffq7) and `cross-spawn` 7.1.2 (one critical and two high, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). The bundled `mcp/dist/index.js` was rebuilt from the new lockfile.
+
+**One stays open: `esbuild` (low, GHSA-g7r4-m6w7-qqqr).** The lockfile holds esbuild 0.27.7 because `tsup` 8.5.1 declares `esbuild ^0.27.0`, and forcing it onto 0.28 with an override would run `tsup` on a version it does not claim to support. The flaw is a path traversal in `esbuild serve` on Windows; nothing here runs `esbuild serve` (it is a build-time tool for a bundle, never a server). It closes when `tsup` accepts esbuild 0.28.1 or later.
 
 ## gitleaks
 
@@ -59,7 +65,7 @@ Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0
 | CI-Tests, Code-Review, Dependency-Update-Tool, SAST, CII-Best-Practices, Fuzzing, Maintained | 0 | Pull requests merge without a CI test or an approving review (the owner reviews and merges); Dependabot's fix pull requests are out of scope; SAST scores 0 until CodeQL has run on the merged pull requests; no badge; no fuzzing; the repository is under 90 days old |
 | Signed-Releases | -1 | No GitHub releases yet |
 
-**Each release:** run `scorecard --repo=github.com/behivetech/bht-agent-team` (or read `https://api.securityscorecards.dev/projects/github.com/behivetech/bht-agent-team` once it has a result) after the merge, and put the score and what was left in the release notes. The command needs a GitHub token in `GITHUB_AUTH_TOKEN`; Scorecard only reads.
+**Each release:** run `scorecard --repo=github.com/behivetech/bht-agent-team` (or read `https://api.securityscorecards.dev/projects/github.com/behivetech/bht-agent-team` once it has a result) before the merge, and put the score and what was left in the version's entry in `CHANGELOG.md` (step 3 of "Releasing" in `docs/updating.md`). The command needs a GitHub token in `GITHUB_AUTH_TOKEN`; Scorecard only reads.
 
 ## `@quantakrypto/qscan`
 
@@ -67,4 +73,4 @@ Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0
 
 It ran on a copy of the repository in a throwaway folder, installed with `--ignore-scripts`, in an environment with no tokens (`env -i` with an empty home folder), and with outbound network blocked by the operating system, with no flags beyond the output size. It scanned 194 files (66 analysed) and reported one finding: a high `dep-vulnerable` note that `jose`, which the MCP server's lockfile pulls in through the MCP SDK, uses classical RSA and elliptic-curve signatures. That is a dependency this repository does not choose and cannot replace, and the code itself has no cryptography of its own. Readiness score 84/100.
 
-**It does not become a per-release step.** Its one finding is already known and not ours to act on, and the TLS check that matters here belongs to `pq-handshake.sh`. Run it again if the repository gains cryptographic code.
+**It does not become a per-release step.** Its one finding is already known and not ours to act on, and the TLS check that matters here belongs to `plugins/bht-team-extras/scripts/pq-handshake.sh`. Run it again if the repository gains cryptographic code.

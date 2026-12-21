@@ -1,6 +1,6 @@
 # Checks the workflow files with zizmor, the one tool that owns "is this workflow safe" on a pull request
-# (docs/security-checks.md). It runs only on a pull request that changes a workflow or this file's own
-# settings, never on a draft, and shows each finding as an annotation on the pull request's files.
+# (docs/security-checks.md). It runs only on a pull request that changes a workflow,
+# never on a draft, and shows each finding as an annotation on the pull request's files.
 # It reads the files and uploads nothing, so the token is read-only.
 name: Check the workflows with zizmor
 

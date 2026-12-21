@@ -1993,7 +1993,7 @@ class Installer(unittest.TestCase):
         self.assertNotIn("ticked", steps)
         # The hand-started run is a numbered step of its own, before the tag, and says nothing needs ticking.
         self.assertRegex(steps, r"\n2\. Before you merge, try the real runner: open \*\*Actions\*\*")
-        self.assertLess(steps.index("Run workflow"), steps.index("\n3. Merge."))
+        self.assertLess(steps.index("Run workflow"), steps.index("\n4. Merge."))
         self.assertLess(steps.index("Run workflow"), steps.index("npm run test:release"))
         self.assertLess(steps.index("npm run test:release"), steps.index("Tag the merge commit"))
         # The tag check on main is in the workflow; who may publish is three repository settings (issue #87).
