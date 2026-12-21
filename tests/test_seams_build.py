@@ -219,6 +219,17 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
                      "exactly one plain `Merge Story PRs into it:` line whose value is `yes`", "`.claude/bht-adapters/`", "equal, in full, to `expectedHead`"):
             self.assertIn(fact, detail_text, fact)
 
+    def test_a_branch_whose_protection_cannot_be_read_counts_as_protected(self):
+        code_host = text("skills/seams/code-host.md")
+        github = text("skills/seams/github-code-host.md")
+        find_branch = code_host[code_host.index("find-branch"):]
+        for fact in ("`unknown` means the host's answer could not be read, and a caller treats it as protected",
+                     "An implementation that finds branches but has no way to read protection is not missing the operation: it answers `unknown` for every branch"):
+            self.assertIn(fact, find_branch, fact)
+        self.assertIn("When protection cannot be read (`protected` is `unknown`), the merge is refused.", code_host)
+        self.assertIn("When either cannot be read, the answer is `unknown`.", github)
+        self.assertIn("a branch that is not reported protected is `unknown`", github)
+
     def test_the_reviewer_reads_the_seam_settings_from_the_repos_base_and_flags_a_change_to_them(self):
         reviewer = text("agents/reviewer.md")
         self.assertIn("never from the feature branch a child PR targets and never from the PR head (seams, rule 7)", reviewer)
