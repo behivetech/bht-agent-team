@@ -496,7 +496,7 @@ class Rules(unittest.TestCase):
 
     def test_the_gh_form_writes_labels_through_the_script_that_refuses_the_gates(self):
         """#109: a raw `gh api` label write leaves the gate refusal to the caller's memory; the script makes it."""
-        script = 'bash "<scripts>/issue-labels.sh"'
+        script = 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-labels.sh"'
         everything = {**cells(), }
         for name, forms in everything.items():
             gh = forms["gh"]
@@ -524,20 +524,33 @@ class Rules(unittest.TestCase):
         self.assertIn(script + " N --add epic", update)
 
     def test_the_label_script_is_where_the_gh_form_is_told_to_find_it(self):
-        self.assertIn("`<scripts>` is the extras plugin's scripts folder", GH_TRACKER)
-        self.assertIn(".claude/bht/scripts", GH_TRACKER)
-        self.assertIn("issue-labels.sh", (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text())
-        self.assertIn("The one exception is a label", GITHUB)
+        self.assertIn("ships in the core plugin's `scripts/` folder", GH_TRACKER)
+        self.assertIn(".claude/bht/scripts/issue-labels.sh", GH_TRACKER)
+        self.assertTrue((ROOT / "scripts" / "issue-labels.sh").is_file())
+        self.assertFalse((EXTRAS / "scripts" / "issue-labels.sh").exists())
+        self.assertNotIn("The one exception is a label", GITHUB)
 
-    def test_the_suggested_ask_rules_cover_every_label_writing_path(self):
+    def test_every_required_gh_cell_names_only_what_the_core_plugin_ships(self):
+        """Core + gh alone must work: a ${CLAUDE_PLUGIN_ROOT}/scripts/<file> in a required operation's gh cell is a core file."""
+        for seam in SEAMS:
+            for name in required(seam):
+                cell = github(seam)[name]["gh"]
+                for rel in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", cell):
+                    self.assertTrue((ROOT / rel).is_file(), f"{name}: {rel} is not in the core plugin")
+                self.assertNotIn("bht-team-extras", cell, name)
+
+    def test_the_suggested_ask_rules_match_the_common_label_writing_commands(self):
         note = GH_TRACKER[GH_TRACKER.index("- **Asking before a raw label write.**"):]
         note = note[:note.index("\n- **Labels through the connector.**")]
         rules = named(note)
         for rule_text in ("Bash(gh api *issues/*/labels*)", "Bash(gh api *labels[]*)", "Bash(gh issue create *label*)", "Bash(gh issue edit *label*)",
-                          "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)"):
+                          "Bash(gh pr create *label*)", "Bash(gh pr edit *label*)",
+                          "Bash(gh * -l *)", "Bash(gh api graphql*)"):
             self.assertIn(rule_text, rules, rule_text)
-        # Both endpoints named by the issue: the labels path and a labels[] field on an issue call.
-        self.assertIn("`POST .../issues/N/labels` and `PATCH` or `POST` on an issue with `labels[]`", note)
+        # They are a second line that leaves paths uncovered, and the text never calls them a cover.
+        for phrase in ("a second line, and they leave paths uncovered", "a call made from inside a script file", "a connector's tool"):
+            self.assertIn(phrase, note, phrase)
+        self.assertNotRegex(note, r"\bcover (both|every|all)\b")
         # The rules do match the commands they are for (Claude Code's `*` matches any run of characters).
         def matches(rule_text, command):
             pattern = rule_text[len("Bash("):-1]
@@ -545,7 +558,7 @@ class Rules(unittest.TestCase):
         writes = ["gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=ready'", "gh api -X DELETE repos/o/r/issues/5/labels/ready",
                   "gh api -X PATCH repos/o/r/issues/5 -f 'labels[]=contract-approved'", "gh api -f 'labels[]=x' -X PATCH repos/o/r/issues/5",
                   "gh api -X POST repos/o/r/issues -f title=t -f 'labels[]=design-approved'", "gh issue create --title t --label design-approved",
-                  "gh issue edit 5 --add-label contract-approved", "gh pr create --title t --label design-approved", "gh pr edit 7 --add-label design-approved"]
+                  "gh issue edit 5 --add-label contract-approved", "gh issue create --title t -l design-approved", "gh api graphql -f query='mutation { addLabelsToLabelable }'", "gh pr create --title t --label design-approved", "gh pr edit 7 --add-label design-approved"]
         for command in writes:
             self.assertTrue(any(matches(r, command) for r in rules if r.startswith("Bash(")), command)
         for command in ("gh api repos/o/r/issues/5", "gh api repos/o/r/labels/ready", "gh issue view 5", "gh pr create --title t --body-file b.md"):

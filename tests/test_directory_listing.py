@@ -270,20 +270,22 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
     def test_the_hooks_really_make_no_call(self):
         call = re.compile(r"(^|[\s;|&(`])(curl|wget|nc|gh|npm|npx|git)\s|https?://", re.M)
         for path in (CORE / "scripts").glob("*.sh"):
+            if path.name == "issue-labels.sh":  # not a hook: an agent runs it where it would call gh itself (PRIVACY.md)
+                continue
             code = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
             # The lint hook asks local git (never a remote) whether the profile is the committed one: three read-only
             # subcommands on the project folder, and the check that git is there. Nothing else of git is allowed.
-            code = re.sub(r'git -C "\$BHT_ROOT" (rev-parse --verify --quiet|hash-object --no-filters|cat-file blob) ', "", code)
+            code = code.replace('bht_git() { git --no-replace-objects -C "$BHT_ROOT" "$@"; }', "")
+            code = re.sub(r'bht_git (rev-parse --verify --quiet|cat-file blob) ', "", code)
             code = code.replace("command -v git ", "")
             code = re.sub(r'give_up "[^"]*"', "give_up", code)  # the one-line reasons are text, not calls
             self.assertIsNone(call.search(code), path.name)
 
     def test_the_lint_hook_uses_only_local_git(self):
         code = (CORE / "scripts" / "lint-on-write.sh").read_text()
-        calls = re.findall(r'git -C "\$BHT_ROOT" (\S+)', code)
-        self.assertEqual(sorted(set(calls)), ["cat-file", "hash-object", "rev-parse"])
-        for network in ("fetch", "push", "pull", "clone", "ls-remote", "remote"):
-            self.assertNotIn(f"git -C \"$BHT_ROOT\" {network}", code)
+        calls = re.findall(r'bht_git (\S+)', code)
+        self.assertEqual(sorted(set(calls)), ["cat-file", "rev-parse"])
+        self.assertIn('git --no-replace-objects -C "$BHT_ROOT"', code)
 
     def test_what_the_extras_add_is_listed(self):
         extras = section(self.privacy, "## What the extras plugin adds")
