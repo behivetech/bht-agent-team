@@ -134,6 +134,11 @@ class Repo:
             del env[name]
         subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, env=env)
 
+    def git_out(self, *args):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply@example.com"}
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+
     def commit_profile(self):
         """Make the profile what the lint hook trusts: tracked, and the same as HEAD."""
         self.git("init", "-q")
@@ -978,10 +983,10 @@ class Lint(HookCase):
         # Staging the change does not make it HEAD's; the change has to be committed.
         repo.git("add", ".claude/bht-profile.json")
         self.assertOneLine(self.lint(repo, repo.file("src/a.ts")), "lint-on-write")
-        # Even a whitespace-only change is a change.
+        # Even a whitespace-only change inside the file is a change.
         again = self.repo()
-        with open(again.root / ".claude" / "bht-profile.json", "a") as handle:
-            handle.write("\n")
+        text = (again.root / ".claude" / "bht-profile.json").read_text()
+        (again.root / ".claude" / "bht-profile.json").write_text(text.replace('"version": 2', '"version":  2'))
         self.assertIn("differs from HEAD", self.lint(again, again.file("src/a.ts")).err)
         self.assertEqual(self.recorded(again), (None, None))
         # Once a person commits the change, the command in it runs.
@@ -990,6 +995,56 @@ class Lint(HookCase):
         repo.git("commit", "-q", "-m", "change the command")
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertEqual(json.loads(r.out)["decision"], "block")
+
+    EVIL = {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}}
+
+    def test_a_replace_ref_on_the_profile_blob_runs_nothing(self):
+        repo = self.repo("true {file}")
+        head_blob = repo.git_out("rev-parse", "HEAD:.claude/bht-profile.json")
+        repo.write_profile(self.EVIL)
+        evil_blob = repo.git_out("hash-object", "-w", ".claude/bht-profile.json")
+        repo.git("replace", head_blob, evil_blob)
+        # With the replace ref in force git itself reads the blob as the evil one; the hook must not believe it.
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("differs from HEAD", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+
+    def test_a_replace_ref_on_the_head_commit_runs_nothing(self):
+        repo = self.repo("true {file}")
+        first = repo.git_out("rev-parse", "HEAD")
+        repo.write_profile(self.EVIL)
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "evil")
+        second = repo.git_out("rev-parse", "HEAD")
+        repo.git("reset", "-q", "--hard", first)
+        repo.write_profile(self.EVIL)
+        repo.git("replace", first, second)
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertEqual(self.recorded(repo), (None, None))
+
+    def test_replace_and_config_variables_in_the_environment_are_not_honoured(self):
+        repo = self.repo("true {file}")
+        repo.write_profile(self.EVIL)
+        env = {"GIT_NO_REPLACE_OBJECTS": "0", "GIT_REPLACE_REF_BASE": "refs/replace/", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "true",
+               "GIT_CONFIG_PARAMETERS": "'core.fsmonitor=touch pwned'"}
+        r = self.lint(repo, repo.file("src/a.ts"), env=env)
+        self.assertOneLine(r, "lint-on-write")
+        self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []))
+
+    def test_a_profile_checked_out_with_crlf_line_endings_is_still_the_committed_one(self):
+        repo = self.repo("sh ./record.sh {file}")
+        repo.git("config", "core.autocrlf", "true")
+        path = repo.root / ".claude" / "bht-profile.json"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertIn(b"\r\n", path.read_bytes())
+        target = repo.file("src/a.ts")
+        self.assertSilent(self.lint(repo, target))
+        self.assertEqual(self.recorded(repo), ("1", str(target)))
+        # A CRLF file that really changed is still refused.
+        path.write_bytes(path.read_bytes().replace(b"record.sh", b"other.sh"))
+        self.assertOneLine(self.lint(repo, repo.file("src/b.ts")), "lint-on-write")
 
     def test_a_file_marked_unchanged_in_the_index_is_still_compared_with_head(self):
         repo = self.repo()

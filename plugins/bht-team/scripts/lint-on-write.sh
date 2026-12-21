@@ -100,19 +100,28 @@ fi
 # Without git there is no way to tell the committed profile from a rewritten one: fail closed for the
 # command (the edit itself has already gone through).
 command -v git >/dev/null 2>&1 || give_up "git is not available to check that .claude/bht-profile.json is committed and unchanged"
-# Git's own redirecting variables are not the hook's to honour.
+# Git's own redirecting variables are not the hook's to honour: where the repo is, which objects it reads,
+# which replace refs apply, and config handed in through the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
-# The profile in HEAD, and the profile on disk: the command runs only when they are the same bytes.
-# Both are named by a path from the project folder ("./" so a project below the repo's top still works).
-HEAD_BLOB=$(git -C "$BHT_ROOT" rev-parse --verify --quiet "HEAD:./.claude/bht-profile.json" 2>/dev/null) ||
+unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+# Every git call here ignores refs/replace/*: `git replace` can make a profile's blob or HEAD's commit read as
+# something else while the working tree looks clean.
+bht_git() { git --no-replace-objects -C "$BHT_ROOT" "$@"; }
+# The profile in HEAD, and the profile on disk: the command runs only when they are the same text. Carriage returns
+# are dropped from both, so a checkout that turned the profile's line endings into CRLF (core.autocrlf on Windows)
+# is still the committed profile. The path is from the project folder ("./" so a project below the repo's top works).
+HEAD_BLOB=$(bht_git rev-parse --verify --quiet "HEAD:./.claude/bht-profile.json" 2>/dev/null) ||
   give_up ".claude/bht-profile.json is not committed in HEAD (untracked, or git could not read it), so its command was not run"
-DISK_BLOB=$(git -C "$BHT_ROOT" hash-object --no-filters -- "$BHT_ROOT/.claude/bht-profile.json" 2>/dev/null) ||
-  give_up "git could not check .claude/bht-profile.json, so its command was not run"
-[ "$HEAD_BLOB" = "$DISK_BLOB" ] ||
+HEAD_RAW=$(bht_git cat-file blob "$HEAD_BLOB" 2>/dev/null) ||
+  give_up "git could not read the committed .claude/bht-profile.json, so its command was not run"
+HEAD_TEXT=$(printf '%s' "$HEAD_RAW" | tr -d '\r')
+DISK_TEXT=$(tr -d '\r' <"$BHT_ROOT/.claude/bht-profile.json" 2>/dev/null) ||
+  give_up "could not read .claude/bht-profile.json, so its command was not run"
+[ "$HEAD_TEXT" = "$DISK_TEXT" ] ||
   give_up ".claude/bht-profile.json differs from HEAD (changed since the last commit), so its command was not run"
 
 # The lint command, read from the committed profile (the very blob just compared) with the same reader as the hook input.
-BHT_INPUT=$(git -C "$BHT_ROOT" cat-file blob "$HEAD_BLOB" 2>/dev/null) || give_up "could not read .claude/bht-profile.json"
+BHT_INPUT=$HEAD_RAW
 bht_json_get commands.lintFile
 case $? in
   0) COMMAND=$BHT_VALUE ;;
