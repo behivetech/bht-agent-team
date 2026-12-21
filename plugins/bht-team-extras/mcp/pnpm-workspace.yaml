@@ -1,2 +1,10 @@
 allowBuilds:
   esbuild: true
+
+# Patched versions of three transitive packages, until the packages that pull them in move on by themselves
+# (Dependabot alerts: vite GHSA-p4f5-76q4-ffq7, cross-spawn GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh and
+# GHSA-ghv9-86vm-4v8m, esbuild GHSA-g7r4-m6w7-qqqr).
+overrides:
+  vite: 8.3.7
+  cross-spawn: 7.1.1
+  esbuild: 0.28.2
