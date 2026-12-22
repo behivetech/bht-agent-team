@@ -14,8 +14,14 @@
 #   vendored repo and a linked worktree all count, profile or not). The nested profile was not
 #   vouched for by this session, a linter would load the nested repo's own config, and the project's
 #   command was written for the project's own files. Nothing in a nested profile is ever read.
-# - The command is the profile's commands.lintFile, a command with {file} in it. With no such key,
-#   or with "none", it does nothing.
+# - The command is the profile's commands.lintFile, a command with {file} in it, read from the profile as it
+#   stands on the BASE BRANCH as this repo has it fetched (no network call): the remote's default branch
+#   (refs/remotes/origin/HEAD, else origin/main, else origin/master), or the branch that profile names in
+#   branches.base. It runs only when the profile on disk (carriage returns aside) is that same text; a
+#   branch that commits another command gets nothing run. With no remote, no fetched base branch or no
+#   profile there, nothing runs, one line says why, and the edit goes through. What is left: whoever can
+#   write the base branch, or the local origin/* refs (git update-ref), can still choose the command.
+#   With no such key, or with "none", it does nothing.
 # - The file path is untrusted. It reaches the command as one argument ("$1" in place of {file}),
 #   so a space, a quote, a newline, $( ) or a leading dash in a name is part of the name and never
 #   part of the command. The command itself is the project's own setting, as its other commands
@@ -91,37 +97,69 @@ case /${FILE#"$BHT_ROOT"/} in
   */node_modules/* | */dist/* | */build/* | */.next/* | */coverage/*) exit 0 ;;
 esac
 
-# The profile is lint config that runs outside the permission check, so it is trusted only as the
-# project's committed copy. Each refusal below logs its one line and runs nothing.
+# The profile is lint config that runs outside the permission check, so it is trusted only as it stands on the
+# base branch (merged there, and fetched here). Each refusal below logs its one line and runs nothing.
 # A symlinked .claude folder or profile can point anywhere.
 if [ -L "$BHT_ROOT/.claude" ] || [ -L "$BHT_ROOT/.claude/bht-profile.json" ]; then
   give_up ".claude or .claude/bht-profile.json is a symlink"
 fi
-# Without git there is no way to tell the committed profile from a rewritten one: fail closed for the
+# Without git there is no way to tell the base branch's profile from a rewritten one: fail closed for the
 # command (the edit itself has already gone through).
-command -v git >/dev/null 2>&1 || give_up "git is not available to check that .claude/bht-profile.json is committed and unchanged"
+command -v git >/dev/null 2>&1 || give_up "git is not available to check that .claude/bht-profile.json is the one on the base branch"
 # Git's own redirecting variables are not the hook's to honour: where the repo is, which objects it reads,
 # which replace refs apply, and config handed in through the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
 unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-# Every git call here ignores refs/replace/*: `git replace` can make a profile's blob or HEAD's commit read as
+# Every git call here ignores refs/replace/*: `git replace` can make a profile's blob or the base branch's commit read as
 # something else while the working tree looks clean.
 bht_git() { git --no-replace-objects -C "$BHT_ROOT" "$@"; }
-# The profile in HEAD, and the profile on disk: the command runs only when they are the same text. Carriage returns
-# are dropped from both, so a checkout that turned the profile's line endings into CRLF (core.autocrlf on Windows)
-# is still the committed profile. The path is from the project folder ("./" so a project below the repo's top works).
-HEAD_BLOB=$(bht_git rev-parse --verify --quiet "HEAD:./.claude/bht-profile.json" 2>/dev/null) ||
-  give_up ".claude/bht-profile.json is not committed in HEAD (untracked, or git could not read it), so its command was not run"
-HEAD_RAW=$(bht_git cat-file blob "$HEAD_BLOB" 2>/dev/null) ||
-  give_up "git could not read the committed .claude/bht-profile.json, so its command was not run"
-HEAD_TEXT=$(printf '%s' "$HEAD_RAW" | tr -d '\r')
+# The base branch, from what git has recorded locally (no network call, no fetch). The remote's default branch comes
+# first (refs/remotes/origin/HEAD); with that ref absent or dangling, origin/main, then origin/master. A repo with no
+# remote, or one that never fetched, has none of these: the command is not run (the edit has already gone through).
+BASE_REF=
+SYM=$(bht_git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+case $SYM in refs/remotes/origin/?*) ;; *) SYM= ;; esac
+for bht_ref in "$SYM" refs/remotes/origin/main refs/remotes/origin/master; do
+  [ -n "$bht_ref" ] || continue
+  if bht_git rev-parse --verify --quiet "$bht_ref" >/dev/null 2>&1; then BASE_REF=$bht_ref; break; fi
+done
+[ -n "$BASE_REF" ] || give_up "there is no fetched base branch (no origin/HEAD, origin/main or origin/master in this repo), so the lint command was not run"
+# The profile on that branch, as the blob git holds. Carriage returns are dropped from both sides of the compare, so a
+# checkout that turned the profile's line endings into CRLF (core.autocrlf on Windows) still matches. The path is from the
+# project folder ("./" so a project below the repo's top works).
+bht_base_profile() {
+  BASE_BLOB=$(bht_git rev-parse --verify --quiet "$1:./.claude/bht-profile.json" 2>/dev/null) ||
+    give_up ".claude/bht-profile.json is not on the base branch ${1#refs/remotes/}, so its command was not run"
+  BASE_RAW=$(bht_git cat-file blob "$BASE_BLOB" 2>/dev/null) ||
+    give_up "git could not read .claude/bht-profile.json on the base branch ${1#refs/remotes/}, so its command was not run"
+}
+bht_base_profile "$BASE_REF"
+# A profile that names a different base branch (branches.base, the key the schema has for it) is read again from there.
+BHT_INPUT=$BASE_RAW
+bht_json_get branches.base
+case $? in
+  0) NAMED=$BHT_VALUE ;;
+  3) NAMED= ;;
+  *) give_up "could not read branches.base from the profile on the base branch" ;;
+esac
+if [ -n "$NAMED" ] && [ "refs/remotes/origin/$NAMED" != "$BASE_REF" ]; then
+  case $NAMED in
+    *[!A-Za-z0-9._/-]* | -* | */ | *..* | *//*) give_up "branches.base on the base branch is not a plain branch name" ;;
+  esac
+  bht_git rev-parse --verify --quiet "refs/remotes/origin/$NAMED" >/dev/null 2>&1 ||
+    give_up "the base branch origin/$NAMED named in the profile is not fetched here"
+  BASE_REF=refs/remotes/origin/$NAMED
+  bht_base_profile "$BASE_REF"
+fi
+# The command runs only when the profile on disk is the one on the base branch.
+BASE_TEXT=$(printf '%s' "$BASE_RAW" | tr -d '\r')
 DISK_TEXT=$(tr -d '\r' <"$BHT_ROOT/.claude/bht-profile.json" 2>/dev/null) ||
   give_up "could not read .claude/bht-profile.json, so its command was not run"
-[ "$HEAD_TEXT" = "$DISK_TEXT" ] ||
-  give_up ".claude/bht-profile.json differs from HEAD (changed since the last commit), so its command was not run"
+[ "$BASE_TEXT" = "$DISK_TEXT" ] ||
+  give_up ".claude/bht-profile.json differs from the base branch ${BASE_REF#refs/remotes/} (a new or changed lint command takes effect once it is merged there and fetched), so its command was not run"
 
-# The lint command, read from the committed profile (the very blob just compared) with the same reader as the hook input.
-BHT_INPUT=$HEAD_RAW
+# The lint command, read from the base branch's profile (the very blob just compared) with the same reader as the hook input.
+BHT_INPUT=$BASE_RAW
 bht_json_get commands.lintFile
 case $? in
   0) COMMAND=$BHT_VALUE ;;

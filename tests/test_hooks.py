@@ -140,10 +140,18 @@ class Repo:
         return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
 
     def commit_profile(self):
-        """Make the profile what the lint hook trusts: tracked, and the same as HEAD."""
+        """Make the profile what the lint hook trusts: committed, and the profile on the base branch as fetched
+        (refs/remotes/origin/main, with origin/HEAD pointing at it), the way a clone has it. No remote is added."""
         self.git("init", "-q")
         self.git("add", "-f", ".claude/bht-profile.json")
         self.git("commit", "-q", "-m", "profile")
+        self.set_base()
+
+    def set_base(self, branch="main", to="HEAD", head=True):
+        """Record origin/<branch> at a commit, and (by default) origin/HEAD as pointing at it."""
+        self.git("update-ref", f"refs/remotes/origin/{branch}", to)
+        if head:
+            self.git("symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{branch}")
 
     def file(self, rel, text="x\n"):
         path = self.root / rel
@@ -941,44 +949,141 @@ class Lint(HookCase):
         self.assertIn("symlink", r.err)
         self.assertEqual(self.recorded(other), (None, None))
 
-    def test_an_untracked_profile_runs_no_command_and_says_why(self):
+    def test_a_profile_not_on_the_base_branch_runs_no_command_and_says_why(self):
+        # Committed here, but the base branch has no profile: the local branch is not the say-so.
         repo = self.repo()
         repo.git("rm", "-q", "--cached", ".claude/bht-profile.json")
         repo.git("commit", "-q", "-m", "untrack")
+        repo.set_base()
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertOneLine(r, "lint-on-write")
-        self.assertIn("not committed in HEAD", r.err)
+        self.assertIn("is not on the base branch origin/main", r.err)
         self.assertEqual(self.recorded(repo), (None, None))
-        # A repo with no commit at all has no HEAD to compare with.
-        fresh = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
-        fresh.file("record.sh", self.RECORD)
-        fresh.rec = os.path.join(fresh.base, "rec")
-        fresh.git("init", "-q")
-        r = self.lint(fresh, fresh.file("src/a.ts"))
-        self.assertOneLine(r, "lint-on-write")
-        self.assertIn("not committed in HEAD", r.err)
-        # A profile only staged, not committed, is not HEAD's either.
+        # A profile only staged is not the base branch's.
         staged = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
         staged.file("record.sh", self.RECORD)
         staged.rec = os.path.join(staged.base, "rec")
         staged.git("init", "-q")
         staged.git("add", "-f", ".claude/bht-profile.json")
         self.assertOneLine(self.lint(staged, staged.file("src/a.ts")), "lint-on-write")
-        self.assertEqual((self.recorded(fresh), self.recorded(staged)), ((None, None), (None, None)))
         # A folder that is not a git repo at all.
         plain = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
         plain.file("record.sh", self.RECORD)
         plain.rec = os.path.join(plain.base, "rec")
         self.assertOneLine(self.lint(plain, plain.file("src/a.ts")), "lint-on-write")
-        self.assertEqual(self.recorded(plain), (None, None))
+        self.assertEqual((self.recorded(staged), self.recorded(plain)), ((None, None), (None, None)))
 
-    def test_a_profile_that_differs_from_head_runs_no_command_and_says_why(self):
+    def test_no_remote_or_no_fetched_base_branch_skips_the_lint_with_one_line(self):
+        def commit(r, *more):
+            r.git("init", "-q", *more)
+            r.git("add", "-f", ".claude/bht-profile.json")
+            r.git("commit", "-q", "-m", "p")
+        cases = {"a repo with no remote and no commit": lambda r: r.git("init", "-q"),
+                 "a commit but no remote-tracking ref": commit,
+                 "a local branch named main is not origin/main": lambda r: commit(r, "-b", "main"),
+                 "a dangling origin/HEAD and nothing else": lambda r: (commit(r), r.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"))}
+        for label, prepare in cases.items():
+            repo = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+            repo.file("record.sh", self.RECORD)
+            repo.rec = os.path.join(repo.base, "rec")
+            prepare(repo)
+            r = self.lint(repo, repo.file("src/a.ts"))
+            self.assertOneLine(r, "lint-on-write", label)
+            self.assertIn("no fetched base branch", r.err, label)
+            self.assertIn("the file was not linted", r.err, label)
+            self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []), label)
+
+    def assertRuns(self, repo):
+        target = repo.file("src/a.ts")
+        self.assertSilent(self.lint(repo, target))
+        self.assertEqual(self.recorded(repo), ("1", str(target)))
+
+    def test_the_base_branch_is_the_remotes_default_branch_with_main_then_master_as_fallbacks(self):
+        # origin/HEAD present: it wins (here origin/main is gone and only origin/trunk is there).
+        repo = self.repo()
+        repo.set_base("trunk")
+        repo.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertRuns(repo)
+        # origin/HEAD absent, origin/main present.
+        repo = self.repo()
+        repo.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.assertRuns(repo)
+        # origin/HEAD absent and origin/main absent, origin/master present.
+        repo = self.repo()
+        repo.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        repo.set_base("master", head=False)
+        repo.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertRuns(repo)
+        # A dangling origin/HEAD falls back to origin/main.
+        repo = self.repo()
+        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+        self.assertRuns(repo)
+        # origin/HEAD wins over origin/main: trunk has another profile, so the main one no longer matches.
+        repo = self.repo()
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./fail.sh {file}"}})
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "trunk profile")
+        repo.set_base("trunk")
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertIn("differs from the base branch origin/trunk", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+
+    def test_a_profile_that_names_another_base_branch_is_read_from_that_branch(self):
+        profile = {"version": 2, "branches": {"base": "dev"}, "commands": {"lintFile": "sh ./record.sh {file}"}}
+        repo = self.repo(profile=profile)
+        # main carries the profile naming dev; dev carries its own text with another command. The command comes from dev.
+        dev = {"version": 2, "branches": {"base": "dev"}, "commands": {"lintFile": "sh ./fail.sh {file}"}}
+        repo.write_profile(dev)
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "dev profile")
+        repo.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        # On disk: main's text. It is not dev's, so nothing runs and the line names dev.
+        repo.write_profile(profile)
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("differs from the base branch origin/dev", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+        # On disk: dev's text. The command is dev's.
+        repo.write_profile(dev)
+        r = self.lint(repo, repo.file("src/b.ts"))
+        self.assertEqual(json.loads(r.out)["decision"], "block")
+        # Named but not fetched: skipped with one line.
+        gone = self.repo(profile=profile)
+        r = self.lint(gone, gone.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("origin/dev named in the profile is not fetched", r.err)
+        self.assertEqual(self.recorded(gone), (None, None))
+        # A name that is not a plain branch name is never put in a git argument.
+        for name in ["../x", "a:b", "-x", "a b", "a^", "x/"]:
+            odd = self.repo(profile={"version": 2, "branches": {"base": name}, "commands": {"lintFile": "sh ./record.sh {file}"}})
+            r = self.lint(odd, odd.file("src/a.ts"))
+            self.assertOneLine(r, "lint-on-write", name)
+            self.assertIn("not a plain branch name", r.err, name)
+            self.assertEqual(self.recorded(odd), (None, None), name)
+
+    def test_a_branch_whose_committed_profile_differs_from_the_base_runs_nothing(self):
+        # The pushed-branch attack: HEAD commits a hostile command; the base branch does not have it.
+        repo = self.repo()
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file} hostile"}})
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "hostile")
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("differs from the base branch origin/main", r.err)
+        self.assertEqual(self.recorded(repo), (None, None))
+        # Merged on the base branch and fetched, it takes effect.
+        repo.set_base()
+        self.assertSilent(self.lint(repo, repo.file("src/b.ts")))
+        self.assertEqual(self.recorded(repo)[0], "2")
+
+    def test_a_profile_that_differs_from_the_base_branch_runs_no_command_and_says_why(self):
         repo = self.repo()
         # A shell write swaps the command for another; the committed command must not run either.
         repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; touch pwned"}})
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertOneLine(r, "lint-on-write")
-        self.assertIn("differs from HEAD", r.err)
+        self.assertIn("differs from the base branch", r.err)
         self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []))
         # Staging the change does not make it HEAD's; the change has to be committed.
         repo.git("add", ".claude/bht-profile.json")
@@ -987,12 +1092,14 @@ class Lint(HookCase):
         again = self.repo()
         text = (again.root / ".claude" / "bht-profile.json").read_text()
         (again.root / ".claude" / "bht-profile.json").write_text(text.replace('"version": 2', '"version":  2'))
-        self.assertIn("differs from HEAD", self.lint(again, again.file("src/a.ts")).err)
+        self.assertIn("differs from the base branch", self.lint(again, again.file("src/a.ts")).err)
         self.assertEqual(self.recorded(again), (None, None))
-        # Once a person commits the change, the command in it runs.
+        # Committing the change is not enough: it has to be on the base branch, as fetched.
         repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./fail.sh {file}"}})
         repo.git("add", ".claude/bht-profile.json")
         repo.git("commit", "-q", "-m", "change the command")
+        self.assertOneLine(self.lint(repo, repo.file("src/a.ts")), "lint-on-write")
+        repo.set_base()
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertEqual(json.loads(r.out)["decision"], "block")
 
@@ -1007,7 +1114,7 @@ class Lint(HookCase):
         # With the replace ref in force git itself reads the blob as the evil one; the hook must not believe it.
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertOneLine(r, "lint-on-write")
-        self.assertIn("differs from HEAD", r.err)
+        self.assertIn("differs from the base branch", r.err)
         self.assertEqual(self.recorded(repo), (None, None))
 
     def test_a_replace_ref_on_the_head_commit_runs_nothing(self):
@@ -1052,7 +1159,7 @@ class Lint(HookCase):
         repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; touch pwned"}})
         r = self.lint(repo, repo.file("src/a.ts"))
         self.assertOneLine(r, "lint-on-write")
-        self.assertIn("differs from HEAD", r.err)
+        self.assertIn("differs from the base branch", r.err)
         self.assertEqual((self.recorded(repo), repo.pwned()), ((None, None), []))
 
     def test_with_no_git_no_command_runs_and_the_lint_is_skipped_with_one_line(self):
@@ -1078,6 +1185,7 @@ class Lint(HookCase):
         outer.git("init", "-q")
         outer.git("add", "-f", "apps/web/.claude/bht-profile.json")
         outer.git("commit", "-q", "-m", "profile")
+        outer.set_base()
         target = project / "src" / "a.ts"
         target.write_text("x\n")
         rec = os.path.join(outer.base, "rec")
@@ -1092,7 +1200,7 @@ class Lint(HookCase):
         decoy.file("a", "a")
         decoy.git("add", "a")
         decoy.git("commit", "-q", "-m", "decoy")
-        # A repo whose profile differs from HEAD stays refused whatever GIT_DIR names.
+        # A repo whose profile differs from the base branch stays refused whatever GIT_DIR names.
         repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}; true"}})
         r = self.lint(repo, repo.file("src/a.ts"), env={"GIT_DIR": str(decoy.root / ".git"), "GIT_WORK_TREE": str(decoy.root)})
         self.assertOneLine(r, "lint-on-write")
@@ -1398,6 +1506,28 @@ class RunHook(HookCase):
         self.assertEqual((passed.returncode, passed.out), (0, ""))
         self.assertIn("could not write the log", passed.err)
         self.assertBlocked(self.through(repo, "guard-lint-config.sh"))
+
+    def test_nothing_is_logged_through_a_symlinked_logs_folder_or_log_file(self):
+        for kind in ("folder", "file"):
+            repo = self.copy()
+            victim = pathlib.Path(repo.base, "victim")
+            victim.mkdir()
+            logs = repo.root / ".claude" / "bht" / "logs"
+            if kind == "folder":
+                os.symlink(victim, logs)
+            else:
+                logs.mkdir()
+                (victim / "target.log").write_text("keep\n")
+                os.symlink(victim / "target.log", logs / "hooks.log")
+            r = self.through(repo, "guard-lint-config.sh", edit(repo.root / "src" / "a.ts"))
+            self.assertEqual(r.returncode, 0, kind)
+            self.assertIn("symlink", r.err, kind)
+            self.assertBlocked(self.through(repo, "guard-lint-config.sh"), kind)  # a block still blocks, and still writes nothing
+            self.assertEqual(sorted(p.name for p in victim.iterdir()), ["target.log"] if kind == "file" else [], kind)
+            if kind == "file":
+                self.assertEqual((victim / "target.log").read_text(), "keep\n")
+            time.sleep(0.3)  # a block writes its log line in the background
+            self.assertEqual(sorted(p.name for p in victim.iterdir()), ["target.log"] if kind == "file" else [], kind)
 
     def test_a_block_does_not_wait_for_the_log(self):
         # Reading a large input again for the log must not hold back the block past the hook's time limit.
