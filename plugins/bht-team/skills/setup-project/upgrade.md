@@ -51,6 +51,7 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | `e2e.tool` | `playwright` when the profile has an `e2e` object or `commands.e2e`. With neither, `e2e` is `none`. |
 | `qa` | From `## Release and QA` in `CLAUDE.md`: `QA agent: on` with every line filled gives the object. Anything else gives `none`. |
 | `hosting` | From the `Host:` and `Deploy:` lines of `## Deploy` in `CLAUDE.md`: the host's name in lower case is `provider`, and of the two commands on the `Deploy:` line the first deploys a preview and the second production. A command with no script of that name in `package.json` is shown as not found and left out unless the person confirms it. `none yet`, or no line, gives `none`. |
+| `scanners` | Nothing carried: plugin 2.x had no scanners, so the key is left out (the same as `none`). Setup offers it last, as the scanners question, and the owner turns on what they name. |
 | `components` | `behivetech` when an app depends on an `@behivetech` component or base package, not `@behivetech/blocks.core` or `@behivetech/blocks.builder` (those are the styling tool, and a repo can style with them on any component source): the repo already chose it, and the yes to the upgrade confirms it. Otherwise the components question. |
 | `standards.off` | `[]`, because plugin 2.x held every repo to the whole style. Setup then asks the house style question, with `adopt` as its default. |
 | `standards.i18n` | The library the app depends on. With none, the house style question decides: `lingui` on adopt, `none` on keep. |

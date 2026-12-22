@@ -59,6 +59,7 @@ A code-host adapter has the same opening lines with `Seam: code-host`, no `Closi
 ## read-pull-request
 ## read-diff
 ## read-checks
+## read-security-alerts
 ## post-review
 ## comment-on-pull-request
 ## update-pull-request

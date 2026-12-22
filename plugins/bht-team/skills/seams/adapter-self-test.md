@@ -175,6 +175,7 @@ Run in the order the operations need: the scratch issue is created before it is 
 | `place-on-board` | Read only, unless the owner's message names the board to use: it would put the scratch issue on a board people read. |
 | `read-default-branch`, `find-branch`, `compare-branches` | Ran: the scratch branch is found, with its commit and whether it is protected, and compared with the base (one commit ahead, one file). |
 | `list-pull-requests`, `open-pull-request`, `read-pull-request`, `read-diff`, `read-checks` | Ran: the draft scratch pull request is opened, listed by its head, read, its diff read whole and since its commit, and its checks read. No checks at all is a result. |
+| `read-security-alerts` | Read only. Reason: it reads the repo's real alerts, and a secret alert's answer can hold the secret's value, which must not reach the owner's session or the report. |
 | `post-review` | Ran: one review that only comments. Its refusal of an approving review is read only: no call asks for an approval. |
 | `comment-on-pull-request`, `update-pull-request` | Ran on the scratch pull request: one comment, then its title. The base is never changed. |
 | `label-pull-request` | Ran with a label the host already has that is not a gate status, then removed. With none it is read only. Its refusal of the gate statuses is read only. |

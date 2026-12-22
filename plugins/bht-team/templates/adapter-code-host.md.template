@@ -76,6 +76,14 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
 3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
+## read-security-alerts
+
+Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
+
+1. Command: <the exact command or tool call, once for each kind (`dependency`, `secret`, `code`) the host has, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for the `secret` kind it asks for named fields only (type, state, link), so the secret's value is never in the answer>
+2. Result: <where each field of `code-host.md`'s result is found in the answer, and how a list is read to its end; a kind the host does not have is `unreadable`>
+3. Failures: <how a kind that is off, or that the session may not read, looks in this tool's answers>
+
 ## post-review
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.

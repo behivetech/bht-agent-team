@@ -79,6 +79,7 @@ The flow is the repo's choice, and the profile is the one place that records it.
 - A required check the flow does not need on that PR is skipped with a job-level `if`, never deleted. A skipped required check passes. **In every repo:** a required check is never deleted, because a missing one blocks the merge forever.
 - Publishing needs built packages, so the release build stays. It should hit the shared cache, not rebuild.
 - No two workflows, and no workflow and a hook, do the same job on the same commit. When you add a check, name the one place it runs and remove it from anywhere else.
+- A scanner the profile names (`scanners`) is a check like any other: one tool for each kind of check, run once, on a pull request it concerns (a workflow scanner only when a workflow changes), never on a draft. A scanner with a free limit runs on each release by hand, not on each pull request. Two tools on one kind of check are kept only where the setup guide `scanners` gives the reason (workflow files: zizmor and CodeQL). The reviewers read the scanner's result and do not repeat its check (security-standards, "Scanners: who does each check"); that is a saving in review, and it changes nothing about what runs here.
 
 ## Labels never start work they are not for
 
@@ -171,4 +172,5 @@ Read the profile's `standards.off` and `branches.flow` first (the reviewer: from
 - `ciBudget`: does any check now run in two places, or in a place the flow does not need? Does a workflow run on every push, on drafts, without a time limit or without giving way to a newer run? Does the e2e trigger match the rules above?
 - `manualDeploys`: does anything now deploy on a push or a merge? Off, only the host's own Git deployments and a deploy job on the base, staging or production branch are let through.
 - `toolchainPins`: is a version hardcoded?
+- Scanners: does a new scanner step run on a push or a draft, run a second tool on a check another tool already owns, or have a pull request switch its own scanner off (the profile's `scanners` is read from the base branch)? A scanner action is pinned to a commit like any other.
 - In every repo: walk "What no group turns off", above, item by item: the workflow security checks, a deploy job that an agent's push would start, and each of the ten rules that are not about cost. For selection, ask for, or run, the dry runs above.
