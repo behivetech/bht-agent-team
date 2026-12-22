@@ -67,7 +67,7 @@ read_fields() {
 }
 
 # Where a log line may go: the logs folder, resolved physically (every link followed), must be the project's own
-# .claude/bht/logs (the project is CLAUDE_PROJECT_DIR when Claude Code set it, else the folders above this script), and
+# .claude/bht/logs (the project is the folder above this script's `.claude/bht/scripts`, resolved physically), and
 # hooks.log must not be a symlink or have a second hard link. A committed link there could otherwise send the write anywhere.
 # What this does not close: a link swapped in between this check and the append (a race), which needs a second process
 # at the right moment; docs/hooks.md says so.
@@ -75,9 +75,14 @@ log_target_ok() {
   [ -L "$LOGS" ] && return 1
   mkdir -p "$LOGS" 2>/dev/null || return 2
   bht_logs=$(CDPATH='' cd -P -- "$LOGS" 2>/dev/null && pwd -P) || return 1
-  bht_proj=${CLAUDE_PROJECT_DIR:-$HERE/../../..}
-  bht_proj=$(CDPATH='' cd -P -- "$bht_proj" 2>/dev/null && pwd -P) || return 1
-  [ "$bht_logs" = "$bht_proj/.claude/bht/logs" ] || return 1
+  bht_here=$(CDPATH='' cd -- "$HERE" 2>/dev/null && pwd) || return 1
+  case $bht_here in
+    */.claude/bht/scripts)
+      bht_proj=$(CDPATH='' cd -P -- "${bht_here%/.claude/bht/scripts}" 2>/dev/null && pwd -P) || return 1
+      bht_want=$bht_proj/.claude/bht/logs ;;
+    *) bht_want=$(CDPATH='' cd -P -- "$HERE/.." 2>/dev/null && pwd -P)/logs ;;
+  esac
+  [ "$bht_logs" = "$bht_want" ] || return 1
   [ -L "$LOG" ] && return 1
   if [ -e "$LOG" ]; then
     bht_ls=$(ls -ld "$LOG" 2>/dev/null) || return 1
