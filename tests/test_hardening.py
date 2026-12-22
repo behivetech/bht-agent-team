@@ -133,14 +133,16 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
     def test_the_docs_state_the_new_boundary(self):
         hooks = (ROOT / "docs" / "hooks.md").read_text()
         for phrase in ("The project's own `.claude/bht-profile.json` counts as lint config too",
-                       "only from a profile that git tracks and that is unchanged from `HEAD`",
-                       "a profile that is a symlink (or a `.claude` folder that is one)", "a profile that is not committed in `HEAD`",
-                       "a profile that differs from `HEAD`", "no `git` on the computer", "logs one line that says why",
-                       "a profile rewritten by a shell command is not the committed one",
-                       "the hook trusts `HEAD` of the checked-out branch", "A pushed branch that commits a hostile `lintFile`",
-                       "an agent that commits the profile itself", "Only reading the command from the base branch instead of `HEAD` closes it", "does not stop the local run", "a local commit need never reach a pull request",
+                       "ties the command's **text** to the profile on the **base branch**, as this repo has it fetched",
+                       "`refs/remotes/origin/HEAD`", "git remote set-head origin --auto", "GIT_NO_LAZY_FETCH=1", "`safe.bareRepository=explicit`", "The linter, its configuration", "git refs migrate --ref-format=reftable", "not compared byte for byte", "init.defaultRefFormat reftable", "Xcode's bundled libgit2", "linked worktrees", "names another `branches.base`",
+                       "a profile that is a symlink (or a `.claude` folder that is one)", "a profile that differs from the base branch's",
+                       "no remote or no recorded default branch", "no profile on the base branch", "no `git` on the computer", "logs one line that says why",
+                       "takes effect only after it is merged on the base branch and fetched",
+                       "a profile rewritten by a shell command is not the base branch's",
+                       "An agent with Bash can run `git update-ref refs/remotes/origin/main <commit>`", "not a wall against an agent with a shell",
                        "ignores replace refs (`--no-replace-objects`)", "line endings aside", "set `BHT_ALLOW_LINT_CONFIG=1` and restart Claude Code, or save the profile setup shows yourself"):
             self.assertIn(phrase, hooks, phrase)
+        self.assertNotIn("the hook trusts `HEAD` of the checked-out branch", hooks)
 
     def test_the_docs_do_not_claim_a_commit_an_agent_makes_is_safe(self):
         hooks = (ROOT / "docs" / "hooks.md").read_text()
@@ -150,14 +152,14 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
         for rel in ("skills/setup-project/SKILL.md", "skills/setup-project/upgrade.md"):
             text = (CORE / rel).read_text()
             for phrase in ("the lint-config guard will block the write", "`BHT_ALLOW_LINT_CONFIG=1`", "or they save the profile you showed themselves",
-                           "must be committed before the lint hook uses it"):
+                           "must be merged on the base branch and fetched before the lint hook uses it", "`git update-ref refs/remotes/origin/main ...`"):
                 self.assertIn(phrase, text, f"{rel}: {phrase}")
         changelog = (ROOT / "CHANGELOG.md").read_text()
         self.assertIn("Setup's write of an existing profile is now blocked by the guard: set `BHT_ALLOW_LINT_CONFIG=1` and restart Claude Code, or save the profile setup shows yourself, then commit it.", changelog)
 
     def test_the_scripts_carry_the_checks(self):
         lint = (CORE / "scripts" / "lint-on-write.sh").read_text()
-        for phrase in ('-L "$BHT_ROOT/.claude"', "command -v git", "--no-replace-objects", "GIT_REPLACE_REF_BASE", "GIT_CONFIG_COUNT", "rev-parse --verify --quiet", "cat-file blob", "tr -d '\\r'", "differs from HEAD"):
+        for phrase in ('-L "$BHT_ROOT/.claude"', "command -v git", "--no-replace-objects", "GIT_REPLACE_REF_BASE", "GIT_CONFIG_COUNT", "rev-parse --verify --quiet", "cat-file blob", "symbolic-ref --quiet", "show-ref --verify --hash", "for-each-ref", "safe.bareRepository=explicit", "GIT_NO_LAZY_FETCH=1", "git remote set-head origin --auto", "tr -d '\\r'", "differs from the base branch"):
             self.assertIn(phrase, lint, phrase)
         self.assertIn(".claude/bht-profile.json) return 0", (CORE / "scripts" / "guard-lint-config.sh").read_text())
 

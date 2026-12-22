@@ -16,6 +16,7 @@ Reason it goes one operation at a time: each operation has its own failures and 
    | Code host | `${CLAUDE_PLUGIN_ROOT}/templates/adapter-code-host.md.template` | `.claude/bht-adapters/code-host-<name>.md` |
 
 4. Fill the opening facts, then `Setup`. `Contract` stays as the template has it. `Tested` is filled last.
+5. Write every line of the file by the one line rule in `adapters.md` (What a command may run): a program is named only alone in backticks (`glab`), never followed by a space and words, in `Setup`, `Result:` and `Failures:` as much as anywhere, and a sign-in is told in words ("sign in to the GitLab host"). Never write the word command before a colon anywhere on a line, a URL's colon included: say "client" or "CLI". The exact command to run goes on the `N. Command:` line only. A connector or an API adapter writes each `Command` as a tool call (`jira_get_issue({"key": "{ref}"})` or `jira_get_issue key={ref}`) or as an HTTP method and an `https://` URL (`GET https://{host}/rest/{ref}`), with none of `;` `&` `|` `$` `<` `>`, a backtick or a backslash in a tool call, even inside a quoted string; its first word is never a program on the owner's `PATH`.
 
 ## The operations, in the order of the file
 

@@ -10,41 +10,41 @@
 
 ## Setup
 
-<what must exist before the first call: the status names, the types, the sign-in; a title or other free text is passed from a file, and a branch name read from the host is checked against a plain pattern before it fills a placeholder, on the text the session holds and never by passing the value to a command, and a value that holds a line break fails (`adapters.md`, What a command may run)>
+<what must exist before the first call: the status names, the types, the sign-in; name a program only alone in backticks, never followed by words, and never write the word command before a colon, and tell a sign-in in words; a title or other free text is passed from a file, and a branch name read from the host is checked against a plain pattern before it fills a placeholder, on the text the session holds and never by passing the value to a command, and a value that holds a line break fails (`adapters.md`, What a command may run)>
 
 ## read-issue
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 Also: <how a pull request is told from an issue, if this tracker shares its numbering with pull requests; otherwise say that a pull request's number answers "not found">
 
 ## list-issues
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 
 ## create-issue
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
 
 ## update-issue
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
 
 ## read-label-events
@@ -59,47 +59,47 @@ Optional. If this tool cannot do it, make `Not supported.` the first line of thi
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 4. Refusal: <the refusal of this operation, written out as `tracker.md` gives it>
 
 ## comment-on-issue
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 
 ## link-child
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 
 ## list-phases
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 
 ## set-phase
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 
 ## place-on-board
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>

@@ -292,7 +292,8 @@ class TheRepoDocsNameFilesThatExist(unittest.TestCase):
     ELSEWHERE = {"release/2.x", "bht/logs/", "bht/agent-team", ".github/bht-project-sync.py", ".github/ISSUE_TEMPLATE/feature.yml",
                  ".github/workflows/bht-project-sync.yml", ".github/workflows/deploy.yml",
                  "dist/",  # a target repo's build folder, which most repos gitignore
-                 "behivetech/bht-agent-team"}  # this repository's name on GitHub, as the privacy statement and the submission form give it
+                 "behivetech/bht-agent-team",  # this repository's name on GitHub, as the privacy statement and the submission form give it
+                 "refs/remotes/origin/HEAD", "origin/HEAD", "origin/main", "origin/master", "refs/remotes/origin/main"}  # remote-tracking refs in a target repo's git
 
     def test_every_backticked_path_resolves(self):
         docs = self.DOCS + sorted((ROOT / "docs").rglob("*.md"))

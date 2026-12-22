@@ -37,6 +37,12 @@ test("the samples are made outside the repo, as repos of their own, and removed 
   assert.ok(!sample.passing.startsWith(root), "the sample must not be inside the repo being checked");
   assert.equal(git(sample.passing, "log", "--format=%s").stdout.trim(), "sample");
   assert.equal(git(sample.failing, "ls-files").stdout.trim(), ".claude/bht-profile.json");
+  // The lint hook reads the profile from the base branch as git has it fetched: the samples carry those refs, with no remote.
+  for (const dir of [sample.passing, sample.failing]) {
+    assert.equal(git(dir, "symbolic-ref", "refs/remotes/origin/HEAD").stdout.trim(), "refs/remotes/origin/main");
+    assert.equal(git(dir, "rev-parse", "refs/remotes/origin/main").stdout, git(dir, "rev-parse", "HEAD").stdout);
+    assert.equal(git(dir, "remote").stdout.trim(), "", "no remote is added and nothing is fetched");
+  }
   sample.remove();
   assert.equal(existsSync(sample.passing), false);
   assert.equal(existsSync(join(root, ".claude", "bht", "logs")), false, "nothing was written into the repo");
