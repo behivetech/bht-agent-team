@@ -146,6 +146,13 @@ describe("thread_read", () => {
     expect(thread.reviewComments[0]).toMatchObject({ id: 31, trusted: true, path: "a.ts", sha: "b".repeat(40), updatedAt: "2026-12-03T02:00:00Z" });
   });
 
+  it("says which list it cut short, and none when nothing was", async () => {
+    github({ issue: issue(), comments: Array.from({ length: 10_000 }, (_, i) => ({ id: i + 1, ...who("boss", "OWNER"), body: "x" })) });
+    expect((await threadRead(7, "o/r")).truncated).toEqual(["comments"]);
+    github({ issue: issue(), comments: [{ id: 1, ...who("boss", "OWNER"), body: "x" }] });
+    expect((await threadRead(7, "o/r")).truncated).toEqual([]);
+  });
+
   it("refuses a repo the owner did not list", async () => {
     github({ issue: issue() });
     await expect(threadRead(7, "someone/else")).rejects.toThrow(/only on the checkout's own repo/);

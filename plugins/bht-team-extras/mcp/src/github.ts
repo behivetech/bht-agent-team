@@ -79,7 +79,7 @@ export async function github<T = unknown>(
 }
 
 /** The default page budget: a conversation is read to its end, so the newest comment is never dropped. */
-const LIST_MAX = 10_000;
+export const LIST_MAX = 10_000;
 
 /** GET every page of a list endpoint, up to `max` items. Unwraps `check_runs` envelopes. */
 export async function githubList<T>(path: string, max = LIST_MAX): Promise<T[]> {

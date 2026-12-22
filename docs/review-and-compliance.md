@@ -40,7 +40,7 @@ A verdict posted from your own account can be imitated by anything that runs as 
 "reviewLogin": "your-review-app[bot]"
 ```
 
-With the key set, the flow counts a verdict only when the review's author is exactly that login (the whole string, compared as it is, with `[bot]` included for an App); a review from your own account, or from a login that merely looks like it, is not the verdict, and you arrange that the closing review is posted under that identity (the guide says how; the plugin does not switch sign-ins). Without the key, the verdict is counted as above, by the id the session holds.
+With the key set, the flow counts a verdict only when the review's author is exactly that login (the whole string, compared as it is, with `[bot]` included for an App). A bot is never `trusted` under the write-access rule above, so the named login stands in for that check, and a review from anyone else, a trusted author included, no longer counts; a review from your own account, or from a login that merely looks like it, is not the verdict, and you arrange that the closing review is posted under that identity (the guide says how; the plugin does not switch sign-ins). Without the key, the verdict is counted as above, by the id the session holds.
 
 How strong this is depends only on **where the key of that account lives**:
 

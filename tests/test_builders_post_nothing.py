@@ -109,6 +109,74 @@ class BuildersPostNothing(unittest.TestCase):
         spec = (CORE / "skills" / "issue-spec" / "SKILL.md").read_text()
         self.assertIn("A builder (backend, frontend) never claims, releases or posts", spec)
 
+    def test_a_qa_report_counts_only_as_the_one_this_session_posted(self):
+        words = "a QA report is posted at <sha7> that this session did not post (unverified)"
+        release = (CORE / "skills" / "qa-release" / "SKILL.md").read_text()
+        step_one = release[release.index("**Idempotent"):release.index("Then check the environment")]
+        self.assertIn(words, step_one)
+        self.assertIn("changes no label, tidies nothing, browses nothing", step_one)
+        self.assertIn("by the `id` that `comment-on-pull-request` gave back", step_one)
+        qa = (CORE / "agents" / "qa.md").read_text()
+        self.assertIn(words, qa)
+        self.assertIn("never look for one yourself and never trust a comment for it", qa)
+        status = (CORE / "skills" / "status" / "SKILL.md").read_text()
+        self.assertIn("QA report posted at <sha7> (unverified)", status)
+        self.assertIn("nothing is repaired from it", status)
+        # None of the three repairs a label from a report this session did not post.
+        for name, text in (("qa-release", release), ("qa", qa), ("status", status)):
+            self.assertNotIn("parse the report's verdict", text, name)
+            self.assertNotIn("it repairs the label", text, name)
+            self.assertNotIn("return the label change from that report's verdict as under Output, with the link and verdict.", text, name)
+        self.assertIn("A report this session did not post is never a reason to repair a label", release)
+
+    def test_the_audit_covers_the_parent_the_branch_and_the_inline_comments_and_says_what_it_cannot_see(self):
+        audit = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### The draft pull request")]
+        for needed in ("**parent**", "Merge Story PRs into it:", "`list-pull-requests`", "inline review comments", "What the audit covers, and what it cannot see",
+                       "during the builder's window", "partial", "no longer holds the snapshot"):
+            self.assertIn(needed, audit, needed)
+
+    def test_a_session_that_lost_its_id_and_a_resumed_run_stop_at_the_unverified_gate(self):
+        self.assertIn("whose context was summarized after it posted", SKILL)
+        gate = next(line for line in SKILL.splitlines() if "did not post (unverified)" in line and line.startswith("|"))
+        self.assertTrue(gate.startswith("| `in-progress` or `in-review`"))
+        self.assertIn("starts no second round 1", gate)
+        rows = [line for line in SKILL.splitlines() if line.startswith("| `in-progress`")]
+        self.assertLess(SKILL.index(gate), SKILL.index("| `in-progress`, the draft PR is open and no private report covers its head"))
+
+    def test_a_merge_checks_the_review_login_like_counting_a_verdict_does(self):
+        merge = (SEAMS / "code-host.md").read_text()
+        self.assertIn("when the profile's `reviewLogin` names an account, its author is exactly that login", merge)
+        self.assertIn("a GitHub App's bot account is never `trusted`", SKILL)
+
+    def test_the_gh_hash_recipe_says_what_it_hashes(self):
+        for name in ("github-tracker.md", "github-code-host.md"):
+            self.assertIn("the body plus the one newline `--jq` adds", (SEAMS / name).read_text(), name)
+            self.assertIn("never compare a hash across forms", (SEAMS / name).read_text(), name)
+
+    def test_the_docs_tell_the_truth_about_the_guard(self):
+        self.assertTrue(HOOKS_DOC.splitlines()[0].startswith("# Hooks (most act only"))
+        self.assertIn("run-hook.sh", HOOKS_DOC[HOOKS_DOC.index("fails closed for a subagent and open for the main session"):])
+        guide = (CORE / "skills" / "setup-guides" / "guides" / "review-identity.md").read_text()
+        self.assertIn("Do not leave the token in a file", guide)
+        self.assertIn("never `trusted`", guide)
+        self.assertIn("no longer counts", DOC)
+        self.assertIn("truncated", (EXTRAS / "mcp" / "src" / "tools" / "threads.ts").read_text())
+        self.assertIn("`thread_read`", (EXTRAS / "README.md").read_text())
+
+    def test_no_file_still_has_a_builder_a_reviewer_or_qa_posting(self):
+        old = {"agents/backend.md": "opens a draft PR with only the contract", "agents/qa.md": "posts one QA report",
+               "skills/setup-project/questions.md": "It posts a QA report on the release pull request",
+               "skills/setup-guides/guides/qa-agent.md": "posts a QA report on the pull request"}
+        for name, phrase in old.items():
+            self.assertNotIn(phrase, (CORE / name).read_text(), name)
+        self.assertNotIn("posts the QA report and sets", (ROOT / "docs" / "the-team.md").read_text())
+        self.assertNotIn("and posts the one review", (ROOT / "docs" / "the-team.md").read_text())
+        self.assertNotIn("the newest review from a trusted author that covers `expectedHead`", (CORE / "skills" / "work-issue" / "child-prs.md").read_text())
+
+    def test_the_review_lessons_bracket_names_a_file(self):
+        lesson = next(line for line in (CORE / "skills" / "review-lessons" / "SKILL.md").read_text().splitlines() if line.startswith("- A verdict counts only as the review the main session"))
+        self.assertRegex(lesson, r"\[[\w./-]+\.(md|ts)\]$")
+
 
 if __name__ == "__main__":
     unittest.main()

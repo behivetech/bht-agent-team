@@ -84,7 +84,7 @@ Records `qa`: `none`, or an object with `app`, `notes`, `baseUrlEnv`, `emailEnv`
 
 - Before a release, the QA agent opens the staging site in a real browser and signs in with a test account.
 - It checks each shipped issue's acceptance criteria and a short smoke checklist, with a screenshot for each check.
-- It posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`.
+- It returns a QA report and a verdict, which the main session posts on the release pull request with `qa-passed` or `qa-failed`.
 - It never merges: the owner reads the report and decides.
 - It needs a staging site, a test account just for QA, and a short notes file about the app, set up once.
 

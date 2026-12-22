@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { githubList, github } from "../github.js";
+import { LIST_MAX, githubList, github } from "../github.js";
 import { isTrusted } from "../guards.js";
 import { repoSlug } from "../repo.js";
 import { writeAccessLogins } from "../trust.js";
@@ -92,6 +92,10 @@ export async function threadRead(number: number, repo?: string) {
     trusted: isTrusted(item, writers),
   });
   const kept = (item: Item) => ({ id: item.id, ...person(item), at: item.created_at ?? null, updatedAt: item.updated_at ?? null, bodyHash: bodyHash(item.body), body: item.body ?? "" });
+  // A list that reached the cap may be longer than what was read: say so, so the audit never reads a cut list as a whole one.
+  const truncated = Object.entries({ comments, events, reviews, reviewComments })
+    .filter(([, list]) => list.length >= LIST_MAX)
+    .map(([name]) => name);
   return {
     repo: slug,
     number: issue.number,
@@ -108,6 +112,7 @@ export async function threadRead(number: number, repo?: string) {
     comments: comments.map(kept),
     reviews: posted.map((review) => ({ ...kept({ ...review, created_at: review.submitted_at }), state: review.state ?? null, sha: review.commit_id ?? null })),
     reviewComments: reviewComments.map((c) => ({ ...kept(c), path: c.path ?? null, sha: c.original_commit_id ?? null })),
+    truncated,
     labelEvents: events
       .filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label)
       .map((e) => ({ id: e.id, event: e.event === "labeled" ? "added" : "removed", label: e.label?.name ?? "", by: e.actor?.login ?? null, at: e.created_at })),

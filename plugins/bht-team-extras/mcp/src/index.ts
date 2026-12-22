@@ -70,7 +70,7 @@ server.registerTool(
   {
     title: "Read an issue or pull request thread",
     description:
-      "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). Read-only, GitHub REST.",
+      "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). `truncated` names any list that reached the cap of 10,000 and may be longer. Read-only, GitHub REST.",
     inputSchema: { number: z.number().int().positive().describe("Issue or pull request number"), repo },
   },
   async (args) => json(await threadRead(args.number, args.repo)),

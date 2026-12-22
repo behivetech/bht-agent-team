@@ -37062,6 +37062,7 @@ async function threadRead(number4, repo2) {
     trusted: isTrusted(item, writers)
   });
   const kept = (item) => ({ id: item.id, ...person(item), at: item.created_at ?? null, updatedAt: item.updated_at ?? null, bodyHash: bodyHash(item.body), body: item.body ?? "" });
+  const truncated = Object.entries({ comments, events, reviews, reviewComments }).filter(([, list]) => list.length >= LIST_MAX).map(([name]) => name);
   return {
     repo: slug,
     number: issue3.number,
@@ -37078,6 +37079,7 @@ async function threadRead(number4, repo2) {
     comments: comments.map(kept),
     reviews: posted.map((review) => ({ ...kept({ ...review, created_at: review.submitted_at }), state: review.state ?? null, sha: review.commit_id ?? null })),
     reviewComments: reviewComments.map((c) => ({ ...kept(c), path: c.path ?? null, sha: c.original_commit_id ?? null })),
+    truncated,
     labelEvents: events.filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label).map((e) => ({ id: e.id, event: e.event === "labeled" ? "added" : "removed", label: e.label?.name ?? "", by: e.actor?.login ?? null, at: e.created_at }))
   };
 }
@@ -37210,7 +37212,7 @@ server.registerTool(
   "thread_read",
   {
     title: "Read an issue or pull request thread",
-    description: "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). Read-only, GitHub REST.",
+    description: "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). `truncated` names any list that reached the cap of 10,000 and may be longer. Read-only, GitHub REST.",
     inputSchema: { number: external_exports.number().int().positive().describe("Issue or pull request number"), repo }
   },
   async (args) => json2(await threadRead(args.number, args.repo))
