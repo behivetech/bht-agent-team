@@ -942,7 +942,7 @@ class SubagentGuard(HookCase):
             for agent in ("backend", "reviewer", "ux"):
                 result = self.call(command, agent=agent)
                 self.assertEqual(result.returncode, 2, command)
-                self.assertIn("gh alias", result.err, command)
+                self.assertIn("`gh` alias", result.err, command)
 
     def test_a_builder_reads_through_gh_api_and_never_from_a_file(self):
         for command in ["gh api graphql -F query=@q.graphql", "gh api graphql -f query=@q.graphql", "gh api graphql --input q.json", "gh api repos/o/r/issues/5 --input -",
