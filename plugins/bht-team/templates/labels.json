@@ -1,7 +1,7 @@
 [
   { "name": "epic",              "color": "3E4B9E", "description": "Shared brief and cross-cutting decisions for a set of child issues" },
   { "name": "needs-design",      "color": "C2E0C6", "description": "Gate: needs a design before build, from the ux agent or the repo's design team" },
-  { "name": "needs-contract",    "color": "C2E0C6", "description": "Gate: backend must open a contract PR (schema, API, auth) before build" },
+  { "name": "needs-contract",    "color": "C2E0C6", "description": "Gate: a contract PR (schema, API, auth), drafted by backend and opened by the main session, comes before build" },
   { "name": "ready",             "color": "0E8A16", "description": "No gates left; an agent may build it" },
   { "name": "design-review",     "color": "FBCA04", "description": "Waiting on the human: approve the design or comment" },
   { "name": "contract-review",   "color": "FBCA04", "description": "Waiting on the human: approve the contract PR or comment" },

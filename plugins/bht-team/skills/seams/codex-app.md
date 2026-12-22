@@ -1,6 +1,6 @@
 # The Codex GitHub App path
 
-Read from the reviewer agent's section 6 (the second opinion), only on the Codex GitHub App path, after its preconditions there hold: before the reviewer posts anything, and again when it reads the answer. These steps are written here and nowhere else.
+Read from the reviewer agent's section 6 (the second opinion), only on the Codex GitHub App path, after its preconditions there hold: before anything is posted (the reviewer returns the requests and the main session posts them), and again when it reads the answer. These steps are written here and nowhere else.
 
 The steps:
 
