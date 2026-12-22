@@ -15,17 +15,24 @@
 #   (design-approved, contract-approved) or a QA label (qa-passed, qa-failed); and the tools that post a review.
 # - For a builder (backend, frontend) it also refuses every `gh` command that writes, every write to the API
 #   and every GitHub tool that is not a read.
-# - The command is matched as text, split at `;`, `&`, `|`, parentheses and backticks, only to find a piece
-#   that starts with `gh`, `curl` or `wget` and its verb. Once such a call writes, the verdict marker and the
-#   gate labels are looked for in the WHOLE command text. Words that only mention `gh` (a commit message,
-#   a test name, `echo`, `grep`) are not at the start of a command and pass.
-# - A repo whose profile names a tracker other than `github` is guarded the same way at that tracker's host. The profile
-#   and the adapter file are read from the default branch (and its `branches.base`) with `git show`, never from the working
-#   tree: the hosts are every `https://<host>` in `.claude/bht-adapters/tracker-<name>.md`, and the token variable is the
-#   capitalised name on its `Credentials` line. A builder's `curl` or `wget` write to one of those hosts is refused, so is any
-#   subagent's with a gate or a verdict marker in it, and so is any read of the token variable in a subagent's command. When
-#   the adapter cannot be read, a builder's `curl` or `wget` write to any host but the machine's own is refused instead. A
-#   tracker reached through an MCP server of its own is not seen by this guard: the audit after each builder is the check.
+# - The command is matched as text. It is cut at `;`, `&`, `|`, parentheses and backticks only to find where a command starts:
+#   one that starts with `gh`, `curl` or `wget` (the name read without quotes, a backslash or a path). The call is then read to
+#   the end of its logical command, through `$(...)` and backticks, so an argument that runs another command does not hide
+#   the host or a write flag. Once such a call writes, the verdict marker and the gate labels are looked for in the WHOLE
+#   command text. Words that only mention `gh` (a commit message, a test name, `echo`, `grep`) are not at the start of a
+#   command and pass.
+# - A repo whose profile names a tracker other than `github` is guarded the same way at that tracker's host. The adapter is
+#   read as seams rule 7 says, with local read-only git and full ref names: `branches.base` from the profile at origin/HEAD,
+#   then `tracker` and `.claude/bht-adapters/tracker-<name>.md` from origin/<base>; never the working tree, which can only add
+#   refusals. The hosts are every https URL in the adapter, and the token is the variable the `Credentials` line names (in
+#   backticks, or after the word variable) and the file it names. For any subagent the guard refuses a command that holds the
+#   variable as a word, the file by name, or that dumps the environment; a write to the tracker's host with a gate or a
+#   verdict marker in it; and any command that moves a remote-tracking ref (it would forge what the guard reads). A builder's
+#   `curl` or `wget` write to the host, or to an address the guard cannot find, is refused. When anything is unreadable (no
+#   origin/HEAD, no git, a malformed or repeated key, an adapter with no host or no variable) and the working tree names a
+#   tracker, a builder's `curl` or `wget` write to any host but the machine's own (compared as the parsed host) is refused
+#   instead. A tracker reached through an MCP server of its own, a CLI program, or a call built at run time is not seen by
+#   this guard: the audit after each builder is the check.
 # - It fails closed for a subagent when it cannot read the input; for the main session it never blocks.
 #
 # Needs a POSIX shell, awk and tr. Reads stdin; writes nothing but the reason.
@@ -54,7 +61,8 @@ REASON_REVIEW='a subagent does not post a review or a verdict. Return the review
 REASON_VERDICT='a subagent does not post a comment that carries a verdict marker (bht-reviewer head=, qa-report). Return the text to the main session, which posts it (work-issue, "The closing review").'
 REASON_GATE='a subagent never adds or removes a gate label (design-approved, contract-approved) or a QA verdict label (qa-passed, qa-failed). The owner opens a gate; the main session sets a QA verdict from the report you return. Ask the owner.'
 REASON_TRACKER='a builder (backend, frontend) writes nothing to the team'"'"'s tracker either, and a subagent never sends a gate status or a verdict marker there: no issue, comment, label or status change over HTTP. Return what you would post; the main session posts it (work-issue, "Launch the agent"). Where the tracker'"'"'s adapter could not be read, a builder'"'"'s HTTP write to any host but this machine'"'"'s is refused.'
-REASON_TOKEN='a subagent does not read the tracker'"'"'s token variable named in its adapter. The main session makes every call that needs it.'
+REASON_TOKEN='a subagent does not read the tracker'"'"'s token: not its variable named in the adapter, not its credentials file, not the environment as a whole. The main session makes every call that needs it.'
+REASON_REFS='a subagent does not move a remote-tracking ref (refs/remotes, origin/HEAD, packed-refs, replace refs): the guard reads the team'"'"'s adapter from the base branch as the clone fetched it. Run a plain fetch, or ask the owner.'
 REASON_SELFEDIT='a builder does not edit the files that run or wire this guard (guard-subagent-posts.sh, _hook-lib.sh, run-hook.sh, hooks.json) or a Claude Code settings file. Ask the owner.'
 REASON_BUILDER='a builder (backend, frontend) posts nothing on GitHub in any mode: no comment, review, label, issue or pull request change, and no edit of an issue or pull request body. Return what you would post; the main session posts it from what you return (work-issue, "Launch the agent").'
 
@@ -164,53 +172,176 @@ case $? in
   *) block "$UNREADABLE" ;;
 esac
 
-# The team's tracker, when it is not GitHub: the hosts and the token variable its adapter names, read from the default
-# branch with git. TRK_HOSTS is a list of lower-case hosts, TRK_VAR the token variable (or empty), TRK_FB 1 when the adapter
-# was named and could not be read. A repo on GitHub, or with no profile, leaves all three empty and the guard as it was.
+# The team's tracker, when it is not GitHub. The adapter is read from the base branch as the clone fetched it, with local
+# read-only git, never from the working tree (seams, rule 7): `branches.base` from the profile at origin/HEAD, then `tracker`
+# and the adapter file from origin/<base>. The reads use full ref names (refs/remotes/origin/...), which no local branch or tag
+# can shadow. The working tree can only add refusals: a repo whose working-tree profile names a tracker other than `github`
+# is guarded even when the base branch cannot be read, and then the strict reading below applies (TRK_FB).
+#   TRK_ACT   1 when the repo is guarded for a tracker that is not GitHub
+#   TRK_HOSTS lower-case hosts of every https URL in the adapter       TRK_VARS the token variable names (lower case)
+#   TRK_FILES lower-case file names of the credentials file(s)         TRK_FB   1 when the adapter could not be read or understood
+TRK_ACT=0
 TRK_HOSTS=
-TRK_VAR=
+TRK_VARS=
+TRK_FILES=
 TRK_FB=0
+bht_jget() {
+  bht_keep=$BHT_INPUT
+  BHT_INPUT=$1
+  bht_json_get "$2"
+  bht_jrc=$?
+  BHT_INPUT=$bht_keep
+  return "$bht_jrc"
+}
 bht_tracker_read() {
   bht_project_dir
   # Local, read-only git: no lazy fetch from a remote, no replace refs, and a bare repository is never entered.
   bht_git() { GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_PROJECT" "$@"; }
-  [ -d "$BHT_PROJECT" ] || return 0
-  bht_saved=$BHT_INPUT
-  bht_prof=$(bht_git show "origin/HEAD:.claude/bht-profile.json" 2>/dev/null) || { BHT_INPUT=$bht_saved; return 0; }
-  BHT_INPUT=$bht_prof
-  bht_json_get tracker
-  bht_rc=$?
-  bht_name=$BHT_VALUE
-  bht_json_get branches.base
-  if [ $? -eq 0 ]; then bht_base=$BHT_VALUE; else bht_base=; fi
-  BHT_INPUT=$bht_saved
-  [ "$bht_rc" = 0 ] || return 0
-  case $bht_name in github | '') return 0 ;; esac
+  bht_wtn=
+  if [ -r "$BHT_PROJECT/.claude/bht-profile.json" ]; then
+    bht_wt=$(cat "$BHT_PROJECT/.claude/bht-profile.json" 2>/dev/null)
+    if bht_jget "$bht_wt" tracker; then
+      case $BHT_VALUE in github | '') ;; *) bht_wtn=$BHT_VALUE; TRK_ACT=1 ;; esac
+    fi
+  fi
+  bht_bad=0
+  bht_name=
+  bht_prof=$(bht_git show refs/remotes/origin/HEAD:.claude/bht-profile.json 2>/dev/null) || bht_bad=1
+  [ -n "$bht_prof" ] || bht_bad=1
+  bht_base=
+  if [ "$bht_bad" = 0 ]; then
+    bht_jget "$bht_prof" branches.base
+    case $? in
+      0) bht_base=$BHT_VALUE ;;
+      3) ;;
+      *) bht_bad=1 ;;
+    esac
+  fi
+  if [ "$bht_bad" = 0 ] && [ -n "$bht_base" ]; then
+    case $bht_base in
+      *[!A-Za-z0-9._/-]* | -* | *..* | */ | //* | /*) bht_bad=1 ;;
+      *) bht_prof=$(bht_git show "refs/remotes/origin/$bht_base:.claude/bht-profile.json" 2>/dev/null) || bht_bad=1; [ -n "$bht_prof" ] || bht_bad=1 ;;
+    esac
+  fi
+  if [ "$bht_bad" = 0 ]; then
+    bht_jget "$bht_prof" tracker
+    case $? in
+      0) bht_name=$BHT_VALUE ;;
+      3) ;;
+      *) bht_bad=1 ;;
+    esac
+  fi
+  # Anything unread, with a working tree that names a tracker: the strict reading.
+  if [ "$bht_bad" = 1 ]; then
+    [ "$TRK_ACT" = 0 ] || TRK_FB=1
+    return 0
+  fi
+  case $bht_name in
+    github | '')
+      [ "$TRK_ACT" = 0 ] || TRK_FB=1
+      return 0
+      ;;
+  esac
+  TRK_ACT=1
+  [ -z "$bht_wtn" ] || [ "$bht_wtn" = "$bht_name" ] || TRK_FB=1
   case $bht_name in *[!a-z0-9-]* | -*) TRK_FB=1; return 0 ;; esac
-  case $bht_base in '' | *[!A-Za-z0-9._/-]* | -* | *..* | */ | //*) bht_ref=origin/HEAD ;; *) bht_ref=origin/$bht_base ;; esac
+  if [ -n "$bht_base" ]; then bht_ref=refs/remotes/origin/$bht_base; else bht_ref=refs/remotes/origin/HEAD; fi
   bht_adapter=$(bht_git show "$bht_ref:.claude/bht-adapters/tracker-$bht_name.md" 2>/dev/null) || { TRK_FB=1; return 0; }
-  TRK_HOSTS=$(printf '%s\n' "$bht_adapter" | tr 'A-Z' 'a-z' | awk '{ t = $0; while (match(t, /https:\/\/[a-z0-9][a-z0-9._-]*/)) { print substr(t, RSTART + 8, RLENGTH - 8); t = substr(t, RSTART + RLENGTH) } }' | sort -u | tr '\n' ' ')
-  TRK_VAR=$(printf '%s\n' "$bht_adapter" | awk '/^- Credentials:/ { t = $0; if (match(t, /[A-Z][A-Z0-9_][A-Z0-9_]+/)) print substr(t, RSTART, RLENGTH); exit }')
+  TRK_HOSTS=$(printf '%s\n' "$bht_adapter" | tr 'A-Z' 'a-z' | awk '{ t = $0; while (match(t, /https?:\/\/[a-z0-9][a-z0-9._-]*/)) { h = substr(t, RSTART, RLENGTH); sub(/^https?:\/\//, "", h); sub(/[.-]+$/, "", h); print h; t = substr(t, RSTART + RLENGTH) } }' | sort -u | tr '\n' ' ')
+  bht_cred=$(printf '%s\n' "$bht_adapter" | awk '
+    BEGIN { found = 0 }
+    found == 0 && tolower($0) ~ /^[-* ]*credentials[:*]/ { found = 1; line = $0; vars = ""
+      # a name in backticks, a word after "variable", else the first run of capitals; a file is a word that starts with ~/ or $HOME/
+      n = split(line, bt, "`")
+      for (i = 2; i <= n; i += 2) if (bt[i] ~ /^[A-Za-z_][A-Za-z0-9_][A-Za-z0-9_][A-Za-z0-9_]+$/) vars = vars " " tolower(bt[i])
+      n = split(line, w, " ")
+      for (i = 1; i <= n; i++) {
+        x = w[i]; gsub(/[`"(),;:.]+$/, "", x); gsub(/^[`"(]+/, "", x)
+        if (tolower(x) ~ /^variables?$/ && i < n) { y = w[i + 1]; gsub(/[`"(),;:.]+$/, "", y); gsub(/^[`"(]+/, "", y); if (y ~ /^[A-Za-z_][A-Za-z0-9_][A-Za-z0-9_][A-Za-z0-9_]+$/) vars = vars " " tolower(y) }
+        if (x ~ /^(~|\$HOME|\$\{HOME\})\// || x ~ /^\/[A-Za-z0-9._-]+\//) { m = split(x, pp, "/"); if (length(pp[m]) >= 4) files = files " " tolower(pp[m]) }
+      }
+      if (vars == "" && match(line, /[A-Z][A-Z0-9_][A-Z0-9_][A-Z0-9_]+/)) vars = " " tolower(substr(line, RSTART, RLENGTH))
+    }
+    END { print vars "|" files }')
+  TRK_VARS=${bht_cred%%|*}
+  TRK_FILES=${bht_cred#*|}
+  # A host or a variable that could not be found leaves a hole in the check: the strict reading instead.
+  case $TRK_HOSTS in *[a-z0-9]*) ;; *) TRK_FB=1 ;; esac
+  case $TRK_VARS in *[a-z0-9]*) ;; *) TRK_FB=1 ;; esac
   return 0
 }
 BHT_CMD=$BHT_VALUE
 bht_tracker_read 2>/dev/null
 BHT_VALUE=$BHT_CMD
-if [ -n "$TRK_VAR" ]; then
-  bht_low=$(printf '%s' "$BHT_VALUE" | tr 'A-Z' 'a-z')
-  bht_var=$(printf '%s' "$TRK_VAR" | tr 'A-Z' 'a-z')
-  case $bht_low in
-    *'$'"$bht_var"* | *'${'"$bht_var"*) block "$REASON_TOKEN" ;;
-  esac
-fi
 
-# Whitespace collapsed to single spaces; awk splits the text into commands and looks at the ones that start
-# with `gh`, `curl` or `wget`. One pass over the text, so a very long command costs time in proportion.
-CODE=$(printf '%s' "$BHT_VALUE" | tr '\n\t' '  ' | tr -s ' ' | awk -v builder="$BUILDER" -v thosts="$TRK_HOSTS" -v tfb="$TRK_FB" '
+# Whitespace collapsed to single spaces. The awk finds every command that starts with `gh`, `curl` or `wget` (and, for a
+# repo with a tracker of its own, a few more) and reads it to the end of its logical command, through $(...) and backticks.
+CODE=$(printf '%s' "$BHT_VALUE" | tr '\n\t' '  ' | tr -s ' ' | awk -v builder="$BUILDER" -v thosts="$TRK_HOSTS" -v tfb="$TRK_FB" -v tact="$TRK_ACT" -v tvars="$TRK_VARS" -v tfiles="$TRK_FILES" '
 function base(w,    n, p) { n = split(w, p, "/"); return p[n] }
 function has(s, w) { return index(s, w) > 0 }
 function gate(s) { return has(s, "design-approved") || has(s, "contract-approved") || has(s, "qa-passed") || has(s, "qa-failed") }
 function marker(s) { return has(s, "bht-reviewer head=") || has(s, "qa-report") }
+function isword(c) { return c ~ /[a-z0-9_]/ }
+function strip(w) { gsub(/[\\"'"'"']/, "", w); return w }
+
+# w as a whole word of s (both lower case): the characters on either side are not part of a name.
+function wholeword(s, w,    at, rest, off, before, after) {
+  if (w == "") return 0
+  off = 0
+  rest = s
+  while ((at = index(rest, w)) > 0) {
+    before = (off + at > 1) ? substr(s, off + at - 1, 1) : ""
+    after = substr(s, off + at + length(w), 1)
+    if (!isword(before) && !isword(after)) return 1
+    off += at
+    rest = substr(rest, at + 1)
+  }
+  return 0
+}
+
+# Does the whole command read the tracker token: its variable as a word, or its file by name.
+function token_read(s,    n, i, v) {
+  n = split(tvars, v, " ")
+  for (i = 1; i <= n; i++) if (v[i] != "" && wholeword(s, v[i])) return 1
+  n = split(tfiles, v, " ")
+  for (i = 1; i <= n; i++) if (v[i] != "" && has(s, v[i])) return 1
+  return has(s, "/environ")
+}
+
+# The hosts named by every word of seg that holds a scheme, one per word, blank separated; "?" stands for a host that cannot
+# be told (it has a $ or a backtick in it). Userinfo, port, path, query and a trailing dot are taken off.
+function urlhosts(seg,    n, w, i, k, h, out, p) {
+  out = ""
+  n = split(seg, w, " ")
+  for (i = 1; i <= n; i++) {
+    p = index(w[i], "://")
+    if (p == 0) continue
+    h = substr(w[i], p + 3)
+    gsub(/["'"'"']/, "", h)
+    k = match(h, /[\/?#]/)
+    if (k > 0) h = substr(h, 1, k - 1)
+    if (has(h, "\\")) { out = out " ?"; continue }
+    k = match(h, /@[^@]*$/)
+    if (k > 0) h = substr(h, k + 1)
+    if (substr(h, 1, 1) == "[") { k = index(h, "]"); if (k > 0) h = substr(h, 1, k) }
+    else sub(/:[0-9]*$/, "", h)
+    sub(/\.+$/, "", h)
+    if (h == "" || has(h, "$") || has(h, "`") || has(h, "\\")) h = "?"
+    out = out " " h
+  }
+  return out
+}
+function loopback_only(hosts,    n, h, i) {
+  n = split(hosts, h, " ")
+  if (n == 0) return 0
+  for (i = 1; i <= n; i++) if (!(h[i] == "localhost" || h[i] == "127.0.0.1" || h[i] == "[::1]" || h[i] == "0.0.0.0")) return 0
+  return 1
+}
+function tracker_host(seg,    i, n, h) {
+  n = split(thosts, h, " ")
+  for (i = 1; i <= n; i++) if (h[i] != "" && has(seg, h[i])) return 1
+  return 0
+}
 
 function gh_call(o, l, n, c,    i, g, v, k, m, field, mut, wr, seg) {
   seg = ""
@@ -244,22 +375,24 @@ function gh_call(o, l, n, c,    i, g, v, k, m, field, mut, wr, seg) {
   return ""
 }
 
-function tracker_host(seg,    i, n, h) {
-  n = split(thosts, h, " ")
-  for (i = 1; i <= n; i++) if (h[i] != "" && has(seg, h[i])) return 1
-  return 0
-}
-function loopback(seg) { return has(seg, "localhost") || has(seg, "127.0.0.1") || has(seg, "[::1]") || has(seg, "0.0.0.0") }
-
-function http_call(o, l, n, c,    k, seg, wr, isgh, tr) {
+# A curl or wget call, read to the end of its logical command. A write is any data, form, upload or method option.
+function http_call(o, l, n, c,    k, seg, wr, isgh, tr, uh, w) {
   seg = ""
   for (k = c + 1; k <= n; k++) seg = seg " " l[k]
+  uh = urlhosts(seg)
   isgh = has(seg, "api.github.com") || has(seg, "uploads.github.com")
-  tr = tracker_host(seg) || (tfb == 1 && builder && !isgh && !loopback(seg))
+  tr = 0
+  if (tact == 1 && !isgh) {
+    # The tracker host, or any host at all in the strict reading, or a call whose address cannot be found.
+    if (tracker_host(seg)) tr = 1
+    else if (tfb == 1 && !loopback_only(uh)) tr = 1
+    else if (uh == "" || has(uh, "?")) tr = 1
+  }
   if (!isgh && !tr) return ""
   wr = 0
   for (k = c + 1; k <= n; k++) {
-    if (o[k] ~ /^-[A-Za-z]*[dFTX]/ || l[k] ~ /^--(request|method|data|post|body|form|json|upload-file)/) wr = 1
+    w = strip(o[k])
+    if (w ~ /^-[A-Za-z]*[dFTX]/ || strip(l[k]) ~ /^--(request|method|data|post|body|form|json|upload-file)/) wr = 1
   }
   if (!wr) return ""
   if (!isgh) {
@@ -273,30 +406,93 @@ function http_call(o, l, n, c,    k, seg, wr, isgh, tr) {
   return builder ? "builder" : ""
 }
 
+# A local git command that moves a remote-tracking ref: the base branch the guard reads from would be forged.
+function ref_write(l, n, c, seg,    i, v) {
+  i = c + 1
+  while (i <= n && substr(l[i], 1, 1) == "-") { if (l[i] == "-c" || l[i] == "-C" || l[i] == "--git-dir" || l[i] == "--work-tree") i++; i++ }
+  v = (i <= n) ? l[i] : ""
+  if (v == "remote") return has(seg, "set-head") || has(seg, "set-branches")
+  if (v == "symbolic-ref" || v == "update-ref" || v == "fetch" || v == "pull" || v == "push" || v == "replace") return has(seg, "refs/remotes") || has(seg, "refs/replace") || v == "replace"
+  return 0
+}
+
+# What a subagent in a repo with a tracker of its own may not do with the environment: dump it.
+function env_dump(l, n, c, w,    i, bare) {
+  if (w == "printenv" || w == "compgen") return 1
+  if (w == "declare" || w == "typeset" || w == "export") { if (c == n) return 1; for (i = c + 1; i <= n; i++) if (l[i] ~ /^-[a-z]*[px]/) return 1; return 0 }
+  if (w == "set" || w == "export") return (c == n)
+  return 0
+}
+
 BEGIN {
   n = split("pr issue repo run workflow release label project ruleset secret variable gist cache extension", P, " ")
   for (i = 1; i <= n; i++) KNOWN[P[i]] = 1
   n = split("pr:view pr:list pr:status pr:diff pr:checks pr:checkout issue:view issue:list issue:status repo:view repo:list repo:clone run:view run:list run:watch run:download workflow:view workflow:list release:view release:list release:download label:list project:view project:list project:field-list project:item-list ruleset:view ruleset:list ruleset:check cache:list gist:view gist:list secret:list variable:list variable:get extension:list", R, " ")
   for (i = 1; i <= n; i++) READ[R[i]] = 1
-  n = split("env sudo time nohup command exec xargs then do else elif if while until ! nice timeout", P, " ")
+  n = split("env sudo time nohup command exec xargs then do else elif if while until ! nice timeout {", P, " ")
   for (i = 1; i <= n; i++) WRAP[P[i]] = 1
+  n = split("printenv compgen declare typeset export set", P, " ")
+  for (i = 1; i <= n; i++) DUMP[P[i]] = 1
 }
 
 {
   ALL = tolower($0)
+  if (tact == 1 && token_read(ALL)) { print "token"; exit }
   t = $0
-  gsub(/[;&|()`]/, "\n", t)
-  ns = split(t, S, "\n")
-  for (si = 1; si <= ns; si++) {
-    n = split(S[si], o, " ")
+  # A redirection such as 2>&1 or &> is not a separator.
+  gsub(/[<>]&/, "_", t)
+  gsub(/&>/, ">", t)
+  # Structure characters become elements of their own; everything between them is a run of text.
+  gsub(/[;&|()`]/, "\n&\n", t)
+  ne = split(t, E, "\n")
+  hits = 0
+  for (i = 1; i <= ne; i++) {
+    e = E[i]
+    if (length(e) == 1 && index(";&|()`", e) > 0) continue
+    if (e ~ /^ *$/) continue
+    n = split(e, o, " ")
     for (k = 1; k <= n; k++) l[k] = tolower(o[k])
     c = 1
     while (c <= n && ((l[c] in WRAP) || l[c] ~ /^[a-z_][a-z0-9_]*=/ || (c > 1 && (substr(l[c], 1, 1) == "-" || l[c] ~ /^[0-9]+$/)))) c++
+    # A bare env lists the environment.
+    if (tact == 1 && l[1] == "env" && c > n) { print "token"; exit }
     if (c > n) continue
-    w = base(l[c])
-    r = ""
-    if (w == "g" "h") r = gh_call(o, l, n, c)
-    else if (w == "cu" "rl" || w == "wg" "et") r = http_call(o, l, n, c)
+    w = base(strip(l[c]))
+    isgit = (w == "gi" "t")
+    kind = ""
+    if (w == "g" "h") kind = "gh"
+    else if (w == "cu" "rl" || w == "wg" "et") kind = "http"
+    else if (tact == 1 && (isgit || (w in DUMP))) kind = "act"
+    else if (tact == 1 && (has(e, "refs/remotes") || has(e, "packed-refs") || has(e, "refs/replace"))) kind = "act"
+    if (kind == "") continue
+    if (++hits > 500) { print (builder ? "builder" : "review"); exit }
+    # The logical command: this run and every run after it, through $(...) and backticks, up to a separator that is not
+    # inside them. A backtick right before the run closes at the next backtick.
+    L = e
+    depth = 0
+    inbt = 0
+    stop = 0
+    closer = (i > 1 && E[i - 1] == "`")
+    for (j = i + 1; j <= ne && !stop; j++) {
+      x = E[j]
+      if (length(x) == 1 && index(";&|()`", x) > 0) {
+        if (x == "(") { depth++; L = L " " }
+        else if (x == ")") { depth--; if (depth < 0) stop = 1; else L = L " " }
+        else if (x == "`") { if (closer && depth == 0 && inbt == 0) stop = 1; else { inbt = !inbt; L = L " " } }
+        else if (depth == 0 && inbt == 0) stop = 1
+        else L = L " "
+      } else L = L " " x
+    }
+    n = split(L, o, " ")
+    for (k = 1; k <= n; k++) l[k] = tolower(o[k])
+    if (kind == "gh") r = gh_call(o, l, n, c)
+    else if (kind == "http") r = http_call(o, l, n, c)
+    else {
+      r = ""
+      if (isgit && ref_write(l, n, c, L)) r = "refs"
+      else if (w in DUMP && env_dump(l, n, c, w)) r = "token"
+      else if (!isgit && !(w in DUMP) && (has(tolower(L), "refs/remotes") || has(tolower(L), "packed-refs") || has(tolower(L), "refs/replace"))) r = "refs"
+    }
     if (r != "") { print r; exit }
   }
 }
@@ -310,5 +506,7 @@ case $CODE in
   gate) block "$REASON_GATE" ;;
   builder) block "$REASON_BUILDER" ;;
   tracker) block "$REASON_TRACKER" ;;
+  token) block "$REASON_TOKEN" ;;
+  refs) block "$REASON_REFS" ;;
 esac
 exit 0

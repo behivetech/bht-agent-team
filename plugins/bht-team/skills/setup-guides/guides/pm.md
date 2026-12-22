@@ -31,11 +31,7 @@ Without a token, no agent can read or write an issue in pm, so planning and ever
    mkdir -p ~/.config/bht && (umask 077 && pbpaste > ~/.config/bht/pm-token)
    ```
    On another system, make that file in a text editor with the token as its only line.
-8. Have your shell read the file into the variable `PM_TOKEN` (the name the adapter's `Credentials` line gives) by adding this line to your shell's start-up file (`~/.zshrc` or `~/.bashrc`), then open a new terminal:
-   ```
-   export PM_TOKEN="$(cat ~/.config/bht/pm-token)"
-   ```
-   Never print the variable.
+8. Nothing else is needed on your computer: do not put the token in your shell's start-up file or export it, because every program you start would then carry it. The team's main session reads the file only inside the one command that makes a request: it assigns `PM_TOKEN="$(cat ~/.config/bht/pm-token)"` on its own line first, then sends the token to `curl` as a header on standard input (`printf '%s\n' "Authorization: Bearer $PM_TOKEN" | curl -H @- ...`), so it never appears in a program's arguments, where `ps` shows it. A helper agent never reads the variable or the file; the plugin's guard refuses it.
 
 **D. Keep the token in a cloud environment**
 
@@ -43,21 +39,22 @@ Without a token, no agent can read or write an issue in pm, so planning and ever
 
 **E. The status labels**
 
-10. The team keeps an issue's status as labels: `needs-design`, `design-review`, `design-approved`, `needs-contract`, `contract-review`, `contract-approved`, `ready`, `in-progress`, `in-review`, `blocked` and `bug`. Setup creates the ones your project lacks with the token, after you say yes. You can also see them in an item's **Manage labels**.
+10. The team keeps an issue's status as labels: `needs-design`, `design-review`, `design-approved`, `needs-contract`, `contract-review`, `contract-approved`, `ready`, `in-progress`, `in-review`, `blocked` and `bug`. At the end of setup, once the adapter file is written and you have said yes, the main session reads your project and creates the ones it lacks, with one call (the label setup in the adapter's `Setup`). Until you say yes it creates nothing. You can see them in an item's **Manage labels**.
 
 ## Check it worked
 
-Run this. It prints only a status code, never the token:
+Run this in a terminal. It prints only a status code, never the token, and the token stays out of the program's arguments:
 
 ```
-curl -sS -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $PM_TOKEN" https://pm.owlvana.com/api/v1/projects
+PM_TOKEN="$(cat ~/.config/bht/pm-token)"
+printf '%s\n' "Authorization: Bearer $PM_TOKEN" | curl -sS -o /dev/null -w "%{http_code}\n" -H @- https://pm.owlvana.com/api/v1/projects
 ```
 
 Use your own address in place of `pm.owlvana.com`. You should see `200`. Then open your project in pm: after setup, the labels of step 10 are listed under **Manage labels**.
 
 ## Common errors
 
-- **`401`:** the token is missing, wrong or revoked. Check that `PM_TOKEN` is set in this terminal (`[ -n "$PM_TOKEN" ] && echo set`), and make a new token if it was revoked or expired.
+- **`401`:** the token is missing, wrong or revoked. Check that the file holds the token (`[ -s ~/.config/bht/pm-token ] && echo found`), and make a new token if it was revoked or expired.
 - **`403`:** the token lacks an action, or the project is not among its chosen projects. Make a new token with the three actions of step 4.
 - **`404` on the project, or pm will not open at all:** pm is not switched on for your organization, or you are on the other brand's address. Ask your organization's admin, or BEhive Tech.
 - **`429`:** too many calls in a minute. Wait for the time the answer says and try again.

@@ -72,5 +72,69 @@ class TrackerNeutral(unittest.TestCase):
 
 
 
+PM = (CORE / "templates" / "adapter-tracker-pm.md.template").read_text()
+
+
+def reading(adapter, ref):
+    """Rule 12's reading of an adapter's `Closing line` for one reference: what the pull request body carries, and the done status.
+    The wording of the rule is what is tested below; this is the same reading, written as code, so a filled adapter can be run through it."""
+    field = re.search(r"^- Closing line: (.*)$", adapter, re.M).group(1)
+    if field.startswith("none"):
+        done = re.search(r"done status (\S+)", field)
+        return f"Delivers {ref}", done.group(1) if done else None
+    if "{ref}" not in field:
+        raise ValueError("refused: a closing line with no {ref} and not none; see adapter-guide.md")
+    return field.replace("{ref}", ref), None
+
+
+def branch(ref, kind="feat", slug="x"):
+    key = re.sub(r"[^a-z0-9]+", "-", ref.lower().lstrip("#")).strip("-")
+    return f"{kind}/{key}-{slug}"
+
+
+class FilledAdapter(unittest.TestCase):
+    """Rule 12 run against the pm template, filled, and against the older forms of the field."""
+
+    def test_the_pm_template_reads_as_delivers_with_a_done_status(self):
+        self.assertEqual(reading(PM, "GAL-12"), ("Delivers GAL-12", "Done"))
+        self.assertIn("Delivers <KEY>-12 and nothing closes", PM)
+
+    def test_the_forms_of_the_field_read_as_the_rule_says(self):
+        self.assertEqual(reading("- Closing line: Fixes {ref}\n", "PROJ-7"), ("Fixes PROJ-7", None))
+        self.assertEqual(reading("- Closing line: none\n", "PROJ-7"), ("Delivers PROJ-7", None))
+        self.assertEqual(reading("- Closing line: none, auto-closed by the tracker\n", "PROJ-7"), ("Delivers PROJ-7", None))
+        with self.assertRaises(ValueError):
+            reading("- Closing line: Closes the issue\n", "PROJ-7")
+        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Tracker operations")]
+        for needed in ("The older forms read as follows", "starts with `none`", "is refused with one line that points to `adapter-guide.md`"):
+            self.assertIn(needed, rule)
+
+    def test_the_branch_key_and_the_reference_pattern_hold_for_the_pm_forms(self):
+        self.assertEqual(branch("GAL-12"), "feat/gal-12-x")
+        self.assertEqual(branch("#42"), "feat/42-x")
+        self.assertNotEqual(branch("GAL-1")[:-2], branch("GAL-12")[:-2])
+        pattern = re.search(r"checked against (\S+) on the text", PM).group(1).rstrip(",")
+        for good in ("GAL-12", "AB-1", "ATEAM-999999999"):
+            self.assertTrue(re.fullmatch(pattern, good), good)
+        for bad in ("gal-12", "GAL-0", "GAL-", "G-1", "GAL-1/x", "GAL-1\n"):
+            self.assertFalse(re.fullmatch(pattern, bad), bad)
+
+    def test_the_done_status_is_set_only_after_a_merge_into_the_base_branch(self):
+        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Tracker operations")]
+        self.assertIn("merged into `branches.base`", rule)
+        self.assertIn("by an account of the team, does not count", rule)
+        self.assertIn("merged into `branches.base`", text("skills", "work-issue", "SKILL.md"))
+
+    def test_the_readme_names_pm_and_no_longer_says_github_is_the_only_tracker(self):
+        readme = (CORE.parents[1] / "README.md").read_text()
+        self.assertNotIn("GitHub is the one tracker and code host", readme)
+        self.assertNotIn("the team claims GitHub only", readme)
+        self.assertIn("pm.owlvana.com", readme)
+        self.assertIn("pm.eventronaut.com", readme)
+        self.assertIn("invited organizations only", readme)
+        self.assertIn("a stranger's text can end up steering an agent", readme)
+        self.assertNotIn("GitHub issues are the handoff", (CORE.parents[1] / "docs" / "the-team.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

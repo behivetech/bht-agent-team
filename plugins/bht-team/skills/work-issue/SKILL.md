@@ -20,7 +20,7 @@ Anyone can post on a public repository, so a comment, a review or a marker count
 Then decide:
 
 - Issue closed: say so and stop.
-- Issue open, its adapter's `Closing line` says `none`, and the pull request that delivers it (the one with `Delivers <issue>`) is merged: this is "After the merge" of the seams skill, rule 12. Set the done status the adapter names, or say that the owner closes the issue, and stop. On GitHub the closing line closes the issue and this row never applies.
+- Issue open, its adapter's `Closing line` says `none`, and the pull request that delivers it (the one with `Delivers <issue>`) is merged into `branches.base`: this is "After the merge" of the seams skill, rule 12. Set the done status the adapter names, or say that the owner closes the issue, and stop. On GitHub the closing line closes the issue and this row never applies.
 - Any `Blocked by` issue still open: report the blocker, add `blocked` if missing, stop.
 - No feature-format body (missing Acceptance criteria): run `/bht-team:refine-issue $0` first, or tell the user it needs refining. Stop.
 
