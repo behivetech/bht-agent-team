@@ -67,7 +67,7 @@ Each of these follows from an answer in the profile. Offer it, and do it only on
 
 **The branch flow** (`branches.flow`). With `release-train`: create the branches that do not exist yet, from the remote tip of the production branch, never from a local ref that may be behind or missing: `git fetch origin <production>`, then `git push origin refs/remotes/origin/<production>:refs/heads/dev`, and the same for `staging`. The default branch, the merge styles and the rulesets are repo settings, so the person makes them: load the `bht-team:setup-guides` skill and walk them through `release-train.md`. With `main-only`, walk them through the "Main only instead" part of that guide to protect `main`.
 
-**Design by the agent** (`design.by` is `agent`). Load the `bht-team:setup-guides` skill and walk them through `figma.md`: the account, the connector and the design file. When they give you the file's link, add it to the profile as `design.file`, shown first like any change.
+**Design by the agent** (`design.by` is `agent`). Load the `bht-team:setup-guides` skill and walk them through `figma.md`: the account, the connector and the design file. When they give you the file's link, add it to the profile as `design.file`, shown first like any change. For more than one file, each with what it covers, add the list as `design.files` instead.
 
 **QA** (`qa` is an object). Copy `${CLAUDE_PLUGIN_ROOT}/templates/qa.md.template` to the path `qa.notes` names, unless a notes file is already there, and fill in what you can read from the code (the routes, the sign-in route) with the person. The staging site, the QA account, the labels and the variables are in setup-guides `qa-agent.md`; walk them through it part by part. Names only: never ask for a variable's value.
 

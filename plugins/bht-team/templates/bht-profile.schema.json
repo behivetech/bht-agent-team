@@ -84,8 +84,32 @@
           "required": ["by"],
           "properties": {
             "by": { "const": "agent", "description": "`agent`: the ux agent designs each feature in Figma, and a person approves the frames before any code is written." },
-            "file": { "type": "string", "pattern": "^https://", "description": "The link to the Figma file the ux agent works in. Without it the ux agent asks for one before it designs. Only with `by: agent`: a supplied design is a link on its issue, not a file named here." }
-          }
+            "file": { "type": "string", "pattern": "^https://", "description": "The link to the Figma file the ux agent works in, for a repo with one design file. Without it, and without `files`, the ux agent asks for one before it designs. Only with `by: agent`: a supplied design is a link on its issue, not a file named here. Not with `files`." },
+            "files": {
+              "type": "array",
+              "minItems": 1,
+              "description": "More than one design file, each with what it covers, for a repo with more than one product. The ux agent picks the one entry that covers the issue; with none or more than one, it designs nothing and asks. Only with `by: agent`. Not with `file`.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["file", "covers"],
+                "properties": {
+                  "file": { "type": "string", "pattern": "^https://", "description": "The link to this Figma file." },
+                  "covers": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "What this file is for. An issue is covered when it matches `areas` or `paths` (either one is enough).",
+                    "anyOf": [{ "required": ["areas"], "description": "Covers by area." }, { "required": ["paths"], "description": "Covers by path." }],
+                    "properties": {
+                      "areas": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9 &/-]*$" }, "description": "Issue AREA words in capitals (the `AREA` of `type(scope): AREA - what`), for example `BOOKING`." },
+                      "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Folder globs, for example `apps/booking/**`. An issue is covered when the paths it names fall under one." }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "not": { "required": ["file", "files"] }
         },
         {
           "type": "object",
