@@ -134,7 +134,7 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
         hooks = (ROOT / "docs" / "hooks.md").read_text()
         for phrase in ("The project's own `.claude/bht-profile.json` counts as lint config too",
                        "ties the command's **text** to the profile on the **base branch**, as this repo has it fetched",
-                       "`refs/remotes/origin/HEAD`", "git remote set-head origin --auto", "GIT_NO_LAZY_FETCH=1", "`safe.bareRepository=explicit`", "The linter, its configuration", "git refs migrate --ref-format=reftable", "the hook runs nothing", "names another `branches.base`",
+                       "`refs/remotes/origin/HEAD`", "git remote set-head origin --auto", "GIT_NO_LAZY_FETCH=1", "`safe.bareRepository=explicit`", "The linter, its configuration", "git refs migrate --ref-format=reftable", "not compared byte for byte", "init.defaultRefFormat reftable", "Xcode's bundled libgit2", "linked worktrees", "names another `branches.base`",
                        "a profile that is a symlink (or a `.claude` folder that is one)", "a profile that differs from the base branch's",
                        "no remote or no recorded default branch", "no profile on the base branch", "no `git` on the computer", "logs one line that says why",
                        "takes effect only after it is merged on the base branch and fetched",

@@ -129,9 +129,10 @@ bht_ver=${bht_ver#git version }
 bht_major=${bht_ver%%.*}
 bht_rest=${bht_ver#*.}
 bht_minor=${bht_rest%%.*}
-case $bht_major$bht_minor in
-  '' | *[!0-9]*) give_up "the version of git could not be read; git 2.38 or later is needed, so the lint command was not run" ;;
-esac
+# Each part is digits only and short (two digits for the major, three for the minor), so an absurd number fails closed.
+case $bht_major in '' | *[!0-9]* | ???*) bht_ver= ;; esac
+case $bht_minor in '' | *[!0-9]* | ????*) bht_ver= ;; esac
+[ -n "$bht_ver" ] || give_up "the version of git could not be read; git 2.38 or later is needed, so the lint command was not run"
 if [ "$bht_major" -lt 2 ] || { [ "$bht_major" -eq 2 ] && [ "$bht_minor" -lt 38 ]; }; then
   give_up "this git is $bht_major.$bht_minor and git 2.38 or later is needed (it refuses a bare repository planted in the project), so the lint command was not run"
 fi
@@ -153,15 +154,16 @@ esac
 [ -z "$(bht_git rev-parse --show-superproject-working-tree 2>/dev/null)" ] ||
   give_up "this project is a git submodule, so the lint command was not run"
 # Where refs are files and the disk ignores letter case (the default on macOS and Windows), a fetched branch MAIN, or one
-# whose name folds onto main (maſter for master), is written into the same file as origin/main, and nothing git lists can
-# tell the two apart: no command runs there. Refs kept in reftable do not have this problem. The disk is probed, not asked
-# (core.ignoreCase is the repo's own setting): a file git keeps in its folder is looked up by two other spellings.
+# whose name folds onto main, is written into the same file as origin/main. The hook still runs there. What it can catch
+# is the state where git still lists both names (packed refs, a fresh clone): see bht_resolve. What it cannot catch is a
+# loose ref file that a fetch has already overwritten (nothing git lists tells it from a real fetch of main): that is a
+# known gap, written in docs/hooks.md. Refs kept in reftable do not have it. The disk is probed, not asked (core.ignoreCase
+# is the repo's own setting): a file git keeps in its folder is looked up by two other spellings.
+FOLD_FILES=0
 COMMON=$(bht_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
   give_up "could not find the git folder of this repository"
 bht_format=$(bht_git rev-parse --show-ref-format 2>/dev/null) || bht_format=files
-if [ "$bht_format" != reftable ] && { [ -e "$COMMON/head" ] || [ -e "$COMMON/CONFIG" ]; }; then
-  give_up "this disk ignores letter case and the refs of this repo are files, so a fetched branch such as MAIN can take the place of main and the base branch cannot be told apart; to use the lint hook here run once: git refs migrate --ref-format=reftable (git 2.46 or later)"
-fi
+if [ "$bht_format" != reftable ] && { [ -e "$COMMON/head" ] || [ -e "$COMMON/CONFIG" ]; }; then FOLD_FILES=1; fi
 # Names from refs are put in no git argument unless they are plain: letters, digits, dot, underscore, dash and slash.
 bht_plain() {
   case $1 in
@@ -171,22 +173,35 @@ bht_plain() {
 }
 # A ref is used only by its exact full name (a tag named refs/remotes/origin/main is not it): show-ref is asked for that
 # name, and the list of origin's refs must hold it once with the value show-ref gave. The answer is the commit id in
-# REF_SHA; the profile is then read by that id and never by a name again. (A branch that differs from it only in case
-# cannot stand in for it: where the disk would fold them the hook has already refused to run, above.)
+# REF_SHA; the profile is then read by that id and never by a name again. Returns 1 when the ref is not there, and 2
+# (the other name in BHT_CLASH) when, on a case-folding disk with file refs, another ref differs from it only in case.
 bht_resolve() {
   REF_SHA=$(bht_git show-ref --verify --hash "$1" 2>/dev/null) || return 1
   case $REF_SHA in '' | *[!0-9a-f]*) return 1 ;; esac
   bht_list=$(bht_git for-each-ref --format='%(refname) %(objectname)' refs/remotes/origin/ 2>/dev/null) || return 1
   printf '%s\n' "$bht_list" | LC_ALL=C awk -v want="$1" -v sha="$REF_SHA" '
     $1 == want { if ($2 == sha) exact++; else bad = 1 }
-    END { exit !(exact == 1 && !bad) }'
+    END { exit !(exact == 1 && !bad) }' || return 1
+  if [ "$FOLD_FILES" = 1 ]; then
+    BHT_CLASH=$(printf '%s\n' "$bht_list" | LC_ALL=C awk -v want="$1" 'BEGIN { lw = tolower(want) } $1 != want && tolower($1) == lw { print $1; exit }')
+    [ -z "$BHT_CLASH" ] || return 2
+  fi
+  return 0
+}
+bht_clash() {
+  give_up "this disk ignores letter case, so $1 and $BHT_CLASH could be one ref and the base branch cannot be told apart; the lint command was not run"
 }
 # The base branch is the remote's default branch as git recorded it (refs/remotes/origin/HEAD, set by clone, or by
 # `git remote set-head origin --auto`). There is no guessing at origin/main or origin/master. No network call is made.
 SYM=$(bht_git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
 case $SYM in refs/remotes/origin/?*) ;; *) SYM= ;; esac
-[ -n "$SYM" ] && bht_plain "${SYM#refs/remotes/origin/}" && bht_resolve "$SYM" ||
-  give_up "origin has no recorded default branch here (refs/remotes/origin/HEAD is missing or points at nothing fetched), so the lint command was not run; run: git remote set-head origin --auto"
+bht_rc=1
+if [ -n "$SYM" ] && bht_plain "${SYM#refs/remotes/origin/}"; then bht_resolve "$SYM"; bht_rc=$?; fi
+case $bht_rc in
+  0) ;;
+  2) bht_clash "$SYM" ;;
+  *) give_up "origin has no recorded default branch here (refs/remotes/origin/HEAD is missing or points at nothing fetched), so the lint command was not run; run: git remote set-head origin --auto" ;;
+esac
 BASE_REF=$SYM
 # The profile on that branch, as the blob git holds, read by the commit id. Carriage returns are dropped from both sides of
 # the compare, so a checkout that turned the profile's line endings into CRLF (core.autocrlf on Windows) still matches. The
@@ -208,8 +223,12 @@ case $? in
 esac
 if [ -n "$NAMED" ] && [ "refs/remotes/origin/$NAMED" != "$BASE_REF" ]; then
   bht_plain "$NAMED" || give_up "branches.base on the base branch is not a plain branch name"
-  bht_resolve "refs/remotes/origin/$NAMED" ||
-    give_up "the base branch origin/$NAMED named in the profile is not fetched here"
+  bht_resolve "refs/remotes/origin/$NAMED"
+  case $? in
+    0) ;;
+    2) bht_clash "refs/remotes/origin/$NAMED" ;;
+    *) give_up "the base branch origin/$NAMED named in the profile is not fetched here" ;;
+  esac
   BASE_REF=refs/remotes/origin/$NAMED
   bht_base_profile "$BASE_REF"
 fi

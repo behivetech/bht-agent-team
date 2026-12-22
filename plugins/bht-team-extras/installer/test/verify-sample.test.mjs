@@ -42,9 +42,6 @@ test("the samples are made outside the repo, as repos of their own, and removed 
     assert.equal(git(dir, "symbolic-ref", "refs/remotes/origin/HEAD").stdout.trim(), "refs/remotes/origin/main");
     assert.equal(git(dir, "rev-parse", "refs/remotes/origin/main").stdout, git(dir, "rev-parse", "HEAD").stdout);
     assert.equal(git(dir, "remote").stdout.trim(), "", "no remote is added and nothing is fetched");
-    // Refs are reftable when this git can (2.46 or later), which is what lets the lint hook run on a disk that ignores case.
-    const format = git(dir, "rev-parse", "--show-ref-format");
-    assert.ok(format.status !== 0 || format.stdout.trim() === "reftable" || sample.lintRuns === !existsSync(join(dir, ".git", "head")));
   }
   sample.remove();
   assert.equal(existsSync(sample.passing), false);
