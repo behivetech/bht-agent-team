@@ -14,6 +14,8 @@
 #   other hooks fail open: one line on stderr and in the log, and the action goes through, because a
 #   hook that can only break must not stop the work. In a repo with no .claude/bht-profile.json
 #   nothing blocks.
+# - Nothing is logged through a symlink: when the logs folder or hooks.log is one, the line is not written
+#   and one line on stderr says so.
 # - A log that cannot be written is said once on stderr and stops nothing. After a block the log line
 #   is written in the background, once the block is final, and a failure to write it is not said.
 #
@@ -65,6 +67,11 @@ read_fields() {
 
 log_line() {
   read_fields
+  # A logs folder or a log file that is a symlink (a committed one can point anywhere) is never written through.
+  if [ -L "$LOGS" ] || [ -L "$LOG" ]; then
+    printf '%s\n' "bht-team hook ${NAME:-run-hook}: .claude/bht/logs or hooks.log is a symlink, so nothing was logged" >&2
+    return 0
+  fi
   mkdir -p "$LOGS" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$FIELDS" "$1" "$2" >>"$LOG" 2>/dev/null ||
     printf '%s\n' "bht-team hook ${NAME:-run-hook}: could not write the log .claude/bht/logs/hooks.log" >&2
