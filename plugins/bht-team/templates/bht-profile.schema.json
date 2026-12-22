@@ -112,7 +112,9 @@
                   }
                 }
               }
-            }
+            },
+            "theme": { "$ref": "#/$defs/designTheme", "description": "The theme export the ux agent writes into the design file as variables." },
+            "library": { "$ref": "#/$defs/designLibrary", "description": "Whether the design file uses the `@behivetech` Figma library, and where it is." }
           },
           "not": { "required": ["file", "files"] }
         },
@@ -122,7 +124,8 @@
           "additionalProperties": false,
           "required": ["by"],
           "properties": {
-            "by": { "const": "supplied", "description": "`supplied`: a design team supplies the design as a link on the issue, and that team or the owner approves it. The ux agent does not run; an issue that needs design waits for the link and the approval." }
+            "by": { "const": "supplied", "description": "`supplied`: a design team supplies the design as a link on the issue, and that team or the owner approves it. The ux agent does not run; an issue that needs design waits for the link and the approval." },
+            "library": { "$ref": "#/$defs/designLibrary", "description": "Whether the design team's file uses the `@behivetech` Figma library, as the person answered when setup offered it. Nothing reads it to decide anything: the ux agent does not run." }
           }
         }
       ]
@@ -351,6 +354,46 @@
     }
   },
   "$defs": {
+    "designTheme": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])",
+      "description": "The repo-relative path of a theme export, a JSON file of version 1 (`templates/design-theme.schema.json` describes it) that holds the seed colours and the two Figma variable collections built from them. A person downloads it from the theme builder, or produces the same shape with their own tool, and commits it. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. The ux agent reads it only from this path on the base branch (`git show origin/<branch>:<path>`), never from the working tree, an issue or a comment, and writes it into the design file as variables. Only with `by: agent`. Default: none, because the ux agent then derives the variables from the repo's own token source."
+    },
+    "designLibrary": {
+      "description": "The `@behivetech` Figma library, as the person answered when setup offered it. Written once and never asked again unless the person brings it up. Default: no key, which means setup has not offered it yet, and the ux agent then builds the kit it needs in the design file.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Declined: the ux agent builds the kit in the design file.",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": { "const": "none", "description": "`none`: the person declined the library. The ux agent builds the kit it needs in the design file and says why in one line of its handoff." }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Linked: the published library is enabled in the design file.",
+          "additionalProperties": false,
+          "required": ["mode", "file"],
+          "properties": {
+            "mode": { "const": "linked", "description": "`linked`: the person's team enables the published library in the design file, and the ux agent imports its components and variables by key." },
+            "file": { "type": "string", "pattern": "^https://", "description": "The link to the published library file." },
+            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])", "description": "The repo-relative path of the library's key list, a JSON file, read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Duplicated: the person's own copy of the Community kit.",
+          "additionalProperties": false,
+          "required": ["mode", "file"],
+          "properties": {
+            "mode": { "const": "duplicated", "description": "`duplicated`: the person duplicated the Community kit, and the ux agent finds its components and variables by name, because a copy has keys of its own." },
+            "file": { "type": "string", "pattern": "^https://", "description": "The link to the person's own copy of the kit." }
+          }
+        }
+      ]
+    },
     "command": {
       "description": "A command, or `none`.",
       "anyOf": [
