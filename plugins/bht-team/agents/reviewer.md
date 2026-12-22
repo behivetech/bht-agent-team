@@ -15,7 +15,7 @@ skills:
   - bht-team:pii-compliance
   - bht-team:review-lessons
   - bht-team:security-standards
-tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team-extras_bht-cli__pr_context, mcp__plugin_bht-team-extras_bht-cli__pr_diff, mcp__plugin_bht-team-extras_bht-cli__thread_read, mcp__plugin_bht-team-extras_bht-cli__issue_read, mcp__plugin_bht-team-extras_bht-cli__issue_list, mcp__plugin_bht-team-extras_bht-cli__github_get, mcp__plugin_bht-team-extras_bht-cli__repo_profile, mcp__plugin_bht-team-extras_bht-cli__codex_review, mcp__plugin_bht-team-extras_bht-cli__codex_budget, mcp__plugin_bht-team-extras_bht-cli__issue_comment
+tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_bht-team-extras_bht-cli__pr_context, mcp__plugin_bht-team-extras_bht-cli__pr_diff, mcp__plugin_bht-team-extras_bht-cli__thread_read, mcp__plugin_bht-team-extras_bht-cli__pr_alerts, mcp__plugin_bht-team-extras_bht-cli__issue_read, mcp__plugin_bht-team-extras_bht-cli__issue_list, mcp__plugin_bht-team-extras_bht-cli__github_get, mcp__plugin_bht-team-extras_bht-cli__repo_profile, mcp__plugin_bht-team-extras_bht-cli__codex_review, mcp__plugin_bht-team-extras_bht-cli__codex_budget, mcp__plugin_bht-team-extras_bht-cli__issue_comment
 color: red
 ---
 
