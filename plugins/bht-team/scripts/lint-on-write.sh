@@ -113,28 +113,35 @@ command -v git >/dev/null 2>&1 || give_up "git is not available to check that .c
 # Git's own redirecting variables are not the hook's to honour: where the repo is, which objects it reads,
 # which replace refs apply, and config handed in through the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
+# The next line is defence in depth that no test pins: the flags below outrank what it clears (-c beats the environment's
+# config, --no-replace-objects beats the replace variables), and no observable config key was found that it alone protects.
 unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 # Every git call here ignores refs/replace/* (`git replace` can make a profile's blob or the base branch's commit read as
 # something else while the working tree looks clean), refuses a bare repository found by looking at the folder itself
 # (safe.bareRepository=explicit), and makes no lazy fetch: in a partial clone a missing object is not fetched, so the hook
 # never makes a network call.
 bht_git() { GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_ROOT" "$@"; }
-# git before 2.44 ignores GIT_NO_LAZY_FETCH, so there a partial clone could fetch from its remote: no command runs.
+# Versions. Before 2.38 git ignores safe.bareRepository, so a repository planted in a folder between the project and the
+# repo's top could become "the repo": no command runs there, and neither where the version cannot be read. Before 2.44 git
+# ignores GIT_NO_LAZY_FETCH, so a partial clone could fetch from its remote: no command runs there either.
 bht_ver=$(bht_git --version 2>/dev/null)
 bht_ver=${bht_ver#git version }
 bht_major=${bht_ver%%.*}
 bht_rest=${bht_ver#*.}
 bht_minor=${bht_rest%%.*}
 case $bht_major$bht_minor in
-  '' | *[!0-9]*) bht_old=1 ;;
-  *) if [ "$bht_major" -lt 2 ] || { [ "$bht_major" -eq 2 ] && [ "$bht_minor" -lt 44 ]; }; then bht_old=1; else bht_old=0; fi ;;
+  '' | *[!0-9]*) give_up "the version of git could not be read; git 2.38 or later is needed, so the lint command was not run" ;;
 esac
-if [ "$bht_old" = 1 ] && bht_git config --get extensions.partialclone >/dev/null 2>&1; then
+if [ "$bht_major" -lt 2 ] || { [ "$bht_major" -eq 2 ] && [ "$bht_minor" -lt 38 ]; }; then
+  give_up "this git is $bht_major.$bht_minor and git 2.38 or later is needed (it refuses a bare repository planted in the project), so the lint command was not run"
+fi
+if { [ "$bht_major" -eq 2 ] && [ "$bht_minor" -lt 44 ]; } && bht_git config --get extensions.partialclone >/dev/null 2>&1; then
   give_up "this is a partial clone and this git (before 2.44) could fetch from its remote, so the lint command was not run"
 fi
 # The repository must be the project's own: a folder inside the project that looks like a bare repository (HEAD, objects,
 # refs committed on a branch) is never the repo. Its git folder is the project's .git, or lies outside the project folder
-# (a project below the repo's top, a linked worktree's folder under the main repo's .git).
+# (a project below the repo's top, a linked worktree's folder under the main repo's .git). This overlaps with
+# safe.bareRepository=explicit on purpose, and no test pins either one alone.
 GITDIR=$(bht_git rev-parse --absolute-git-dir 2>/dev/null) ||
   give_up "this folder is not in a git repository, so the base branch could not be read"
 PHYS=$(CDPATH='' cd -P -- "$BHT_ROOT" 2>/dev/null && pwd -P) || give_up "could not resolve the project folder"
@@ -142,6 +149,19 @@ case $GITDIR in
   "$PHYS/.git") ;;
   "$PHYS" | "$PHYS"/*) give_up "the git folder $GITDIR is inside the project folder and is not its .git" ;;
 esac
+# A submodule's base branch is its own remote's, not the superproject's: no command runs when the project is one.
+[ -z "$(bht_git rev-parse --show-superproject-working-tree 2>/dev/null)" ] ||
+  give_up "this project is a git submodule, so the lint command was not run"
+# Where refs are files and the disk ignores letter case (the default on macOS and Windows), a fetched branch MAIN, or one
+# whose name folds onto main (maſter for master), is written into the same file as origin/main, and nothing git lists can
+# tell the two apart: no command runs there. Refs kept in reftable do not have this problem. The disk is probed, not asked
+# (core.ignoreCase is the repo's own setting): a file git keeps in its folder is looked up by two other spellings.
+COMMON=$(bht_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+  give_up "could not find the git folder of this repository"
+bht_format=$(bht_git rev-parse --show-ref-format 2>/dev/null) || bht_format=files
+if [ "$bht_format" != reftable ] && { [ -e "$COMMON/head" ] || [ -e "$COMMON/CONFIG" ]; }; then
+  give_up "this disk ignores letter case and the refs of this repo are files, so a fetched branch such as MAIN can take the place of main and the base branch cannot be told apart; to use the lint hook here run once: git refs migrate --ref-format=reftable (git 2.46 or later)"
+fi
 # Names from refs are put in no git argument unless they are plain: letters, digits, dot, underscore, dash and slash.
 bht_plain() {
   case $1 in
@@ -149,17 +169,16 @@ bht_plain() {
   esac
   return 0
 }
-# A ref is used only by its exact full name (a tag named refs/remotes/origin/main is not it), and on a disk that ignores case
-# a fetched branch MAIN must not stand in for main: the list of origin's refs holds the exact name, once, with the value
-# show-ref gave, and no other name that equals it ignoring case. The answer is the commit id in REF_SHA; the profile is then
-# read by that id and never by a name again.
+# A ref is used only by its exact full name (a tag named refs/remotes/origin/main is not it): show-ref is asked for that
+# name, and the list of origin's refs must hold it once with the value show-ref gave. The answer is the commit id in
+# REF_SHA; the profile is then read by that id and never by a name again. (A branch that differs from it only in case
+# cannot stand in for it: where the disk would fold them the hook has already refused to run, above.)
 bht_resolve() {
   REF_SHA=$(bht_git show-ref --verify --hash "$1" 2>/dev/null) || return 1
   case $REF_SHA in '' | *[!0-9a-f]*) return 1 ;; esac
   bht_list=$(bht_git for-each-ref --format='%(refname) %(objectname)' refs/remotes/origin/ 2>/dev/null) || return 1
-  printf '%s\n' "$bht_list" | LC_ALL=C awk -v want="$1" -v sha="$REF_SHA" 'BEGIN { lw = tolower(want) }
-    $1 == want { if ($2 == sha) exact++; else bad = 1; next }
-    tolower($1) == lw { bad = 1 }
+  printf '%s\n' "$bht_list" | LC_ALL=C awk -v want="$1" -v sha="$REF_SHA" '
+    $1 == want { if ($2 == sha) exact++; else bad = 1 }
     END { exit !(exact == 1 && !bad) }'
 }
 # The base branch is the remote's default branch as git recorded it (refs/remotes/origin/HEAD, set by clone, or by
@@ -190,7 +209,7 @@ esac
 if [ -n "$NAMED" ] && [ "refs/remotes/origin/$NAMED" != "$BASE_REF" ]; then
   bht_plain "$NAMED" || give_up "branches.base on the base branch is not a plain branch name"
   bht_resolve "refs/remotes/origin/$NAMED" ||
-    give_up "the base branch origin/$NAMED named in the profile is not fetched here (or its name is ambiguous on this disk)"
+    give_up "the base branch origin/$NAMED named in the profile is not fetched here"
   BASE_REF=refs/remotes/origin/$NAMED
   bht_base_profile "$BASE_REF"
 fi

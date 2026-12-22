@@ -41,6 +41,7 @@ export const makeSample = (system, root) => {
       system.removeTree(base);
     }
   };
+  let lintRuns = true;
   try {
     [join(passing, "src"), brokenScripts, join(failing, ".claude"), join(failing, "src"), join(passing, ".claude")].forEach((dir) => system.makeDir(dir));
     [
@@ -58,7 +59,13 @@ export const makeSample = (system, root) => {
           throw new Error(`git ${args[0]} failed in the verify sample (${(result.stderr || "no output").trim().split("\n")[0]})`);
         }
       };
-      git("init", "-q");
+      // The lint hook runs nothing where refs are files and the disk ignores letter case, so a sample keeps its refs in
+      // reftable when this git can (2.46 or later). Otherwise it is a plain repo, and `lintRuns` says whether the hook can run in it.
+      const reftable = system.capture("git", ["-C", dir, "init", "-q", "--ref-format=reftable"]).status === 0;
+      if (!reftable) {
+        git("init", "-q");
+      }
+      lintRuns = reftable || !system.exists(join(dir, ".git", "head"));
       git("add", "-f", ".claude/bht-profile.json");
       git("commit", "-q", "--no-verify", "-m", "sample");
       git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -68,7 +75,7 @@ export const makeSample = (system, root) => {
     remove();
     throw error;
   }
-  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(passing, NS, "logs", "hooks.log"), remove };
+  return { lintRuns, passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(passing, NS, "logs", "hooks.log"), remove };
 };
 
 const toolInput = (event, tool, path) => ({ hook_event_name: event, tool_name: tool, tool_input: { file_path: path } });
@@ -159,6 +166,10 @@ const checkHooks = (system, root) => {
   try {
     const known = samples(sample);
     for (const script of wired) {
+      if (script === "lint-on-write.sh" && !sample.lintRuns) {
+        results.push({ ok: true, text: "Not checked: lint-on-write.sh runs nothing where this disk ignores letter case and the refs are files; run `git refs migrate --ref-format=reftable` in a repo (git 2.46 or later) to use it here" });
+        continue;
+      }
       for (const each of known[script] ?? [{ project: sample.passing, input: {}, expect: 0, what: "runs" }]) {
         const before = logLines(system, root);
         const result = runHook(system, runner, script, each.input, each.project);

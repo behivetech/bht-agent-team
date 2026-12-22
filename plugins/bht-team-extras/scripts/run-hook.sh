@@ -86,7 +86,9 @@ log_target_ok() {
   [ -L "$LOG" ] && return 1
   if [ -e "$LOG" ]; then
     bht_ls=$(ls -ld "$LOG" 2>/dev/null) || return 1
+    set -f  # the words of ls's line are not patterns
     set -- $bht_ls
+    set +f
     [ "${2:-1}" = 1 ] || return 1
   fi
   return 0

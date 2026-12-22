@@ -38,6 +38,28 @@ WORLDS = []
 AWKS = []
 
 
+def _probe_reftable():
+    folder = tempfile.mkdtemp(prefix="bht-probe-")
+    try:
+        return subprocess.run(["git", "init", "-q", "--ref-format=reftable", folder], capture_output=True).returncode == 0
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _probe_case_insensitive():
+    folder = tempfile.mkdtemp(prefix="bht-probe-")
+    try:
+        open(os.path.join(folder, "Probe"), "w").close()
+        return os.path.exists(os.path.join(folder, "probe"))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+# The lint hook needs refs in reftable where the disk ignores letter case, so these tests make reftable repos when git can.
+REFTABLE = _probe_reftable()
+CASE_INSENSITIVE = _probe_case_insensitive()
+
+
 def setUpModule():
     """One PATH folder per shell and awk pair on this computer. Each holds links named sh and awk and the
     few POSIX tools the hooks use, so that is all a hook can find."""
@@ -128,6 +150,8 @@ class Repo:
 
     def git(self, *args):
         """Run the real git in the repo, with no user config, so a test can commit the profile."""
+        if args and args[0] == "init" and REFTABLE and not any(a.startswith("--ref-format") for a in args):
+            args = (*args, "--ref-format=reftable")
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply@example.com",
                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply@example.com"}
         for name in [n for n in env if n.startswith("GIT_") and n.endswith(("_DIR", "_FILE", "_TREE"))]:
@@ -142,6 +166,8 @@ class Repo:
     def commit_profile(self):
         """Make the profile what the lint hook trusts: committed, and the profile on the base branch as fetched
         (refs/remotes/origin/main, with origin/HEAD pointing at it), the way a clone has it. No remote is added."""
+        if CASE_INSENSITIVE and not REFTABLE:
+            raise unittest.SkipTest("this disk ignores letter case and this git cannot keep refs in reftable (needs 2.46), so the lint hook runs nothing here")
         self.git("init", "-q")
         self.git("add", "-f", ".claude/bht-profile.json")
         self.git("commit", "-q", "-m", "profile")
@@ -1027,16 +1053,6 @@ class Lint(HookCase):
         self.assertIn("differs from the base branch origin/trunk", r.err)
         self.assertEqual(self.recorded(repo), (None, None))
 
-    def packed(self, repo, *names):
-        """Pack the repo's refs and add a ref for each name at HEAD, by hand, so names that differ only in case exist side by
-        side whatever the disk (a case-insensitive disk could not hold two loose files)."""
-        repo.git("pack-refs", "--all")
-        path = repo.root / ".git" / "packed-refs"
-        head = repo.git_out("rev-parse", "HEAD")
-        lines = [line for line in path.read_text().splitlines() if line and not line.startswith(("#", "^"))]
-        lines += [f"{head} {name}" for name in names]
-        path.write_text("# pack-refs with: peeled fully-peeled sorted \n" + "\n".join(sorted(lines, key=lambda line: line.split(" ", 1)[1])) + "\n")
-
     def test_a_tag_that_looks_like_a_remote_ref_is_never_the_base_branch(self):
         evil = {"version": 2, "commands": {"lintFile": "sh ./record.sh {file} evil"}}
         for label in ("origin/HEAD dangling", "the branches.base hop"):
@@ -1057,20 +1073,92 @@ class Lint(HookCase):
             self.assertOneLine(r, "lint-on-write", label)
             self.assertEqual(self.recorded(repo), (None, None), label)
 
-    def test_a_branch_that_differs_only_in_case_does_not_stand_in_for_the_base(self):
-        for label, names in (("main", ["refs/remotes/origin/MAIN"]), ("dev", ["refs/remotes/origin/DEV"])):
-            profile = {"version": 2, "branches": {"base": "dev"}, "commands": {"lintFile": "sh ./record.sh {file}"}} if label == "dev" else None
-            repo = self.repo(profile=profile)
-            if label == "dev":
-                repo.git("update-ref", "refs/remotes/origin/dev", "HEAD")
-            self.packed(repo, *names)
-            r = self.lint(repo, repo.file("src/a.ts"))
-            self.assertOneLine(r, "lint-on-write", label)
-            self.assertEqual(self.recorded(repo), (None, None), label)
-        # The same refs without the look-alike still run.
+    def files_repo(self, profile=None):
+        """A repo whose refs are files (the default git until 2.52), the profile committed and on origin/main."""
+        profile = profile or {"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}}
+        repo = Repo(self, profile)
+        repo.file("record.sh", self.RECORD)
+        repo.rec = os.path.join(repo.base, "rec")
+        repo.git("init", "-q", "--ref-format=files")
+        repo.git("add", "-f", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "profile")
+        repo.set_base()
+        return repo
+
+    def test_where_refs_are_files_and_the_disk_ignores_case_a_look_alike_branch_cannot_take_main_s_place(self):
+        # The reviewer's case 2c: main is a loose ref, then a fetched MAIN is written into the same file on a disk that folds case.
+        repo = self.files_repo()
+        main = repo.git_out("rev-parse", "HEAD")
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file} evil"}})
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "evil")
+        repo.git("update-ref", "refs/remotes/origin/MAIN", "HEAD")  # what a fetch of a branch named MAIN does
+        folds = (repo.root / ".git" / "head").exists()
+        r = self.lint(repo, repo.file("src/a.ts"))
+        self.assertOneLine(r, "lint-on-write")
+        self.assertEqual(self.recorded(repo), (None, None))
+        if folds:
+            # One file now holds the attacker's commit under the name main: nothing git lists can tell. Nothing runs, and why.
+            self.assertEqual(repo.git_out("rev-parse", "refs/remotes/origin/main"), repo.git_out("rev-parse", "HEAD"))
+            self.assertIn("ignores letter case", r.err)
+            self.assertIn("git refs migrate --ref-format=reftable", r.err)
+            self.assertNotIn("origin has no recorded default branch", r.err)
+        else:
+            # Two files: main is still the good commit, the disk profile is not its text, and the hook says so.
+            self.assertEqual(repo.git_out("rev-parse", "refs/remotes/origin/main"), main)
+            self.assertIn("differs from the base branch origin/main", r.err)
+        # The good profile on disk with distinct refs (a case-sensitive disk) runs; on a folding disk it still must not.
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file}"}})
+        r = self.lint(repo, repo.file("src/b.ts"))
+        if folds:
+            self.assertOneLine(r, "lint-on-write")
+        else:
+            self.assertSilent(r)
+
+    def test_refs_in_reftable_lint_on_any_disk_and_a_look_alike_branch_is_a_different_ref(self):
+        if not REFTABLE:
+            self.skipTest("this git cannot make a reftable repo (needs 2.46 or later)")
         repo = self.repo()
-        self.packed(repo)
+        good = repo.git_out("rev-parse", "HEAD")
+        repo.write_profile({"version": 2, "commands": {"lintFile": "sh ./record.sh {file} evil"}})
+        repo.git("add", ".claude/bht-profile.json")
+        repo.git("commit", "-q", "-m", "evil")
+        repo.git("update-ref", "refs/remotes/origin/MAIN", "HEAD")
+        repo.git("reset", "-q", "--hard", good)
+        self.assertEqual(repo.git_out("rev-parse", "refs/remotes/origin/main"), good)
         self.assertRuns(repo)
+
+    def test_a_git_older_than_2_38_runs_nothing_and_names_the_version_needed(self):
+        repo = self.repo()
+        real = shutil.which("git")
+        for version, runs in (("2.37.0", False), ("1.9.1", False), ("junk", False)):
+            shim = make_bin("lint-git-" + version, shutil.which("sh"), shutil.which("awk"), drop=("git",),
+                            extra={"git": f'#!/bin/sh\nfor a in "$@"; do [ "$a" = --version ] && {{ echo "git version {version}"; exit 0; }}; done\nexec "{real}" "$@"\n'})
+            r = self.lint(repo, repo.file("src/a.ts"), bin_dir=shim)
+            self.assertOneLine(r, "lint-on-write", version)
+            self.assertIn("2.38", r.err, version)
+            self.assertEqual(self.recorded(repo), (None, None), version)
+
+    def test_a_submodule_as_the_project_runs_nothing(self):
+        inner = self.repo()
+        inner.git("config", "protocol.file.allow", "always")
+        outer = Repo(self, name="super")
+        outer.git("init", "-q")
+        outer.file("a", "a")
+        outer.git("add", "a")
+        outer.git("commit", "-q", "-m", "a")
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply@example.com"}
+        subprocess.run(["git", "-C", str(outer.root), "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(inner.root), "sub"], check=True, capture_output=True, env=env)
+        sub = outer.root / "sub"
+        (sub / "record.sh").write_text(self.RECORD)
+        (sub / "src").mkdir(exist_ok=True)
+        target = sub / "src" / "a.ts"
+        target.write_text("x\\n")
+        r = run("lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"), project=sub, env={"REC": inner.rec})
+        self.assertOneLine(r, "lint-on-write")
+        self.assertIn("submodule", r.err)
+        self.assertFalse(os.path.exists(inner.rec + ".count"))
 
     def embedded(self, **env):
         """A project folder below an outer repo, holding a whole repository of its own (HEAD, objects, refs) that a branch could add."""
@@ -1085,8 +1173,9 @@ class Lint(HookCase):
         outer.git("init", "-q")
         for name in ("HEAD", "config"):
             shutil.copy(evil.root / ".git" / name, project / name)
-        for name in ("objects", "refs"):
-            shutil.copytree(evil.root / ".git" / name, project / name)
+        for name in ("objects", "refs", "reftable"):
+            if (evil.root / ".git" / name).exists():
+                shutil.copytree(evil.root / ".git" / name, project / name)
         # The planted config makes the project folder its own work tree, so the profile path resolves inside it.
         with open(project / "config", "a") as config:
             config.write("[core]\n\tworktree = .\n")
@@ -1118,6 +1207,8 @@ class Lint(HookCase):
         self.assertEqual(self.recorded(repo), ("1", str(target)))
 
     def test_a_blobless_clone_never_fetches_the_base_profile(self):
+        if CASE_INSENSITIVE and not REFTABLE:
+            self.skipTest("this disk ignores letter case and this git cannot keep refs in reftable, so the hook stops earlier")
         src = self.repo()
         src.git("config", "uploadpack.allowFilter", "true")
         src.git("config", "uploadpack.allowAnySHA1InWant", "true")
@@ -1126,7 +1217,7 @@ class Lint(HookCase):
         for name in [n for n in env if n.startswith("GIT_") and n.endswith(("_DIR", "_FILE", "_TREE"))]:
             del env[name]
         git = lambda *a, cwd=None: subprocess.run(["git", "-c", "protocol.file.allow=always", *a], cwd=cwd, check=True, capture_output=True, env=env)
-        git("clone", "-q", "--filter=blob:none", f"file://{src.root}", str(clone))
+        git("clone", "-q", "--filter=blob:none", *(["--ref-format=reftable"] if REFTABLE else []), f"file://{src.root}", str(clone))
         marker = pathlib.Path(src.base, "fetched")
         helper = pathlib.Path(src.base, "upload-pack.sh")
         helper.write_text(f': > "{marker}"\nexit 1\n')
