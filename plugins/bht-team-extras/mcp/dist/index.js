@@ -36974,9 +36974,9 @@ function unreadable(error62) {
   };
   return unreadableBecause(status && reasons[status] || "GitHub could not be reached");
 }
-async function wholeList(path, cap, what) {
+async function wholeList(path, cap, what, capIsGitHubsMaximum = false) {
   const list = await githubList(path, cap + 1);
-  if (list.length > cap) {
+  if (capIsGitHubsMaximum ? list.length >= cap : list.length > cap) {
     throw new Unreadable(`more than ${cap} ${what}, so a list of this pull request's alerts could be missing one`);
   }
   return list;
@@ -36984,10 +36984,10 @@ async function wholeList(path, cap, what) {
 async function dependencyAlerts(slug, pr2, pull) {
   const [changes, files] = await Promise.all([
     github("GET", `repos/${slug}/dependency-graph/compare/${pull.base.sha}...${pull.head.sha}`),
-    wholeList(`repos/${slug}/pulls/${pr2}/files`, MAX_FILES, "changed files")
+    wholeList(`repos/${slug}/pulls/${pr2}/files`, MAX_FILES, "changed files", true)
   ]);
-  const covered = new Set(changes.map((c) => c.manifest));
-  const missing = files.map((f) => f.filename).filter((name) => MANIFEST.test(name) && !covered.has(name));
+  const covered2 = new Set(changes.map((c) => c.manifest));
+  const missing = files.map((f) => f.filename).filter((name) => MANIFEST.test(name) && !covered2.has(name));
   if (missing.length > 0) {
     throw new Unreadable(`the dependency graph has no entry for the changed ${missing[0]}`);
   }
@@ -37007,6 +37007,27 @@ async function dependencyAlerts(slug, pr2, pull) {
   return { status: "read", alerts: alerts.slice(0, MAX_ALERTS), truncated: alerts.length > MAX_ALERTS };
 }
 var RULE_LEVEL = { error: "high", warning: "medium", note: "low" };
+var INCOMPLETE = "analysis of this head may be incomplete";
+var categoryOf = (language) => `/language:${language === "javascript" || language === "typescript" ? "javascript-typescript" : language}`;
+async function covered(slug, head, ours) {
+  const setup = await github("GET", `repos/${slug}/code-scanning/default-setup`).catch(() => null);
+  if (setup === null) {
+    return false;
+  }
+  const runs = await githubList(`repos/${slug}/commits/${head}/check-runs`, 300).catch(() => null);
+  if (runs === null) {
+    return false;
+  }
+  const pending = runs.some((r) => (r.app?.slug === "github-advanced-security" || /codeql|code.?scanning|analy[sz]e/i.test(r.name)) && r.status !== "completed");
+  if (pending) {
+    return false;
+  }
+  if (setup.state !== "configured") {
+    return ours.length > 0;
+  }
+  const present = new Set(ours.map((a) => a.category));
+  return (setup.languages ?? []).every((l) => present.has(categoryOf(l)));
+}
 async function codeAlerts(slug, pr2, pull) {
   const candidates = [
     [`refs/pull/${pr2}/head`, pull.head.sha],
@@ -37014,12 +37035,15 @@ async function codeAlerts(slug, pr2, pull) {
   ];
   for (const [ref, sha] of candidates) {
     const analyses = await githubList(`repos/${slug}/code-scanning/analyses?ref=${ref}`, 100);
-    const ours = analyses.filter((a) => a.commit_sha === sha && sha);
+    const ours = analyses.filter((a) => a.commit_sha === sha && sha && a.tool?.name === "CodeQL");
     if (ours.length === 0) {
       continue;
     }
     if (ours.some((a) => a.error)) {
       return unreadableBecause("the analysis of this head failed");
+    }
+    if (!await covered(slug, pull.head.sha, ours)) {
+      return unreadableBecause(INCOMPLETE);
     }
     const list = await githubList(`repos/${slug}/code-scanning/alerts?state=open&ref=${ref}`, MAX_ALERTS + 1);
     const alerts = list.slice(0, MAX_ALERTS).map((a) => ({
@@ -37045,7 +37069,7 @@ async function inBatches(items, work) {
 var idAt = (url2) => /\/(\d+)$/.exec(url2 ?? "")?.[1] ?? null;
 async function secretAlerts(slug, pr2) {
   const [commits, open2] = await Promise.all([
-    wholeList(`repos/${slug}/pulls/${pr2}/commits`, MAX_COMMITS, "commits"),
+    wholeList(`repos/${slug}/pulls/${pr2}/commits`, MAX_COMMITS, "commits", true),
     wholeList(`repos/${slug}/secret-scanning/alerts?state=open&hide_secret=true`, MAX_OPEN_SECRET_ALERTS, "open secret alerts")
   ]);
   const shas = new Set(commits.map((c) => c.sha));
