@@ -24,7 +24,8 @@ The template has one section per operation, in the order of this table, which is
 1. Read its entry in the contract file (its inputs, result, failures and what "not supported" means).
 2. Read the same operation's row in the GitHub reference. It shows the level of detail a section needs: the exact call, the field of the answer, the end of a list.
 3. Write the section's items for the owner's tool. A command runs only a program installed outside the repo that the `Access` line names (`adapters.md`, What a command may run). Where the tool has no way to do it, make `Not supported.` the first line and give the reason. Do not invent a call that nearly does it.
-4. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones (for a connector or an API adapter it calls nothing, and its result covers the written text only).
+4. Keep a title or other free text out of the command line (a file the tool reads, or its own parameter), and say in the section that a branch name read from the host is checked against a plain pattern first, on the text the author holds and never by passing the value to a command, and a value that holds a line break fails (`adapters.md`, What a command may run).
+5. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones (for a connector or an API adapter it calls nothing, and its result covers the written text only).
 
 The last column is the one thing a tool other than GitHub most often does differently. Settle it in the section.
 
