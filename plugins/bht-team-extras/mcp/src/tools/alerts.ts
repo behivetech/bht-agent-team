@@ -44,7 +44,20 @@ interface CodeAlert {
 interface Analysis {
   commit_sha?: string;
   ref?: string;
+  category?: string;
   error?: string;
+  tool?: { name?: string };
+}
+
+interface DefaultSetup {
+  state?: string;
+  languages?: string[];
+}
+
+interface CheckRun {
+  name: string;
+  status: string;
+  app?: { slug?: string } | null;
 }
 
 /**
@@ -102,9 +115,10 @@ function unreadable(error: unknown): KindResult {
 }
 
 /** A list asked for one more than its cap: when it reaches the cap, the kind cannot be trusted to be whole. */
-async function wholeList<T>(path: string, cap: number, what: string): Promise<T[]> {
+async function wholeList<T>(path: string, cap: number, what: string, capIsGitHubsMaximum = false): Promise<T[]> {
   const list = await githubList<T>(path, cap + 1);
-  if (list.length > cap) {
+  // GitHub never returns more than its own maximum, so for those lists reaching the cap is the cut.
+  if (capIsGitHubsMaximum ? list.length >= cap : list.length > cap) {
     throw new Unreadable(`more than ${cap} ${what}, so a list of this pull request's alerts could be missing one`);
   }
   return list;
@@ -113,7 +127,7 @@ async function wholeList<T>(path: string, cap: number, what: string): Promise<T[
 async function dependencyAlerts(slug: string, pr: number, pull: Pull): Promise<KindResult> {
   const [changes, files] = await Promise.all([
     github<DependencyChange[]>("GET", `repos/${slug}/dependency-graph/compare/${pull.base.sha}...${pull.head.sha}`),
-    wholeList<{ filename: string }>(`repos/${slug}/pulls/${pr}/files`, MAX_FILES, "changed files"),
+    wholeList<{ filename: string }>(`repos/${slug}/pulls/${pr}/files`, MAX_FILES, "changed files", true),
   ]);
   // GitHub answers 200 and [] for a head its graph does not know: a changed manifest with no entry is not "no findings".
   const covered = new Set(changes.map((c) => c.manifest));
@@ -140,6 +154,38 @@ async function dependencyAlerts(slug: string, pr: number, pull: Pull): Promise<K
 /** Without a security severity, the rule's own level: error is high, warning medium, note low. */
 const RULE_LEVEL: Record<string, string> = { error: "high", warning: "medium", note: "low" };
 
+const INCOMPLETE = "analysis of this head may be incomplete";
+
+/** What default setup calls a language and what an analysis's category calls it: one name for the JavaScript pair. */
+const categoryOf = (language: string): string =>
+  `/language:${language === "javascript" || language === "typescript" ? "javascript-typescript" : language}`;
+
+/**
+ * Whether CodeQL has finished looking at this head. Default setup: one CodeQL analysis of the head
+ * for each language it is configured for (read from `default-setup`, matched by category). Advanced
+ * setup (default setup not configured): no check run of CodeQL or code scanning on the head is
+ * still queued or running. Any lookup that fails leaves the answer `unreadable`.
+ */
+async function covered(slug: string, head: string, ours: Analysis[]): Promise<boolean> {
+  const setup = await github<DefaultSetup>("GET", `repos/${slug}/code-scanning/default-setup`).catch(() => null);
+  if (setup === null) {
+    return false;
+  }
+  const runs = await githubList<CheckRun>(`repos/${slug}/commits/${head}/check-runs`, 300).catch(() => null);
+  if (runs === null) {
+    return false;
+  }
+  const pending = runs.some((r) => (r.app?.slug === "github-advanced-security" || /codeql|code.?scanning|analy[sz]e/i.test(r.name)) && r.status !== "completed");
+  if (pending) {
+    return false;
+  }
+  if (setup.state !== "configured") {
+    return ours.length > 0;
+  }
+  const present = new Set(ours.map((a) => a.category));
+  return (setup.languages ?? []).every((l) => present.has(categoryOf(l)));
+}
+
 /**
  * CodeQL's default setup records a pull request's analysis under `refs/pull/N/head`; an advanced
  * setup can use `refs/pull/N/merge`. GitHub answers 200 and [] for a ref with no analysis, so the
@@ -152,12 +198,16 @@ async function codeAlerts(slug: string, pr: number, pull: Pull): Promise<KindRes
   ];
   for (const [ref, sha] of candidates) {
     const analyses = await githubList<Analysis>(`repos/${slug}/code-scanning/analyses?ref=${ref}`, 100);
-    const ours = analyses.filter((a) => a.commit_sha === sha && sha);
+    // Only CodeQL's analyses of this very commit count: another tool's upload says nothing about CodeQL.
+    const ours = analyses.filter((a) => a.commit_sha === sha && sha && a.tool?.name === "CodeQL");
     if (ours.length === 0) {
       continue;
     }
     if (ours.some((a) => a.error)) {
       return unreadableBecause("the analysis of this head failed");
+    }
+    if (!(await covered(slug, pull.head.sha, ours))) {
+      return unreadableBecause(INCOMPLETE);
     }
     const list = await githubList<CodeAlert>(`repos/${slug}/code-scanning/alerts?state=open&ref=${ref}`, MAX_ALERTS + 1);
     const alerts = list.slice(0, MAX_ALERTS).map((a) => ({
@@ -193,7 +243,7 @@ const idAt = (url: string | undefined): string | null => /\/(\d+)$/.exec(url ?? 
  */
 async function secretAlerts(slug: string, pr: number): Promise<KindResult> {
   const [commits, open] = await Promise.all([
-    wholeList<{ sha: string }>(`repos/${slug}/pulls/${pr}/commits`, MAX_COMMITS, "commits"),
+    wholeList<{ sha: string }>(`repos/${slug}/pulls/${pr}/commits`, MAX_COMMITS, "commits", true),
     wholeList<SecretAlert>(`repos/${slug}/secret-scanning/alerts?state=open&hide_secret=true`, MAX_OPEN_SECRET_ALERTS, "open secret alerts"),
   ]);
   const shas = new Set(commits.map((c) => c.sha));

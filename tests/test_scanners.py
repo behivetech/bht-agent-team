@@ -157,7 +157,7 @@ class AnUnreadableScanner(unittest.TestCase):
 class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
     """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings"."""
 
-    CONDITIONS = ["any file under `.github/workflows/`", "`.gitleaks.toml`, `.gitleaksignore`, `.semgrep.yml`, `.semgrep/`, `.semgrepignore`, zizmor's `zizmor.yml`, `.github/codeql/`, `.github/secret_scanning.yml`",
+    CONDITIONS = ["`.github/workflows/` or `.github/actions/` (a local composite action", "`.github/zizmor.yaml`", "any file a workflow passes to the scanner by a path flag (`--config`, `--config-path`, `--baseline-path`)", "any file under `.github/workflows/`", "in either spelling (`.gitleaks.toml`, `.gitleaksignore`, `.semgrep.yml`, `.semgrep.yaml`, `.semgrep/`, `.semgrepignore`, zizmor's `zizmor.yml` and `zizmor.yaml`",
                   "`gitleaks:allow`, `nosemgrep`, `zizmor: ignore`", "a check run (`source` `run`) whose name is exactly `gitleaks`, `semgrep` or `zizmor`",
                   "not a commit status, and not a name that merely contains the word", "do that check by hand, and flag the change"]
 
@@ -178,7 +178,7 @@ class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
         description = SCHEMA["properties"]["scanners"]["description"]
         for text in (description, PROFILE_GUIDE):
             self.assertIn("only `passed` on the head means no finding", text)
-            self.assertIn("only when the diff changes no workflow file, none of the scanner's", text)
+            self.assertIn("only when the diff changes no workflow file or local action (`.github/workflows/`, `.github/actions/`), none of the scanner's", text)
         self.assertIn("does not run while the pull request is a draft", GUIDE)
         self.assertIn("Name the jobs exactly `gitleaks`, `semgrep` and `zizmor`", GUIDE)
 
@@ -189,7 +189,7 @@ class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
         text = (SEAMS / "code-host.md").read_text()
         self.assertIn("**A kind is `read` only when the answer covers this head.**", text)
         self.assertIn("no analysis of this head", text)
-        self.assertIn("When the diff changes a manifest or a lockfile and the comparison has no entry for it, the kind is `unreadable`.", text)
+        self.assertIn("When the diff changes a manifest or a lockfile and the comparison has no entry for it, the kind is `unreadable`", text)
         notes = (SEAMS / "github-code-host.md").read_text()
         self.assertIn("refs/pull/N/head", notes)
         self.assertNotIn("code-scanning/alerts?state=open&ref=refs/pull/N/merge", notes)
@@ -205,6 +205,18 @@ class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
         self.assertIn("error is high, warning medium, note low", STANDARDS)
         self.assertIn("listed under Pre-existing", REVIEWER)
         self.assertIn("no workflow changed", REVIEWER)
+
+    def test_a_manifest_the_graph_does_not_parse_and_a_partial_codeql_analysis_are_unreadable_and_said_so(self):
+        host = (SEAMS / "code-host.md").read_text()
+        notes = (SEAMS / "github-code-host.md").read_text()
+        for text in (host, notes, GUIDE):
+            self.assertIn("`bun.lockb`, `build.gradle`", text.replace("`bun.lockb`, `build.gradle` or `mix.exs`", "`bun.lockb`, `build.gradle`"))
+        self.assertIn("analysis of this head may be incomplete", host)
+        self.assertIn("one analysis for each language default setup is configured for", host)
+        self.assertIn("Only CodeQL's own analyses of this commit count", host)
+        self.assertIn("/language:javascript-typescript", notes)
+        self.assertIn("(200 open alerts, 50 locations of one alert) or at a cap, for the two lists GitHub itself stops at (250 commits of a pull request, 3000 files)", notes)
+        self.assertIn("CodeQL analysis of this head that may be incomplete", STANDARDS)
 
     def test_the_server_readme_lists_the_tool_and_the_closed_path(self):
         readme = (EXTRAS / "README.md").read_text()

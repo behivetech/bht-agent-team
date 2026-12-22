@@ -44,6 +44,12 @@ function api(routes: Record<string, unknown>) {
 }
 
 const MERGE = "e".repeat(40);
+const codeql = (sha: string, language: string, ref = "refs/pull/7/head") => ({ commit_sha: sha, ref, category: `/language:${language}`, tool: { name: "CodeQL" } });
+const SETUP = { state: "configured", languages: ["javascript", "typescript", "javascript-typescript", "python"] };
+const BOTH = [codeql(HEAD, "javascript-typescript"), codeql(HEAD, "python")];
+const DONE = { check_runs: [{ name: "Analyze (python)", status: "completed", app: { slug: "github-actions" } }] };
+/** The routes a finished CodeQL default setup answers on the head. */
+const SCANNED = { "repos/acme/widgets/code-scanning/default-setup": SETUP, [`repos/acme/widgets/commits/${HEAD}/check-runs`]: DONE };
 const PULL = { base: { sha: BASE }, head: { sha: HEAD }, merge_commit_sha: MERGE };
 
 describe("prAlerts: secret alerts", () => {
@@ -85,7 +91,7 @@ describe("prAlerts: secret alerts", () => {
     const result = await prAlerts(7, ["secret"]);
     expect(result.kinds.secret).toMatchObject({ status: "unreadable" });
     expect(calls.find((c) => c.includes("secret-scanning/alerts?"))).toContain("hide_secret=true");
-    api({ ...routes, "repos/acme/widgets/pulls/7/commits": Array.from({ length: 251 }, (_, i) => ({ sha: String(i) })) });
+    api({ ...routes, "repos/acme/widgets/pulls/7/commits": Array.from({ length: 250 }, (_, i) => ({ sha: String(i) })) });
     expect((await prAlerts(7, ["secret"])).kinds.secret).toMatchObject({ status: "unreadable", reason: expect.stringContaining("commits") });
     api({ ...routes, "repos/acme/widgets/secret-scanning/alerts/1/locations": Array.from({ length: 51 }, () => ({ type: "commit", details: { commit_sha: COMMIT } })) });
     expect((await prAlerts(7, ["secret"])).kinds.secret).toMatchObject({ status: "unreadable", reason: expect.stringContaining("locations") });
@@ -144,7 +150,8 @@ describe("prAlerts: dependency and code alerts", () => {
   it("reads open code alerts on the pull request's merge ref", async () => {
     const calls = api({
       "repos/acme/widgets/pulls/7": PULL,
-      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD, ref: "refs/pull/7/head" }],
+      ...SCANNED,
+      "repos/acme/widgets/code-scanning/analyses": BOTH,
       "repos/acme/widgets/code-scanning/alerts": [
         { number: 3, state: "open", html_url: "https://github.com/acme/widgets/security/code-scanning/3", rule: { id: "js/xss", severity: "error", security_severity_level: "high" }, tool: { name: "CodeQL" }, most_recent_instance: { location: { path: "src/a.ts", start_line: 9 } } },
       ],
@@ -159,7 +166,8 @@ describe("prAlerts: dependency and code alerts", () => {
   it("falls back to the merge ref when only it has an analysis of the merge commit", async () => {
     const calls = api({
       "repos/acme/widgets/pulls/7": PULL,
-      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: MERGE, ref: "refs/pull/7/merge" }],
+      ...SCANNED,
+      "repos/acme/widgets/code-scanning/analyses": [codeql(MERGE, "javascript-typescript", "refs/pull/7/merge"), codeql(MERGE, "python", "refs/pull/7/merge")],
       "repos/acme/widgets/code-scanning/alerts": [],
     });
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "read", truncated: false, alerts: [] });
@@ -169,21 +177,59 @@ describe("prAlerts: dependency and code alerts", () => {
   it("is unreadable, not empty, when no analysis covers this head (GitHub answers [] for such a ref)", async () => {
     api({
       "repos/acme/widgets/pulls/7": PULL,
-      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: "f".repeat(40), ref: "refs/pull/7/head" }],
+      ...SCANNED,
+      "repos/acme/widgets/code-scanning/analyses": [codeql("f".repeat(40), "python")],
       "repos/acme/widgets/code-scanning/alerts": [],
     });
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "unreadable", reason: "no analysis of this head" });
   });
 
   it("is unreadable when the analysis of this head failed", async () => {
-    api({ "repos/acme/widgets/pulls/7": PULL, "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD, error: "boom" }] });
+    api({ "repos/acme/widgets/pulls/7": PULL, ...SCANNED, "repos/acme/widgets/code-scanning/analyses": [{ ...codeql(HEAD, "python"), error: "boom" }] });
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "unreadable", reason: "the analysis of this head failed" });
+  });
+
+  const INCOMPLETE = { status: "unreadable", reason: "analysis of this head may be incomplete" };
+  const withAnalyses = (analyses: object[], extra: Record<string, unknown> = {}) =>
+    api({ "repos/acme/widgets/pulls/7": PULL, ...SCANNED, "repos/acme/widgets/code-scanning/analyses": analyses, "repos/acme/widgets/code-scanning/alerts": [], ...extra });
+
+  it("is unreadable when only one of the two configured languages has an analysis of this head", async () => {
+    withAnalyses([codeql(HEAD, "python")]);
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+  });
+
+  it("does not count another tool's analysis, nor a CodeQL one of another commit", async () => {
+    withAnalyses([{ commit_sha: HEAD, category: "/language:python", tool: { name: "Semgrep" } }, { commit_sha: HEAD, category: "/language:javascript-typescript", tool: { name: "Semgrep" } }]);
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "unreadable", reason: "no analysis of this head" });
+  });
+
+  it("is unreadable when the default setup or the check runs cannot be read", async () => {
+    withAnalyses(BOTH, { "repos/acme/widgets/code-scanning/default-setup": 403 });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+    withAnalyses(BOTH, { [`repos/acme/widgets/commits/${HEAD}/check-runs`]: 500 });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+  });
+
+  it("is unreadable while a CodeQL check run on the head is still running", async () => {
+    withAnalyses(BOTH, { [`repos/acme/widgets/commits/${HEAD}/check-runs`]: { check_runs: [{ name: "Analyze (python)", status: "in_progress", app: { slug: "github-actions" } }] } });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+  });
+
+  it("with an advanced setup, reads once an analysis exists and no code scanning run is pending", async () => {
+    withAnalyses([codeql(HEAD, "python")], { "repos/acme/widgets/code-scanning/default-setup": { state: "not-configured", languages: [] } });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "read", truncated: false, alerts: [] });
+    withAnalyses([codeql(HEAD, "python")], {
+      "repos/acme/widgets/code-scanning/default-setup": { state: "not-configured" },
+      [`repos/acme/widgets/commits/${HEAD}/check-runs`]: { check_runs: [{ name: "x", status: "queued", app: { slug: "github-advanced-security" } }] },
+    });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
   });
 
   it("maps a rule's own level when no security severity is given", async () => {
     api({
       "repos/acme/widgets/pulls/7": PULL,
-      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD }],
+      ...SCANNED,
+      "repos/acme/widgets/code-scanning/analyses": BOTH,
       "repos/acme/widgets/code-scanning/alerts": [
         { number: 1, state: "open", html_url: "u", rule: { id: "a", severity: "error" } },
         { number: 2, state: "open", html_url: "u", rule: { id: "b", severity: "warning" } },
@@ -204,6 +250,15 @@ describe("prAlerts: dependency and code alerts", () => {
       status: "unreadable",
       reason: "the dependency graph has no entry for the changed web/pnpm-lock.yaml",
     });
+  });
+
+  it("is unreadable when the file list reaches GitHub's own maximum of 3000", async () => {
+    api({
+      "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/pulls/7/files": Array.from({ length: 3000 }, (_, i) => ({ filename: `f${i}.ts` })),
+      [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: [],
+    });
+    expect((await prAlerts(7, ["dependency"])).kinds.dependency).toMatchObject({ status: "unreadable", reason: expect.stringContaining("changed files") });
   });
 
   it("answers no alerts when the diff changes no manifest and the graph has nothing", async () => {
