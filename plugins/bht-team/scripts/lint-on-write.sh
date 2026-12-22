@@ -20,7 +20,7 @@
 #   dangling nothing is guessed, and the line says to run `git remote set-head origin --auto`), or the
 #   branch that profile names in branches.base. The command runs only when the profile on disk (carriage
 #   returns aside) is that same text. That is all it ties: the linter, its configuration (eslint.config.js
-#   and the like), and any program the command names inside the repo (node_modules/.bin/..., a package.json
+#   and the like), and any program the command names inside the repo (node_modules/.bin/<tool>, a package.json
 #   script) are the checked-out branch's, and in a repo's own copy of the team the hook scripts and
 #   .claude/settings.json are branch content too. With no remote, no recorded default branch or no profile
 #   there, nothing runs, one line says why, and the edit goes through. The known gap: whoever can write
