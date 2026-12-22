@@ -48,7 +48,7 @@ Never assume health data is absent: when the person is unsure, ask again instead
 
 ## Design
 
-Records `design`: `none`, `{ "by": "agent", "file": "<link>" }` or `{ "by": "supplied" }`.
+Records `design`: `none`, `{ "by": "agent", "file": "<link>" }` or `{ "by": "supplied" }`, and, for the last two, the `@behivetech` Figma library as `design.library` ("The Figma library", below).
 
 The step is optional, and the question is about the future: who designs a feature before it is built?
 
@@ -60,8 +60,24 @@ The step is optional, and the question is about the future: who designs a featur
 Then ask: `agent`, `supplied` or `none`?
 
 - **`none`:** there is no design gate. Planning never marks an issue as needing design.
-- **`agent`:** ask for the Figma file's link and record it as `design.file`. Without a link yet, record `by: agent` alone: the `ux` agent asks for the file before it designs. The account, the connector and the file are in setup-guides `figma.md`; offer to walk them through it once the profile is written.
-- **`supplied`:** nothing more to ask.
+- **`agent`:** ask for the Figma file's link and record it as `design.file`. When the repo has more than one product, each with its own Figma file, ask for each file's link and what it covers (issue labels, folders as globs relative to the repo root, or both; labels are matched first), and record the list as `design.files` instead of `design.file`; never both. Warn, and ask again, when two entries share a label (case aside) or an identical glob: no issue could then pick one of them. Without a link yet, record `by: agent` alone: the `ux` agent asks for the file before it designs. The account, the connector and the file are in setup-guides `figma.md`; offer to walk them through it once the profile is written.
+- **`supplied`:** nothing more to ask about the design file; then offer the library ("The Figma library", below).
+
+### The Figma library
+
+Records `design.library`: `{ "mode": "linked", "file": "<link>" }`, `{ "mode": "duplicated", "file": "<link>" }` or `{ "mode": "none" }`. Still part of the Design question, not a ninth one: asked in a message of its own right after the answer is `agent` or `supplied`, on a first run, and on a re-run only when `design` is one of those two and `design.library` is absent. A profile that records `design.library`, whatever its mode, has answered: it is not asked again unless the person brings it up.
+
+Say what the library is: one Figma file of the published `@behivetech` components and tokens, so a design is made of instances of components that already match the code. Say why it pays off: without it the `ux` agent rebuilds those components inside every new design file before it can draw a screen (in one test that was most of the design step's time), and each rebuilt kit is a copy that can drift from the packages. With it the agent places instances and binds variables, and builds only what the library lacks. Say it is an option and what it costs: a person enables it in the design file, and a team that duplicates the Community kit publishes the copy on a paid Figma plan (on the free plan the copy lives in the design file).
+
+Say too that the library's components are the `@behivetech` ones, so the `ux` agent places them only while `components` is `behivetech`; with another component source it builds the kit from that source, as before.
+
+Then ask: `linked`, `duplicated` or `none`?
+
+- **`linked`:** for the BEhive team's own Figma team, which enables the published library in its files. Ask for the library's link (and, when the repo has committed the library's key list, its path as `keys`).
+- **`duplicated`:** for everyone else: the person duplicates the Community kit and, on a paid plan, publishes the copy as their own library. Ask for the link of the copy. The Community listing does not exist yet, so give no link: setup-guides `figma.md`, part D, says where it will be written.
+- **`none`:** the person declines. Record `{ "mode": "none" }`. A no is a full answer: the `ux` agent builds the kit in the design file, as before, and it is not asked again.
+
+Never write `linked` or `duplicated` without a link, because the agent cannot find a library it was not told about. A yes with no link yet records nothing now: walk them through `figma.md`, part D (`repo-setup.md`, "Design by the agent"), and add the key when they give the link, shown first like any change. Until then the key is absent, and setup asks again on its next run, which is right: the question has not been answered.
 
 ## Second opinion
 
@@ -84,7 +100,7 @@ Records `qa`: `none`, or an object with `app`, `notes`, `baseUrlEnv`, `emailEnv`
 
 - Before a release, the QA agent opens the staging site in a real browser and signs in with a test account.
 - It checks each shipped issue's acceptance criteria and a short smoke checklist, with a screenshot for each check.
-- It posts a QA report on the release pull request and sets `qa-passed` or `qa-failed`.
+- It returns a QA report and a verdict, which the main session posts on the release pull request with `qa-passed` or `qa-failed`.
 - It never merges: the owner reads the report and decides.
 - It needs a staging site, a test account just for QA, and a short notes file about the app, set up once.
 

@@ -220,19 +220,21 @@ class Wiring(HookCase):
         self.assertEqual(sorted(self.config["hooks"]), ["PostToolUse", "PreToolUse", "SessionStart"])
         for name, group, hook in self.entries:
             self.assertEqual(sorted(group), ["hooks", "matcher"], name)
-            # Only letters and "|": Claude Code then compares each name exactly, with no pattern.
-            self.assertRegex(group["matcher"], r"^[A-Za-z]+(\|[A-Za-z]+)*$", name)
+            # Only letters and "|": Claude Code then compares each name exactly, with no pattern. The subagent
+            # guard is the one exception: it also watches the GitHub tools of any MCP server, by a pattern.
+            self.assertRegex(group["matcher"], r"^[A-Za-z]+(\|[A-Za-z]+)*$|^Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__\.\*\(.+\)\.\*$", name)
             self.assertLessEqual(set(hook), {"type", "command", "timeout", "statusMessage"}, name)
             self.assertEqual(hook["type"], "command")
             self.assertIsInstance(hook["timeout"], int)
             # The shell form, with the placeholder inside double quotes so a folder with a space stays one word.
             self.assertRegex(hook["command"], r'^sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[\w.-]+\.sh"$')
         self.assertEqual([g["matcher"] for g in self.config["hooks"]["SessionStart"]], ["startup"])
-        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PreToolUse"]], ["Edit|Write|MultiEdit"])
+        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PreToolUse"]], ["Edit|Write|MultiEdit", "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*([Gg][Ii][Tt][Hh][Uu][Bb]|[Bb][Hh][Tt]-[Cc][Ll][Ii]).*"])
         self.assertEqual([g["matcher"] for g in self.config["hooks"]["PostToolUse"]], ["Edit|Write|MultiEdit", "Bash"])
 
     def test_each_hook_is_a_posix_script_that_is_there_and_has_a_test(self):
-        tested = {"welcome-once.sh": Welcome, "guard-lint-config.sh": Guard, "lint-on-write.sh": Lint, "filter-test-output.sh": TrimTestOutput}
+        tested = {"welcome-once.sh": Welcome, "guard-lint-config.sh": Guard, "guard-subagent-posts.sh": SubagentGuard, "lint-on-write.sh": Lint,
+                  "filter-test-output.sh": TrimTestOutput}
         self.assertEqual(sorted(self.scripts()), sorted(tested))
         for script, case in tested.items():
             self.assertTrue(any(name.startswith("test_") for name in dir(case)), script)
@@ -748,6 +750,234 @@ class Guard(HookCase):
                 self.assertLess(r.seconds, 8, f"{len(text)} bytes took {r.seconds:.1f}s")
 
 
+class SubagentGuard(HookCase):
+    """guard-subagent-posts.sh: a subagent posts no review or verdict and writes no gate label; a builder posts nothing.
+
+    Claude Code puts agent_id and agent_type in a hook's input inside a subagent and leaves them out in the main
+    session (confirmed with a logging hook in a scratch project, see docs/hooks.md). No test here has a profile: the
+    guard needs none."""
+    MARKER = "<!-- bht-reviewer head=" + "a" * 40 + " codex=none -->"
+
+    WORDS = {"review": "does not post a review or a verdict", "verdict": "carries a verdict marker", "gate": "never adds or removes a gate label",
+             "builder": "posts nothing on GitHub in any mode"}
+
+    def call(self, command, agent="reviewer", tool="Bash", bin_dir=None, **more):
+        tool_input = {"command": command} if tool == "Bash" else command
+        extra = {} if agent is None else {"agent_id": "a1b2c3", **({"agent_type": agent} if agent else {})}
+        return run("guard-subagent-posts.sh", event(tool, tool_input, cwd=WORK, **extra, **more), bin_dir=bin_dir)
+
+    def assertRefused(self, result, kind, msg=None):
+        words = {"review": "does not post a review or a verdict", "verdict": "carries a verdict marker", "gate": "never adds or removes a gate label",
+                 "builder": "posts nothing on GitHub in any mode"}
+        self.assertEqual(result.returncode, 2, f"{msg}: {result.err}")
+        self.assertEqual(result.out, "", msg)
+        self.assertTrue(result.err.startswith("Blocked by the bht-team subagent guard: "), result.err)
+        self.assertIn(words[kind], result.err, msg)
+
+    def test_an_agent_type_that_is_missing_is_read_as_a_builder(self):
+        self.assertRefused(self.call("gh pr comment 5 -b hi", agent=""), "builder")
+        self.assertSilent(self.call("gh pr comment 5 -b hi", agent="ux"))
+        self.assertSilent(self.call("gh pr view 5", agent=""))
+
+    def test_the_github_tools_of_an_mcp_server(self):
+        for tool in ("mcp__plugin_bht-team-extras_bht-cli__post_review", "mcp__claude_ai_github__pull_request_review_write", "mcp__claude_ai_github__add_comment_to_pending_review"):
+            for agent in ("reviewer", "qa", "backend", "bht-team:frontend"):
+                self.assertRefused(self.call({"pr": 5, "body": "x"}, agent=agent, tool=tool), "review", f"{agent}: {tool}")
+        comment = "mcp__plugin_bht-team-extras_bht-cli__issue_comment"
+        self.assertRefused(self.call({"issue": 5, "body": f"ok\n{self.MARKER}"}, agent="reviewer", tool=comment), "verdict")
+        self.assertRefused(self.call({"issue_number": 5, "body": "<!-- qa-report -->"}, agent="qa", tool="mcp__claude_ai_github__add_issue_comment"), "verdict")
+        self.assertSilent(self.call({"issue": 5, "body": "@codex review"}, agent="reviewer", tool=comment))
+        self.assertSilent(self.call({"issue": 5, "body": "Done. Approve with design-approved."}, agent="ux", tool=comment))
+        labels = "mcp__plugin_bht-team-extras_bht-cli__issue_labels"
+        self.assertRefused(self.call({"issue": 5, "add": ["design-approved"]}, agent="ux", tool=labels), "gate")
+        self.assertRefused(self.call({"issue_number": 5, "method": "update", "labels": ["ready", "Contract-Approved"]}, agent="pm", tool="mcp__claude_ai_github__issue_write"), "gate")
+        self.assertSilent(self.call({"issue": 5, "add": ["design-review"], "remove": ["needs-design", "in-progress"]}, agent="ux", tool=labels))
+        for tool in (comment, labels, "mcp__claude_ai_github__issue_write", "mcp__claude_ai_github__create_pull_request", "mcp__claude_ai_github__update_pull_request",
+                     "mcp__claude_ai_github__merge_pull_request", "mcp__plugin_bht-team-extras_bht-cli__codex_review", "mcp__claude_ai_github__add_issue_comment"):
+            for agent in ("backend", "frontend", "bht-team:backend"):
+                self.assertRefused(self.call({"issue": 5, "body": "x"}, agent=agent, tool=tool), "builder", f"{agent}: {tool}")
+        for tool in ("mcp__plugin_bht-team-extras_bht-cli__issue_read", "mcp__plugin_bht-team-extras_bht-cli__pr_context", "mcp__plugin_bht-team-extras_bht-cli__github_get",
+                     "mcp__claude_ai_github__issue_read", "mcp__claude_ai_github__pull_request_read", "mcp__claude_ai_github__get_label"):
+            self.assertSilent(self.call({"issue": 5}, agent="backend", tool=tool), tool)
+        # A tool that is not GitHub's is none of its business.
+        self.assertSilent(self.call({"file_path": "/x"}, agent="backend", tool="Read"))
+        self.assertSilent(self.call({"file_path": "/x", "content": "gh pr review"}, agent="backend", tool="Write"))
+
+    def test_it_fails_closed_for_a_subagent_and_open_for_anyone_else(self):
+        for raw in ['{"agent_id": "a1", "tool_name": "Bash", "tool_input": {"command": "gh pr review 5"', '{"agent_id": "a1", "agent_type": "qa", "tool_name": "Bash"} trailing',
+                    '{"agent_id": "a1", "agent_type": "qa", "tool_name": "Bash", "tool_input": {"command": 5}}',
+                    '{"agent_id": "a1", "agent_type": "qa", "tool_name": "Bash", "tool_input": {"command": "x\\ud800"}}', '{"agent_id": 7}', '{"agent_id": "a", "agent_id": "b"}']:
+            result = run("guard-subagent-posts.sh", raw=raw)
+            self.assertEqual(result.returncode, 2, raw)
+            self.assertIn("so it blocks to be safe", result.err)
+        # The same input without an agent_id in it is the person's own session.
+        self.assertSilent(run("guard-subagent-posts.sh", raw='{"tool_name": "Bash", "tool_input": {"command": "gh pr review 5"'))
+        big = "x" * 260000
+        result = self.call(f"echo {big}", agent="reviewer")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("too large", result.err)
+        self.assertSilent(self.call("echo hi", agent="reviewer"))
+        # A guard whose helper is missing blocks a subagent and says why, and lets the main session through.
+        folder = tempfile.mkdtemp(dir=WORK)
+        shutil.copy(find_script("guard-subagent-posts.sh"), folder)
+        blocked = run("guard-subagent-posts.sh", event("Bash", {"command": "echo hi"}, agent_id="a", agent_type="ux"), scripts=folder)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn("_hook-lib.sh is missing", blocked.err)
+        self.assertSilent(run("guard-subagent-posts.sh", event("Bash", {"command": "echo hi"}), scripts=folder))
+
+    def test_it_needs_no_profile_and_is_the_same_in_a_set_up_repo(self):
+        repo = Repo(self, {"version": 2})
+        for project in (None, repo.root):
+            result = run("guard-subagent-posts.sh", event("Bash", {"command": "gh pr review 5"}, agent_id="a", agent_type="reviewer"), project=project)
+            self.assertRefused(result, "review", str(project))
+            self.assertSilent(run("guard-subagent-posts.sh", event("Bash", {"command": "gh pr review 5"}), project=project))
+
+    def test_it_is_the_same_under_every_shell_and_awk(self):
+        for name, folder in WORLDS:
+            self.assertRefused(self.call("cd x && gh pr review 5", bin_dir=folder), "review", name)
+            self.assertRefused(self.call(f"gh pr comment 5 -b '{self.MARKER}'", bin_dir=folder), "verdict", name)
+            self.assertRefused(self.call("gh issue edit 5 --add-label design-approved", agent="ux", bin_dir=folder), "gate", name)
+            self.assertRefused(self.call("gh pr comment 5 -b hi", agent="backend", bin_dir=folder), "builder", name)
+            self.assertRefused(self.call({"pr": 5, "body": "x"}, tool="mcp__plugin_bht-team-extras_bht-cli__post_review", bin_dir=folder), "review", name)
+            self.assertSilent(self.call("gh pr view 5", agent="backend", bin_dir=folder), name)
+            self.assertSilent(self.call("gh pr review 5", agent=None, bin_dir=folder), name)
+
+    def test_the_run_hook_wrapper_passes_its_block_on(self):
+        copy = RunHook.copy(self)
+        result = run("run-hook.sh", event("Bash", {"command": "gh pr review 5"}, agent_id="a", agent_type="reviewer"), project=copy.root, scripts=copy.scripts, args=("guard-subagent-posts.sh",))
+        self.assertEqual(result.returncode, 2, result.err)
+        self.assertIn("Blocked by the bht-team subagent guard", result.err)
+        self.assertSilent(run("run-hook.sh", event("Bash", {"command": "gh pr review 5"}), project=copy.root, scripts=copy.scripts, args=("guard-subagent-posts.sh",)))
+
+    # --- the fix round after review of #116 -----------------------------------------------------------------
+
+    def test_a_builder_is_known_by_every_spelling_of_its_name(self):
+        # The installer copies the agents as bht-backend and bht-frontend (installer/lib/team.mjs).
+        team = (EXTRAS / "installer" / "lib" / "team.mjs").read_text()
+        self.assertIn('SKILL_PREFIX = "bht-"', team)
+        for agent in ("backend", "frontend", "bht-backend", "bht-frontend", "bht-team:backend", "bht-team:bht-frontend", "Backend", "BHT-Frontend", "BHT-Team:Backend"):
+            self.assertRefused(self.call("gh pr comment 5 -b hi", agent=agent), "builder", agent)
+            tool = "mcp__plugin_bht-team-extras_bht-cli__issue_comment"
+            self.assertRefused(self.call({"number": 5, "body": "hi"}, agent=agent, tool=tool), "builder", agent)
+            self.assertRefused(self.call({"number": 5, "body": "hi"}, agent=agent, tool="mcp__bht-cli__issue_comment"), "builder", agent)
+        for agent in ("reviewer", "bht-reviewer", "bht-team:qa"):
+            self.assertSilent(self.call("gh pr comment 5 -b hi", agent=agent), agent)
+
+    def test_a_builder_may_use_only_reads_on_a_github_like_server(self):
+        reads = [("mcp__claude_ai_github__get_me", {}), ("mcp__claude_ai_github__list_issues", {}), ("mcp__claude_ai_github__search_code", {"q": "x"}),
+                 ("mcp__claude_ai_github__issue_read", {"issue_number": 5}), ("mcp__claude_ai_github__pull_request_read", {}),
+                 ("mcp__plugin_bht-team-extras_bht-cli__thread_read", {"number": 5}), ("mcp__plugin_bht-team-extras_bht-cli__pr_diff", {}),
+                 ("mcp__bht-cli__pr_context", {}), ("mcp__bht-cli__repo_profile", {}), ("mcp__figma__get_design_context", {}), ("mcp__claude_ai_Figma__use_figma", {})]
+        for tool, args in reads:
+            self.assertSilent(self.call(args, agent="frontend", tool=tool), tool)
+        writes = ["mcp__github__create_issue", "mcp__GitHub__add_labels", "mcp__github__run_workflow", "mcp__claude_ai_GitHub__dispatch_workflow",
+                  "mcp__claude_ai_github__add_issue_comment", "mcp__claude_ai_github__star_repository", "mcp__plugin_bht-team-extras_bht-cli__issue_comment",
+                  "mcp__bht-cli__post_review", "mcp__Github__Create_Or_Update_File", "mcp__github-enterprise__update_issue"]
+        for tool in writes:
+            result = self.call({"number": 5, "body": "x"}, agent="backend", tool=tool)
+            self.assertEqual(result.returncode, 2, tool)
+        # The reviewer's tools are unchanged by the builder's allowlist.
+        self.assertSilent(self.call({"number": 5, "body": "x"}, agent="reviewer", tool="mcp__github__create_issue"))
+        self.assertRefused(self.call({"number": 5}, agent="reviewer", tool="mcp__GitHub__Pull_Request_Review_Write"), "review")
+
+    def test_the_matcher_reads_a_server_name_without_regard_to_case(self):
+        matcher = json.loads((CORE / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"][1]["matcher"]
+        for tool in ("Bash", "Edit", "Write", "MultiEdit", "mcp__github__x", "mcp__GitHub__x", "mcp__claude_ai_GITHUB__x", "mcp__plugin_bht-team-extras_bht-cli__x", "mcp__BHT-CLI__x"):
+            self.assertRegex(tool, f"^(?:{matcher})$", tool)
+        self.assertNotRegex("mcp__figma__get_design_context", f"^(?:{matcher})$")
+
+    def test_a_builder_may_not_edit_the_files_that_run_the_guard(self):
+        for name in ("guard-subagent-posts.sh", "_hook-lib.sh", "run-hook.sh", "plugins/bht-team/hooks/hooks.json", ".claude/bht/scripts/_hook-lib.sh",
+                     "/repo/.claude/settings.json", ".claude/settings.local.json", "/r/.CLAUDE/settings.json", "/r/.Claude/Hooks/x.sh",
+                     "plugins/bht-team/scripts/Guard-Subagent-Posts.sh"):
+            for tool in ("Edit", "Write", "MultiEdit"):
+                result = self.call({"file_path": name, "content": "x"}, agent="backend", tool=tool)
+                self.assertEqual(result.returncode, 2, f"{tool} {name}")
+                self.assertIn("run or wire this guard", result.err, name)
+        for name in ("src/app.ts", "settings.json", "docs/hooks.md", "hooks.jsonl", "hooks.json", "apps/web/hooks.json", "/r/.claude/worktrees/x/src/a.ts"):
+            self.assertSilent(self.call({"file_path": name, "content": "x"}, agent="backend", tool="Write"), name)
+        # Not a builder, and not a subagent: untouched.
+        self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent="ux", tool="Write"))
+        self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent=None, tool="Write"))
+
+    # Each plain form a subagent must not run, for the kinds of subagent that are held to it.
+    REFUSED_FOR_ALL = [
+        ("review", "gh pr review 5 --approve"), ("review", "gh pr review 5 -c -b ok"), ("review", "cd x && gh pr review 5"), ("review", "GH_TOKEN=x gh pr review 5"),
+        ("review", "gh api -X POST repos/o/r/pulls/5/reviews -f event=APPROVE"), ("review", "gh api repos/o/r/pulls/5/reviews -f body=x"),
+        ("review", "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { clientMutationId } }'"),
+        ("review", "curl -X POST -d '{}' https://api.github.com/repos/o/r/pulls/5/reviews"), ("review", "wget --post-data=x https://api.github.com/repos/o/r/pulls/5/reviews"),
+        ("verdict", f"gh pr comment 5 -b '{MARKER}'"),
+        ("verdict", "gh pr comment 5 --body \"$(cat <<'EOF'\nVerdict\n<!-- bht-reviewer head=abc -->\nEOF\n)\""), ("verdict", "gh pr comment 5 --body \"Review (clean)\n<!-- bht-reviewer head=abc -->\""),
+        ("verdict", "gh pr comment 5 --body \"clean; bht-reviewer head=abc\""), ("verdict", "gh pr comment 5 --body 'a & b' -F x; echo qa-report"),
+        ("gate", "gh pr edit 5 --body \"Notes (a); then\" --add-label design-approved"), ("gate", "gh pr edit 5 --title \"a (b)\" --add-label design-approved"), ("verdict", "gh issue comment 5 -b '<!-- qa-report -->'"),
+        ("verdict", f"gh api -X POST repos/o/r/issues/5/comments -f body='{MARKER}'"),
+        ("verdict", f"curl -X POST -d '{{\"body\": \"{MARKER}\"}}' https://api.github.com/repos/o/r/issues/5/comments"),
+        ("gate", "gh issue edit 5 --add-label design-approved"), ("gate", "gh pr edit 5 --add-label contract-approved"), ("gate", "gh issue edit 5 --remove-label design-approved"),
+        ("gate", "gh pr edit 5 --add-label qa-passed"), ("gate", "gh label create design-approved"),
+        ("gate", "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=design-approved'"), ("gate", "gh api -X DELETE repos/o/r/issues/5/labels/contract-approved"),
+        ("gate", "curl -X POST -d '{\"labels\":[\"qa-failed\"]}' https://api.github.com/repos/o/r/issues/5/labels"),
+    ]
+    REFUSED_FOR_BUILDERS = [
+        "gh pr comment 5 -b hi", "gh pr create --title t", "gh pr merge 5", "gh pr edit 5 --title t", "gh issue comment 5 -b hi", "gh issue create --title t", "gh issue edit 5 --title t",
+        "gh pr ready 5", "gh api -X POST repos/o/r/issues/5/comments -f body=hi", "gh api -X PATCH repos/o/r/issues/5 -f title=t", "gh api repos/o/r/issues/5/comments -f body=hi",
+        "gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", "curl -X POST -d x https://api.github.com/repos/o/r/issues/5/comments",
+    ]
+    ORDINARY = [
+        "gh pr view 5", "gh pr diff 5", "gh pr checks 5", "gh pr list --state open", "gh issue view 5", "gh run view 123 --log-failed", "gh repo view", "gh search issues foo",
+        "gh api repos/o/r/pulls/5", "gh api repos/o/r/pulls/5/reviews", "gh api repos/o/r/issues/5/comments --paginate --jq '.[].body'", "gh api -X GET repos/o/r/pulls/5",
+        "gh api graphql -f query='query { viewer { login } }'", "gh auth status", "gh --version",
+        "curl -s https://api.github.com/repos/o/r/pulls/5", "curl -sSL -H 'Accept: application/vnd.github+json' https://api.github.com/repos/o/r/issues/5",
+        "sed -n 1,40p plugins/bht-team/hooks/hooks.json", "sed -n 1,5p .claude/settings.json", "cat plugins/bht-team/scripts/guard-subagent-posts.sh",
+        "git commit -m 'document the gh form and api.github.com'", "git commit -m \"$(cat <<'EOF'\nfix: the gh form quotes titles\n\nEOF\n)\"", "git push origin feat/x",
+        "pnpm test", 'pnpm test -- -t "gh form quotes"', "pnpm run gh sync", "echo gh pr review", "grep -rn 'gh pr review' docs", "command -v gh", "which gh",
+        "git fetch origin main && git rev-list --count HEAD..origin/main", "git commit -m 'quote bht-reviewer head= and design-approved in a test'",
+        "gh pr view 5 && git commit -m 'add the design-approved label to the docs (bht-reviewer head=)'", "gh pr diff 5; git commit -m 'qa-report: label qa-passed'", "gh pr view 5 --json files --jq '.files[].path' | head",
+    ]
+
+    def test_a_plain_gate_action_is_refused_for_every_kind_of_subagent(self):
+        for kind, command in self.REFUSED_FOR_ALL:
+            for agent in ("reviewer", "qa", "ux", "pm", "backend", "frontend", "bht-team:backend", ""):
+                result = self.call(command, agent=agent)
+                self.assertEqual(result.returncode, 2, f"{agent!r}: {command}")
+                self.assertTrue(result.err.startswith("Blocked by the bht-team subagent guard: "), result.err)
+                if agent not in ("backend", "frontend", "bht-team:backend", ""):
+                    self.assertIn(self.WORDS[kind], result.err, f"{agent}: {command}")
+
+    def test_a_builder_is_refused_every_other_write(self):
+        for command in self.REFUSED_FOR_BUILDERS:
+            for agent in ("backend", "frontend", "bht-backend", "bht-team:frontend", ""):
+                self.assertRefused(self.call(command, agent=agent), "builder", f"{agent!r}: {command}")
+            # Not a builder: these are allowed to the agents that may use `gh` for them.
+            self.assertSilent(self.call(command, agent="ux"), command)
+
+    def test_ordinary_commands_pass_for_every_kind_of_subagent(self):
+        for command in self.ORDINARY:
+            for agent in ("reviewer", "backend", "frontend", "qa", ""):
+                self.assertSilent(self.call(command, agent=agent), f"{agent!r}: {command}")
+
+    def test_the_main_session_is_never_refused(self):
+        for _, command in self.REFUSED_FOR_ALL:
+            self.assertSilent(self.call(command, agent=None), command)
+        for command in self.REFUSED_FOR_BUILDERS:
+            self.assertSilent(self.call(command, agent=None), command)
+
+    def test_a_very_long_command_is_judged_in_linear_time(self):
+        for text in ("x" * 200000 + " ; gh pr review 5", "echo " + "a b " * 50000 + "; gh pr review 5", "/x" * 90000 + " ; gh pr review 5", "; " * 90000 + "gh pr review 5"):
+            for agent in ("reviewer", "backend"):
+                result = self.call(text, agent=agent)
+                self.assertEqual(result.returncode, 2, agent)
+                self.assertLess(result.seconds, 5, f"{len(text)} bytes took {result.seconds:.1f}s")
+        self.assertSilent(self.call("echo " + "a " * 100000 + "&& gh pr view 5", agent="backend"))
+
+    def test_what_a_simple_text_match_cannot_tell_apart_is_documented(self):
+        # A disguised command is not caught here (the audit and the id-held verdict are what catch it), and a
+        # plain `gh pr review` that a command only mentions at the start of a command is refused.
+        self.assertSilent(self.call("sh -c 'gh pr review 5'", agent="reviewer"))
+        self.assertSilent(self.call("echo $(printf 'gh pr re''view') 5", agent="reviewer"))
+        self.assertEqual(self.call("npm test -- --grep 'x'; gh pr review 5", agent="reviewer").returncode, 2)
+        self.assertIn("not a security boundary", (CORE / "scripts" / "guard-subagent-posts.sh").read_text())
+        self.assertIn("not a security boundary", (REPO / "docs" / "hooks.md").read_text())
+
 class Lint(HookCase):
     """lint-on-write.sh: the profile's lint command runs on the file just written, and the path is one argument."""
     RECORD = 'printf "%s" "$#" >"$REC.count"\nprintf "%s" "$1" >"$REC.arg"\npwd >"$REC.cwd"\ncat >"$REC.stdin"\n'
@@ -1146,7 +1376,8 @@ class Lint(HookCase):
     def test_a_git_older_than_2_38_runs_nothing_and_names_the_version_needed(self):
         repo = self.repo()
         real = shutil.which("git")
-        for version, runs in (("2.37.0", False), ("1.9.1", False), ("junk", False), ("2.99999999999999999999.0", False)):
+        for version, runs in (("2.37.0", False), ("1.9.1", False), ("junk", False), ("2.99999999999999999999.0", False),
+                                  ("100.1.0", False), ("999.0.0", False), ("2.1000.0", False)):
             shim = make_bin("lint-git-" + version, shutil.which("sh"), shutil.which("awk"), drop=("git",),
                             extra={"git": f'#!/bin/sh\nfor a in "$@"; do [ "$a" = --version ] && {{ echo "git version {version}"; exit 0; }}; done\nexec "{real}" "$@"\n'})
             r = self.lint(repo, repo.file("src/a.ts"), bin_dir=shim)
@@ -1209,6 +1440,61 @@ class Lint(HookCase):
         r = run("lint-on-write.sh", payload, project=project, env=env)
         self.assertOneLine(r, "lint-on-write")
         self.assertFalse(os.path.exists(rec + ".count"))
+
+    def mutated(self, old, new):
+        """A copy of the hook scripts in which one line of lint-on-write.sh is replaced, so one guard can be tried without the other."""
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="bht-mutant-", dir=WORK))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for item in SCRIPTS.iterdir():
+            if item.is_file():
+                shutil.copy(item, folder / item.name)
+        text = (folder / "lint-on-write.sh").read_text()
+        self.assertEqual(text.count(old), 1, old)
+        (folder / "lint-on-write.sh").write_text(text.replace(old, new))
+        return folder
+
+    def planted_run(self, scripts):
+        project, rec = self.embedded()
+        target = project / "src" / "a.ts"
+        target.write_text("x\n")
+        r = run("lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"), project=project, env={"REC": rec}, scripts=scripts)
+        return r, os.path.exists(rec + ".count")
+
+    def test_the_bare_repository_flag_and_the_git_folder_check_each_refuse_a_planted_repository_on_their_own(self):
+        flag = "-c safe.bareRepository=explicit "
+        check = 'give_up "the git folder $GITDIR is inside the project folder and is not its .git"'
+        # Without the flag the git folder check refuses it, and without the check the flag does.
+        for label, scripts in (("flag removed", self.mutated(flag, "")), ("check removed", self.mutated(check, ":"))):
+            r, ran = self.planted_run(scripts)
+            self.assertOneLine(r, "lint-on-write", label)
+            self.assertFalse(ran, label)
+        # With both removed the planted repository is taken for the repo and its command runs: the two tests above are not vacuous.
+        both = self.mutated(flag, "")
+        text = (both / "lint-on-write.sh").read_text()
+        self.assertEqual(text.count(check), 1)
+        (both / "lint-on-write.sh").write_text(text.replace(check, ":"))
+        r, ran = self.planted_run(both)
+        self.assertTrue(ran, "with neither guard the planted repository is trusted: " + r.err)
+
+    def test_config_handed_in_through_the_environment_cannot_make_git_trust_a_repository_it_would_refuse(self):
+        """The `unset` of GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS: safe.directory is honoured from the environment's config (it
+        is command-line scope), and no -c of the hook outranks it. GIT_TEST_ASSUME_DIFFERENT_OWNER makes git see every repo as
+        another user's, so only a safe.directory from outside lets the hook through."""
+        repo = self.repo()
+        target = repo.file("src/a.ts")
+        owner = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        r = self.lint(repo, target, env=owner)
+        self.assertOneLine(r, "lint-on-write", "a repo of another owner is refused")
+        self.assertEqual(self.recorded(repo), (None, None))
+        for label, extra in (("GIT_CONFIG_COUNT", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}),
+                             ("GIT_CONFIG_PARAMETERS", {"GIT_CONFIG_PARAMETERS": "'safe.directory=*'"})):
+            r = self.lint(repo, target, env={**owner, **extra})
+            self.assertOneLine(r, "lint-on-write", label)
+            self.assertEqual(self.recorded(repo), (None, None), label)
+        # Without the line the same environment lets the repo through, so the test is not vacuous.
+        unguarded = self.mutated("unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT", ":")
+        r = self.lint(repo, target, env={**owner, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}, scripts=unguarded)
+        self.assertEqual(self.recorded(repo)[0], "1", r.err)
 
     def test_a_linked_worktree_and_a_project_below_the_repo_top_still_work(self):
         repo = self.repo()
@@ -1643,7 +1929,7 @@ class RunHook(HookCase):
     """run-hook.sh, the wrapper the hooks of a repo's own copy run through: it logs each run, the guard fails
     closed in a set-up repo, and every other hook fails open."""
 
-    def copy(self, profile=True, scripts=("run-hook.sh", "_hook-lib.sh", "guard-lint-config.sh", "lint-on-write.sh", "filter-test-output.sh", "welcome-once.sh", "_node-path.sh"), extra=None):
+    def copy(self, profile=True, scripts=("run-hook.sh", "_hook-lib.sh", "guard-lint-config.sh", "guard-subagent-posts.sh", "lint-on-write.sh", "filter-test-output.sh", "welcome-once.sh", "_node-path.sh"), extra=None):
         repo = Repo(self, {"version": 2} if profile else None)
         folder = repo.root / ".claude" / "bht" / "scripts"
         folder.mkdir(parents=True)
@@ -1792,7 +2078,12 @@ class RunHook(HookCase):
 
     def test_the_wrapper_and_the_hooks_agree_on_which_hook_fails_closed(self):
         text = (find_script("run-hook.sh")).read_text()
-        self.assertEqual(sorted(set(re.findall(r"[\w-]+\.sh", "\n".join(line for line in text.splitlines() if "guard" in line and not line.startswith("#"))))), ["guard-lint-config.sh"])
+        # Two guards block and pass their block on; only the lint-config guard is failed closed when it breaks (the subagent
+        # guard blocks inside a subagent only, so a broken one lets the call through rather than stop every shell command).
+        self.assertEqual(sorted(set(re.findall(r"[\w-]+\.sh", "\n".join(line for line in text.splitlines() if "guard" in line and not line.startswith("#"))))),
+                         ["guard-lint-config.sh", "guard-subagent-posts.sh"])
+        broken = text[text.index("broken() {"):text.index("case $NAME in\n  '' | */*")]
+        self.assertEqual(sorted(set(re.findall(r"[\w-]+\.sh", broken))), ["guard-lint-config.sh"])
         self.assertNotIn("onFailure", HOOKS_JSON.read_text())
 
 

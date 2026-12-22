@@ -126,7 +126,7 @@ export const WALKS = [
     name: "No gates",
     steps: [
       { labels: ["ready"], by: "planning (plan-feature, refine-issue)" },
-      { labels: ["ready", "in-progress"], by: "work-issue claims it; builders push, the draft PR opens and is reviewed privately" },
+      { labels: ["ready", "in-progress"], by: "work-issue claims it; builders push and return, work-issue opens the draft PR, and it is reviewed privately" },
       { labels: ["in-review"], by: "work-issue, after a clean review, when it marks the draft PR ready (where it cannot, you mark it ready)" },
       { labels: [], closed: true, by: "you, by merging the PR (Closes #n)" },
     ],

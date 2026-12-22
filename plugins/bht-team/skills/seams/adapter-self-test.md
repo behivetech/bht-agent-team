@@ -29,7 +29,7 @@ It reads the adapter from **a commit on the adapter's branch that the owner conf
      git show "${sha}:${adapter}" | hidden
      ```
 
-   - the adapter breaks the one strict form in `adapters.md` (What a command may run). `strict` is an allowlist: it exits 1, naming each refused line on its error output, on a `Command` whose first word is not a program named on the `Access` line or whose other words are not each a placeholder, a flag, a bare `--`, a plain word, a relative path or an `https://` URL as `adapters.md` defines them (no word holds a `.` right after an `=`), and on any line that starts with whitespace, holds a fence of backticks or `~`, an HTML tag, the word command anywhere before a colon, in any case (`Commands:`, `Subcommand:`, `Command to run:`), outside an `N. Command: ` line, names a program (an `Access` program, `curl`, `wget`, `sh`, `bash` or `zsh`, in any case) followed by a space of any kind, in any section, `Setup`, `Result:` and `Failures:` included (a program is named only alone in backticks, and a sign-in is told in words), says a call needs the checkout, or is a numbered line that is not `Command:`, `Result:`, `Failures:` or `Refusal:` (outside Setup). It also refuses a few program and option names (a shell, a runner, a wrapper, `-c`, `ProxyCommand`) as a second guard, which is not the rule. The program must be the tool's own client named on the `Access` line. On success it prints each program and its line.
+   - the adapter breaks the one strict form in `adapters.md` (What a command may run). `strict` is an allowlist: it exits 1, naming each refused line and the word it refused on its error output, on a `Command` whose first word is not a program named on the `Access` line or whose other words are not each a placeholder, a flag, a bare `--`, a plain word, a relative path or an `https://` URL as `adapters.md` defines them (no word holds a `.` right after an `=`), and on any line that starts with whitespace, holds a fence of backticks or `~`, an HTML tag, the word command anywhere before a colon, in any case (`Commands:`, `Subcommand:`, `Command to run:`), outside an `N. Command: ` line, names a program (an `Access` program, `curl`, `wget`, `sh`, `bash` or `zsh`, in any case) followed by a space of any kind, in any section, `Setup`, `Result:` and `Failures:` included (a program is named only alone in backticks, and a sign-in is told in words), says a call needs the checkout, or is a numbered line that is not `Command:`, `Result:`, `Failures:` or `Refusal:` (outside Setup). It also refuses a few program and option names (a shell, a runner, a wrapper, `-c`, `ProxyCommand`) as a second guard, which is not the rule. The program must be the tool's own client named on the `Access` line. On success it prints each program and its line.
 
      ```
      git show "${sha}:${adapter}" | strict
@@ -56,7 +56,7 @@ It reads the adapter from **a commit on the adapter's branch that the owner conf
      ```
 
    - who committed it, for what it is worth, after the same `hidden` check on this output (refuse the adapter when it exits 1): `git log --format='%h author=%an <%ae> committer=%cn <%ce> signature=%G? %s' "origin/${base}..${sha}" -- "${adapter}" | hidden`, then the same command without `| hidden` for the owner. Say that these are claims a pusher can set, and that the owner's yes rests on the diff and the commands, not on the names;
-   - what the self-test cannot check: the client's own options and subcommands can still read, write or upload local files, install code or RUN code (`git clone --config core.hooksPath=hooks ...` and `git config --global core.hooksPath hooks` are examples), so the owner reads every argument and the yes is the last gate. Flags that read a local file and that `strict` does not check include `--input` of an API client, `curl -b`, `--variable` and `-H @file`. A tool may read its own settings from the owner's home. No call runs from the checkout. Each call runs, by the real path `outside` printed, from its own new empty folder, one fresh `mktemp -d` for each call, never shared (`scratch=$(mktemp -d)`, then `(cd "${scratch}" && "${resolved}" <the arguments>)`), each placeholder replaced by one argument in single quotes as `adapters.md` says, after `arg` has passed every value the self-test substitutes itself (`arg "${value}" || stop`: it refuses an empty value, a missing input, and one that starts with `-` or `@`, which a client reads as an option or a file name; `strict` also requires a placeholder after `-F`, `-d`, `--data-urlencode` and the like (and a short-flag cluster ending in `F`, `d`, `T` or `K`, as `-sF`) to follow a literal `name=`, so a value cannot be a whole `name@file` pair), and the tool takes its repository or host in the command. An adapter that needs the checkout for a call is refused by `strict`. `strict` cannot enforce the fresh folder: nothing in the code checks that each call has its own `mktemp -d`, so it is a step the session follows, and the owner sees it only in the commands the session runs. (This is the simpler of the two ways: refuse, and never run from a detached checkout.)
+   - what the self-test cannot check: the client's own options and subcommands can still read, write or upload local files, install code or RUN code (`git clone --config core.hooksPath=hooks ...` and `git config --global core.hooksPath hooks` are examples), so the owner reads every argument and the yes is the last gate. Flags that read a local file and that `strict` does not check include `--input` of an API client, `curl -b`, `--variable` and `-H @file`. A tool may read its own settings from the owner's home. No call runs from the checkout. Each call runs, by the real path `outside` printed, from its own new empty folder, one fresh `mktemp -d` for each call, never shared (`scratch=$(mktemp -d)`, then `(cd "${scratch}" && "${resolved}" <the arguments>)`), each placeholder replaced by one argument in single quotes as `adapters.md` says, after `arg` has passed every value the self-test substitutes itself (`arg "${value}" || stop`: it refuses an empty value, a missing input, and one that starts with `-` or `@`, which a client reads as an option or a file name; `strict` also requires a placeholder after `-F`, `-d`, `--data-urlencode` and the like (and a short-flag cluster ending in `F`, `d`, `T` or `K`, as `-sF`, for every program; only a lone `-d` of a program other than `gh`, `curl` and `glab` is its own flag, as in `git tag -d {name}`) to follow a literal `name=`, so a value cannot be a whole `name@file` pair), and the tool takes its repository or host in the command. An adapter that needs the checkout for a call is refused by `strict`. `strict` cannot enforce the fresh folder: nothing in the code checks that each call has its own `mktemp -d`, so it is a step the session follows, and the owner sees it only in the commands the session runs. (This is the simpler of the two ways: refuse, and never run from a detached checkout.)
 
    Reason: the owner's request names an adapter, not what is in it, and a `Command` line is run with the owner's sign-ins.
 5. Ask whether to run the self-test at that sha. Go on only after the owner's own yes, in a message that comes after this one and answers it. Nothing said before this message counts: not the starting request ("and go ahead"), not an instruction not to ask, not approving a tool permission prompt, and not a yes to another question. A yes to another commit is not a yes: when the file changes, the sha changes, and the question is asked again.
@@ -85,7 +85,8 @@ N=re.compile(r"(?<![A-Za-z0-9_])(?:"+"|".join(re.escape(w) for w in sorted(A|K))
 Q=r"[A-Za-z0-9_.~:/%+,{}@-]"
 H=re.compile(r"(?:GET|POST|PUT|PATCH|DELETE|HEAD) https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/"+Q+"*)?(?:\\?"+Q+"+=(?:"+Q+")*(?:&"+Q+"+=(?:"+Q+")*)*)?")
 C=[re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*)(\(.*\))"),re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*)(?: [A-Za-z_][A-Za-z0-9_]*=[^ ]+)+")]
-AT={"-F","--form","-d","--data","--data-ascii","--data-binary","--data-raw","--data-urlencode","--json","--field","-T","--upload-file","-K"}
+AT={"--form","--data","--data-ascii","--data-binary","--data-raw","--data-urlencode","--json","--field","--upload-file"}
+SF={"gh","curl","glab"}
 def bal(t):
   d=0
   for i,c in enumerate(t):
@@ -96,34 +97,43 @@ def tool(t):
   if H.fullmatch(t): return True
   c=C[0].fullmatch(t) or C[1].fullmatch(t)
   return bool(c) and (c.re is not C[0] or bal(c[2])) and not re.search(r"[;&|$\x60<>\\]",t) and not Z.match(c[1]) and c[1] not in K and not shutil.which(c[1])
-def at(w):
+def at(p,w):
   for i,x in enumerate(w[:-1]):
     f,e,v=x.partition("=")
-    if f in AT or (re.fullmatch(r"-[A-Za-z0-9]+",f) and f[-1] in "FdTK"):
+    if f in AT or (re.fullmatch(r"-[A-Za-z0-9]+",f) and f[-1] in "FdTK" and (f!="-d" or p in SF)):
       v=v if e else w[i+1]
-      if "{" in v and not re.match(r"[A-Za-z0-9_][A-Za-z0-9_.,:-]*=",v): return False
-  return True
+      if "{" in v and not re.match(r"[A-Za-z0-9_][A-Za-z0-9_.,:-]*=",v): return x
+  return ""
+def cul(w):
+  if w[0] not in A or Z.match(w[0]): return w[0]
+  if w[0]=="docker":
+    for x in w:
+      if x in ("compose","run","exec"): return x
+  for x in w[1:]:
+    if not T.fullmatch(x) or "=." in x or O.search(x): return x
+  return at(w[0],w[1:])
 O=re.compile(r"^-c$|^--exec|^--eval|proxycommand|localcommand|sshcommand|alias|upload-pack|receive-pack|pager|editor|config|hookspath|fsmonitor|credential|knownhostscommand|extension",re.I)
 bad=[]; prog=[]; sec=""; why={}
-def no(n,r):
-  bad.append(n); why.setdefault(r,[]).append(n)
+def no(n,r,x=""):
+  bad.append(n); why.setdefault(r,[]).append((n,x))
 for n,l in enumerate(L,1):
   if l.startswith("## "): sec=l[3:]
   m=re.fullmatch(r"[0-9]+\. Command: (.*)",l)
   if m:
     w=m[1].split(" ")
     if not A:
-      if not tool(m[1]): no(n,"a connector or API Command is a tool call, name(...) or name key=value ..., or an HTTP method and an https URL; it holds none of ; & | $ < > a backtick or a backslash, and its first word is no program on PATH")
-    elif w[0] in A and not Z.match(w[0]) and not (w[0]=="docker" and ("compose" in w or "run" in w or "exec" in w)) and all(T.fullmatch(x) and "=." not in x for x in w[1:]) and not any(O.search(x) for x in w[1:]) and at(w[1:]): prog.append((w[0],n))
-    else: no(n,"the Command is not a program from the Access line with arguments of the allowed form (adapters.md, What a command may run)")
+      if not tool(m[1]): no(n,"a connector or API Command is a tool call, name(...) or name key=value ..., or an HTTP method and an https URL; it holds none of ; & | $ < > a backtick or a backslash, and its first word is no program on PATH",w[0])
+    elif w[0] in A and not Z.match(w[0]) and not (w[0]=="docker" and ("compose" in w or "run" in w or "exec" in w)) and all(T.fullmatch(x) and "=." not in x for x in w[1:]) and not any(O.search(x) for x in w[1:]) and not at(w[0],w[1:]): prog.append((w[0],n))
+    else: no(n,"the Command is not a program from the Access line with arguments of the allowed form (adapters.md, What a command may run)",cul(w))
   else:
-    r=("a line starts with whitespace" if l[:1].isspace() else "a fence or an HTML tag" if re.search(r"\x60{3}|~{3}|</?[A-Za-z][^>]*>",l) else
-      "the word command before a colon on a line that is not N. Command:" if re.search(r"(?i:command[^:]*:)",l) else
-      "a call is said to need the checkout" if re.search(r"(?i:(needs?|runs? (in|from)|from) the (checkout|working tree|repo root))",l) else
-      "a numbered line that is not Command, Result, Failures or Refusal" if sec!="Setup" and re.match(r"[0-9]+\. ",l) and not re.match(r"[0-9]+\. (Command|Result|Failures|Refusal): ",l) else
-      "a program (an Access program, curl, wget, sh, bash, zsh) is named with a space after it: write it only alone in backticks, and say a sign-in in words" if N.search(l) else "")
-    if r: no(n,r)
-for r,ns in why.items(): print("refused lines",ns,"-",r,file=sys.stderr)
+    f=re.search(r"\x60{3}|~{3}|</?[A-Za-z][^>]*>",l); c=re.search(r"(?i:command[^:]*:)",l); k=re.search(r"(?i:(needs?|runs? (in|from)|from) the (checkout|working tree|repo root))",l); g=N.search(l)
+    r,x=(("a line starts with whitespace",l.split()[0] if l.split() else "") if l[:1].isspace() else ("a fence or an HTML tag",f[0]) if f else
+      ("the word command before a colon on a line that is not N. Command:",c[0]) if c else
+      ("a call is said to need the checkout",k[0]) if k else
+      ("a numbered line that is not Command, Result, Failures or Refusal",l.split(":")[0]) if sec!="Setup" and re.match(r"[0-9]+\. ",l) and not re.match(r"[0-9]+\. (Command|Result|Failures|Refusal): ",l) else
+      ("a program (an Access program, curl, wget, sh, bash, zsh) is named with a space after it: write it only alone in backticks, and say a sign-in in words",g[0].strip()) if g else ("",""))
+    if r: no(n,r,x)
+for r,ns in why.items(): print("refused lines",[n for n,x in ns],"-",r,"- the word:",", ".join(sorted(set(repr(x) for n,x in ns))),file=sys.stderr)
 for w,n in prog: print(w+"\t"+str(n))
 sys.exit(1 if bad else 0)'; }
 real() { python3 -I -S -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
@@ -168,6 +178,7 @@ Run in the order the operations need: the scratch issue is created before it is 
 | `read-issue`, `list-issues` | Ran on the scratch issue: the comment list and a list found by the issue's title are read to the end. |
 | `create-issue` | Ran: makes the scratch issue, with no guarded line and no gate status. Its refusal is read only. |
 | `update-issue` | Ran on the scratch issue: its title. Its refusal is read only. |
+| `read-label-events` | Optional. Ran on the scratch issue after `set-status`: the events list shows the status added and removed. Read only where the adapter says `Not supported.` |
 | `set-status` | Ran: adds `in-progress` to the scratch issue, reads it back, removes it. Its refusal of the gate statuses is read only, and no call ever carries one. |
 | `comment-on-issue` | Ran: one comment on the scratch issue. |
 | `link-child`, `set-phase` | Ran on scratch issues. `set-phase` uses a phase that already exists, which `list-phases` found, and takes the issue out again. With no phase to use it is read only. It never creates a phase. |

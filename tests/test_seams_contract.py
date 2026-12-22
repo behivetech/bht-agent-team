@@ -299,7 +299,7 @@ class GitHub(unittest.TestCase):
     @unittest.skipUnless(SERVER.exists(), "the server has moved out of this repo")
     def test_the_server_has_the_tools_this_contract_was_written_against(self):
         written_against = ["repo_profile", "pr_context", "pr_diff", "post_review", "issue_read", "issue_list", "issue_comment",
-                           "issue_labels", "pr_alerts", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
+                           "issue_labels", "pr_alerts", "thread_read", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
         self.assertEqual(sorted(server_tools()), sorted(written_against),
                          "the server's tools changed: bring the server column and 'What each form cannot do' up to date")
 
@@ -394,7 +394,7 @@ class GitHub(unittest.TestCase):
 
     def test_the_same_holds_in_the_agent_and_skill_lines_that_name_a_branch_or_an_old_name(self):
         for name in ("agents/reviewer.md", "agents/re-reviewer.md", "agents/security-reviewer.md", "agents/backend.md",
-                     "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/setup-project/repo-setup.md"):
+                     "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/setup-project/repo-setup.md", "skills/seams/code-host.md"):
             text = (ROOT / name).read_text()
             for span in named(text):
                 if not re.match(r"(gh|git) ", span):
@@ -403,8 +403,11 @@ class GitHub(unittest.TestCase):
                 self.assertNotRegex(span, r"(?<![\"/])<(?:branch|base)>", f"{name}: {span}")
                 self.assertNotIn("origin/<branch>", re.sub(r'"origin/<branch>"', "", span), f"{name}: {span}")
                 self.assertNotIn("<title>", span, f"{name}: {span}")
+                # A head or a since commit comes from the host (a marker, a PR), so it is in double quotes like every checked value.
+                self.assertNotRegex(re.sub(r'"[^"]*"', "", span), r"<(?:head|since)>", f"{name}: {span}")
         reviewer = (ROOT / "agents/reviewer.md").read_text()
-        self.assertIn("`git grep -n -F -f names.txt <head>`", reviewer)
+        self.assertIn("`git grep -n -F -f names.txt \"<head>\"`", reviewer)
+        self.assertIn("no blank line, and no search when there is no name, because an empty pattern matches every line", reviewer)
 
     def test_the_pattern_check_says_how_it_is_made_and_what_it_refuses(self):
         for label, text in (("github.md", GITHUB), ("adapters.md", ADAPTERS)):
@@ -423,6 +426,20 @@ class GitHub(unittest.TestCase):
             self.assertTrue(refused(bad), repr(bad))
         for good in ("fix/115-ok", "v1.2.3", "needs-design,epic", "release/2026_1"):
             self.assertFalse(refused(good), good)
+
+    def test_the_scratch_folder_the_empty_name_list_the_pattern_spelling_and_the_refused_names_are_said_plainly(self):
+        for needed in ("The folder is made once for each run (`mktemp -d`), every file is written inside it, and it is removed when the run ends.",
+                       "`names.txt` never holds a blank line, because an empty pattern matches every line in the `grep` family, and with no name to search for the search is not run at all.",
+                       "The pattern is written `\\A…\\z`, which is how Ruby and PCRE (`grep -P`) spell \"the whole string\"", "Python has no `\\z`", "in JavaScript `^…$` without the `m` flag",
+                       "A label with a space or a colon (`needs design`, `status: ready`) and a branch with `+`, `@` or `#` are valid on GitHub and are still refused",
+                       "the person the name that was refused, who then renames the label or the branch to the plain shape or runs that one step by hand"):
+            self.assertIn(needed, GITHUB, needed)
+        # The spelling the doc gives for Python: a full match of the pattern without its anchors refuses a trailing line break too.
+        plain = r"[A-Za-z0-9_][A-Za-z0-9._/,-]*"
+        self.assertIsNotNone(re.fullmatch(plain, "fix/115-ok"))
+        self.assertIsNone(re.fullmatch(plain, "main\n"))
+        for refused_name in ("needs design", "status: ready", "feat+x", "a@b", "a#1"):
+            self.assertIsNone(re.fullmatch(plain, refused_name), refused_name)
 
     def test_a_title_goes_in_a_file_and_the_text_says_how_each_value_is_checked(self):
         for name, cell in (("create-issue", cells()["create-issue"]["gh"]), ("update-issue", cells()["update-issue"]["gh"]),
@@ -659,8 +676,8 @@ class Rules(unittest.TestCase):
 
     def test_every_rule_carries_its_reason(self):
         numbered = re.findall(r"^(\d+)\. \*\*", under("Rules for every operation", 2, CORE), re.M)
-        self.assertEqual(numbered, [str(n) for n in range(1, 11)])
-        for n in range(1, 11):
+        self.assertEqual(numbered, [str(n) for n in range(1, 12)])
+        for n in range(1, 12):
             self.assertIn("Reason", rule(n), f"rule {n}")
 
 

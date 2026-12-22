@@ -17,7 +17,7 @@ SKILL = ROOT / "skills" / "setup-project"
 SETUP, QUESTIONS, REPO_SETUP, UPGRADE = [(SKILL / name).read_text() for name in ("SKILL.md", "questions.md", "repo-setup.md", "upgrade.md")]
 
 ANNOTATIONS = {"$schema", "$id", "title", "description", "$defs"}
-ASSERTIONS = {"$ref", "type", "const", "enum", "pattern", "minLength", "properties", "required", "additionalProperties",
+ASSERTIONS = {"$ref", "type", "const", "enum", "pattern", "minLength", "maxLength", "properties", "required", "additionalProperties",
               "propertyNames", "items", "minItems", "maxItems", "uniqueItems", "oneOf", "anyOf", "not"}
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 
@@ -49,6 +49,8 @@ def problems(schema, value, at="profile"):
             found.append(f"{at}: does not match {schema['pattern']}")
         if len(value) < schema.get("minLength", 0):
             found.append(f"{at}: too short")
+        if len(value) > schema.get("maxLength", len(value)):
+            found.append(f"{at}: too long")
     if isinstance(value, dict):
         found += [f"{at}: {key} is missing" for key in schema.get("required", []) if key not in value]
         for key, item in value.items():

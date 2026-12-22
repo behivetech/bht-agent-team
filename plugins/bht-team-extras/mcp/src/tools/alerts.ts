@@ -15,6 +15,7 @@ const MAX_COMMITS = 250;
 const MAX_OPEN_SECRET_ALERTS = 200;
 const MAX_LOCATIONS = 50;
 const MAX_FILES = 3000;
+const MAX_CHECK_RUNS = 300;
 const PARALLEL = 5;
 
 interface Pull {
@@ -156,26 +157,46 @@ const RULE_LEVEL: Record<string, string> = { error: "high", warning: "medium", n
 
 const INCOMPLETE = "analysis of this head may be incomplete";
 
-/** What default setup calls a language and what an analysis's category calls it: one name for the JavaScript pair. */
-const categoryOf = (language: string): string =>
-  `/language:${language === "javascript" || language === "typescript" ? "javascript-typescript" : language}`;
+/** Languages that default setup lists one by one and CodeQL analyses together, under one category. */
+const COMBINED: Record<string, string> = {
+  javascript: "javascript-typescript",
+  typescript: "javascript-typescript",
+  java: "java-kotlin",
+  kotlin: "java-kotlin",
+  c: "c-cpp",
+  cpp: "c-cpp",
+};
+
+/** What default setup calls a language and what an analysis's category calls it: one name for each pair above. */
+const categoryOf = (language: string): string => `/language:${COMBINED[language] ?? language}`;
+
+/**
+ * A check run that belongs to CodeQL or code scanning: by the GitHub Advanced Security app, by a name that says CodeQL or
+ * code scanning, or by the job name the CodeQL workflow template uses (`Analyze`, `Analyze (<language>)`). A job such as
+ * `analyze-bundle` is not one.
+ */
+const isCodeQlRun = (run: CheckRun): boolean =>
+  run.app?.slug === "github-advanced-security" || /codeql|code.?scanning/i.test(run.name) || /^analy[sz]e(?: \(.*\))?$/i.test(run.name);
 
 /**
  * Whether CodeQL has finished looking at this head. Default setup: one CodeQL analysis of the head
  * for each language it is configured for (read from `default-setup`, matched by category). Advanced
  * setup (default setup not configured): no check run of CodeQL or code scanning on the head is
- * still queued or running. Any lookup that fails leaves the answer `unreadable`.
+ * still queued or running. Any lookup that fails leaves the answer `unreadable`, and so does a head with more than
+ * MAX_CHECK_RUNS check runs. The one gap: with a language matrix, a job whose check run GitHub has not created yet
+ * (just after a push) is not seen; counting analyses against check runs would not close it, because the missing job
+ * adds to neither count (see `github-code-host.md`).
  */
 async function covered(slug: string, head: string, ours: Analysis[]): Promise<boolean> {
   const setup = await github<DefaultSetup>("GET", `repos/${slug}/code-scanning/default-setup`).catch(() => null);
   if (setup === null) {
     return false;
   }
-  const runs = await githubList<CheckRun>(`repos/${slug}/commits/${head}/check-runs`, 300).catch(() => null);
+  const runs = await wholeList<CheckRun>(`repos/${slug}/commits/${head}/check-runs`, MAX_CHECK_RUNS, "check runs").catch(() => null);
   if (runs === null) {
     return false;
   }
-  const pending = runs.some((r) => (r.app?.slug === "github-advanced-security" || /codeql|code.?scanning|analy[sz]e/i.test(r.name)) && r.status !== "completed");
+  const pending = runs.some((r) => isCodeQlRun(r) && r.status !== "completed");
   if (pending) {
     return false;
   }
