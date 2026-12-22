@@ -125,7 +125,7 @@ class DesignSupplied(unittest.TestCase):
         builder = line("agents/frontend.md", '- **`{ "by": "supplied" }`:**')
         for phrase in ["the one link your brief names as the approved design", "Build from that design exactly as you would from frames"]:
             self.assertIn(phrase, builder, phrase)
-        self.assertIn("do not guess one: add `blocked`", text("agents/frontend.md"))
+        self.assertIn("do not guess one: return `blocked` with the handoff saying what is missing", text("agents/frontend.md"))
         self.assertIn("`by: supplied`: the design the repo's design team supplied", line("agents/reviewer.md", "6. **Design match**"))
 
     # The three rules below close one hole: anyone can comment on a public issue, and the builder opens the link.
@@ -239,7 +239,7 @@ class SecondOpinionNone(unittest.TestCase):
         for phrase in ["Give your verdict alone.", "`none: no second opinion is set up (the profile names no tool)` in every mode",
                        "the marker says `codex=none`", "Say it once, on that line, and nowhere else.", "Reason:"]:
             self.assertIn(phrase, none, phrase)
-        self.assertIn("That holds with `secondOpinion: none` too: the verdict is posted as it is", text(self.REVIEWER))
+        self.assertIn("That holds with `secondOpinion: none` too: the verdict is returned as it is", text(self.REVIEWER))
 
     def test_nothing_calls_codex(self):
         self.assertIn("do not call `codex_review` or `codex-review.sh`, post no `@codex` comment and request no Copilot review", self.none())
@@ -306,7 +306,7 @@ class E2eNone(unittest.TestCase):
                        "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:
             self.assertIn(phrase, when, phrase)
-        gate = line(self.SKILL, "| `in-review`, the posted verdict is clean and stands for the current head (including")
+        gate = line(self.SKILL, "| `in-review`, the verdict this session posted is clean and stands for the current head (including")
         self.assertIn("with `e2e: none` in the profile there is no end-to-end result to wait for", gate)
         self.assertTrue(gate.endswith("| **gate**: ready for the human to review and merge | none |"))
         self.assertEqual(len([row for row in text(self.SKILL).splitlines() if row.startswith("| `in-review`, the profile has an `e2e` object,")]), 1,

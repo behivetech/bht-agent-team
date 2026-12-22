@@ -178,6 +178,7 @@ Run in the order the operations need: the scratch issue is created before it is 
 | `read-issue`, `list-issues` | Ran on the scratch issue: the comment list and a list found by the issue's title are read to the end. |
 | `create-issue` | Ran: makes the scratch issue, with no guarded line and no gate status. Its refusal is read only. |
 | `update-issue` | Ran on the scratch issue: its title. Its refusal is read only. |
+| `read-label-events` | Optional. Ran on the scratch issue after `set-status`: the events list shows the status added and removed. Read only where the adapter says `Not supported.` |
 | `set-status` | Ran: adds `in-progress` to the scratch issue, reads it back, removes it. Its refusal of the gate statuses is read only, and no call ever carries one. |
 | `comment-on-issue` | Ran: one comment on the scratch issue. |
 | `link-child`, `set-phase` | Ran on scratch issues. `set-phase` uses a phase that already exists, which `list-phases` found, and takes the issue out again. With no phase to use it is read only. It never creates a phase. |

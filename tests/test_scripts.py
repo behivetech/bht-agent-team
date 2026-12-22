@@ -1293,7 +1293,8 @@ class SetupProjectIssueTemplate(unittest.TestCase):
         # The 1.0.0 copy had no marker line, and its design gate still said that ux designs in Figma.
         now = "needs-design: UI work that needs a design first (only in a repo with a design step)"
         self.assertIn(now, current)
-        legacy = "".join(current.splitlines(True)[1:]).replace(now, "needs-design: UI work, ux designs it in Figma first")
+        legacy = "".join(current.splitlines(True)[1:]).replace(now, "needs-design: UI work, ux designs it in Figma first").replace(
+            "backend drafts a contract that the main session opens as a PR first", "backend opens a contract PR first")
         self.assertEqual(self.run_setup(legacy)[1], current)
 
 

@@ -8,7 +8,7 @@
 #   tool has one), exit status and outcome. Never the file's contents, the command or its output.
 #   The path comes from the hook input, so its control characters are dropped and it is cut short
 #   before it is written: one run stays one line.
-# - Exit 0 and exit 2 pass through as the script gave them (2 is the guard's own block).
+# - Exit 0 and exit 2 pass through as the script gave them (2 is a guard's own block).
 # - When a hook breaks (its script is missing or ends some other way), the lint-config guard fails
 #   closed in a repo set up for the team: the edit is blocked and the reason names the override. The
 #   other hooks fail open: one line on stderr and in the log, and the action goes through, because a
@@ -148,10 +148,11 @@ esac
 case $STATUS in
   0) log_line 0 ok; exit 0 ;;
   2)
-    # Only the guard blocks. A hook that fails open and still ends with 2 has broken.
-    [ "$NAME" = guard-lint-config.sh ] || broken 2 "the script $NAME ended with exit 2"
+    # Only the two guards block (the lint-config guard, and the subagent guard, which names itself in
+    # its reason). A hook that fails open and still ends with 2 has broken.
+    case $NAME in guard-lint-config.sh | guard-subagent-posts.sh) ;; *) broken 2 "the script $NAME ended with exit 2" ;; esac
     case $ERR in
-      *BHT_ALLOW_LINT_CONFIG*) ;;
+      *BHT_ALLOW_LINT_CONFIG* | *'Blocked by the bht-team subagent guard'*) ;;
       *) broken 2 "the script $NAME ended with exit 2 and gave no reason" ;;
     esac
     block_and_log 2 blocked

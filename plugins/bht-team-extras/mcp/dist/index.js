@@ -36825,10 +36825,10 @@ function hasWriteAccess(answer) {
   const role = answer?.role_name?.toLowerCase() ?? "";
   return WRITE_PERMISSIONS.includes(permission) || WRITE_ROLES.includes(role);
 }
-function reviewerMarkers(items, writers = /* @__PURE__ */ new Set()) {
+function reviewerMarkers(items, writers = /* @__PURE__ */ new Set(), reviewLogin = null) {
   const markers = [];
   for (const item of items) {
-    if (!isTrusted(item, writers) || isUnsubmittedReview(item)) {
+    if (!countsAsAuthor(item, writers, reviewLogin) || isUnsubmittedReview(item)) {
       continue;
     }
     const [, head, codex] = markerOf(item) ?? [];
@@ -36846,8 +36846,12 @@ function reviewerMarkers(items, writers = /* @__PURE__ */ new Set()) {
 var isUnsubmittedReview = (item) => item.state?.toUpperCase() === "PENDING" || !item.submitted_at;
 var markerOf = (item) => MARKER.exec(lastLine(withoutFooter(item.body ?? "")));
 var loginOf = (item) => item.user?.login?.toLowerCase() ?? "";
+var countsAsAuthor = (item, writers, reviewLogin) => reviewLogin ? loginOf(item) === reviewLogin.toLowerCase() : isTrusted(item, writers);
 var isTrusted = (item, writers) => item.author_association === "OWNER" || Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
-function markerAuthors(items) {
+function markerAuthors(items, reviewLogin = null) {
+  if (reviewLogin) {
+    return [];
+  }
   const logins = items.filter((i) => i.author_association && NEEDS_LOOKUP.has(i.author_association) && !isUnsubmittedReview(i) && markerOf(i) && loginOf(i)).map(loginOf);
   return [...new Set(logins)];
 }
@@ -37151,6 +37155,41 @@ async function prAlerts(pr2, kinds = ALERT_KINDS, repo2) {
 
 // src/trust.ts
 var LOGIN = /^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/;
+var PLAIN_BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
+async function profileOn(slug, branch) {
+  try {
+    const profile = await github("GET", `repos/${slug}/contents/.claude/bht-profile.json?ref=${encodeURIComponent(branch)}`, { accept: "application/vnd.github.raw+json" });
+    return profile && typeof profile === "object" ? profile : null;
+  } catch (error62) {
+    if (/returned 404/.test(String(error62))) {
+      return null;
+    }
+    throw error62;
+  }
+}
+async function reviewLoginOf(slug) {
+  const repo2 = await github("GET", `repos/${slug}`);
+  const base = repo2.default_branch;
+  if (!base) {
+    throw new Error("GitHub gave no default branch, so the profile's reviewLogin could not be read.");
+  }
+  let profile = await profileOn(slug, base);
+  const named = profile?.branches?.base;
+  if (typeof named === "string" && named !== base) {
+    if (!PLAIN_BRANCH.test(named) || named.includes("..") || named.includes("/.")) {
+      throw new Error("branches.base in the profile is not a plain branch name, so reviewLogin could not be read.");
+    }
+    profile = await profileOn(slug, named);
+  }
+  const login = profile?.reviewLogin;
+  if (login === void 0 || login === null) {
+    return null;
+  }
+  if (typeof login !== "string" || !LOGIN.test(login)) {
+    throw new Error("reviewLogin in the profile on the base branch is not a GitHub login, so the reviewer's markers could not be counted.");
+  }
+  return login;
+}
 async function writeAccessLogins(slug, logins) {
   const writers = /* @__PURE__ */ new Set();
   await Promise.all(
@@ -37189,7 +37228,8 @@ async function prContext(pr2, repo2) {
     githubList(`repos/${slug}/pulls/${pr2}/reviews`),
     checks(slug, p.head.sha)
   ]);
-  const markers = reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews)));
+  const reviewLogin = await reviewLoginOf(slug);
+  const markers = reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews, reviewLogin)), reviewLogin);
   return {
     repo: slug,
     number: p.number,
@@ -37206,6 +37246,7 @@ async function prContext(pr2, repo2) {
     files: files.map((f) => ({ path: f.filename, status: f.status, additions: f.additions, deletions: f.deletions })),
     filesTruncated: p.changed_files > files.length,
     checks: ci,
+    reviewLogin,
     reviewerMarkers: markers,
     lastReviewedHead: markers.at(-1)?.head ?? null,
     codexRan: markers.some((m) => m.codex === "ran"),
@@ -37234,6 +37275,57 @@ async function postReview(pr2, body2, repo2) {
     body: { event: "COMMENT", body: markerLast(body2) }
   });
   return { posted: true, url: review.html_url };
+}
+
+// src/tools/threads.ts
+import { createHash } from "crypto";
+var bodyHash = (body2) => createHash("sha256").update(body2 ?? "", "utf8").digest("hex");
+var isPosted = (review) => review.state?.toUpperCase() !== "PENDING" && Boolean(review.submitted_at);
+async function threadRead(number4, repo2) {
+  const slug = repoSlug(repo2);
+  const issue3 = await github("GET", `repos/${slug}/issues/${number4}`);
+  const isPullRequest = Boolean(issue3.pull_request);
+  const [comments, events, pull, reviews, reviewComments] = await Promise.all([
+    githubList(`repos/${slug}/issues/${number4}/comments`),
+    githubList(`repos/${slug}/issues/${number4}/events`),
+    isPullRequest ? github("GET", `repos/${slug}/pulls/${number4}`) : Promise.resolve(null),
+    isPullRequest ? githubList(`repos/${slug}/pulls/${number4}/reviews`) : Promise.resolve([]),
+    isPullRequest ? githubList(`repos/${slug}/pulls/${number4}/comments`) : Promise.resolve([])
+  ]);
+  const posted = reviews.filter(isPosted);
+  const everyone = [issue3, ...comments, ...posted, ...reviewComments];
+  const needLookup = [
+    ...new Set(
+      everyone.filter((item) => item.author_association === "MEMBER" || item.author_association === "COLLABORATOR").map((item) => item.user?.login ?? "").filter((login) => login !== "")
+    )
+  ];
+  const writers = await writeAccessLogins(slug, needLookup);
+  const person = (item) => ({
+    author: item.user?.login ?? null,
+    association: item.author_association ?? null,
+    trusted: isTrusted(item, writers)
+  });
+  const kept = (item) => ({ id: item.id, ...person(item), at: item.created_at ?? null, updatedAt: item.updated_at ?? null, bodyHash: bodyHash(item.body), body: item.body ?? "" });
+  const truncated = Object.entries({ comments, events, reviews, reviewComments }).filter(([, list]) => list.length >= LIST_MAX).map(([name]) => name);
+  return {
+    repo: slug,
+    number: issue3.number,
+    isPullRequest,
+    title: issue3.title,
+    state: issue3.state,
+    labels: issue3.labels.map((l) => l.name),
+    ...person(issue3),
+    at: issue3.created_at ?? null,
+    updatedAt: issue3.updated_at ?? null,
+    bodyHash: bodyHash(issue3.body),
+    body: issue3.body ?? "",
+    pull: pull ? { draft: pull.draft, merged: pull.merged, base: pull.base.ref, head: pull.head } : null,
+    comments: comments.map(kept),
+    reviews: posted.map((review) => ({ ...kept({ ...review, created_at: review.submitted_at }), state: review.state ?? null, sha: review.commit_id ?? null })),
+    reviewComments: reviewComments.map((c) => ({ ...kept(c), path: c.path ?? null, sha: c.original_commit_id ?? null })),
+    truncated,
+    labelEvents: events.filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label).map((e) => ({ id: e.id, event: e.event === "labeled" ? "added" : "removed", label: e.label?.name ?? "", by: e.actor?.login ?? null, at: e.created_at }))
+  };
 }
 
 // src/run.ts
@@ -37342,7 +37434,7 @@ server.registerTool(
   "pr_context",
   {
     title: "Pull request context",
-    description: "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). Read-only, GitHub REST.",
+    description: "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). A marker counts from a trusted author (write access) or, when the profile on the repo's base branch names a reviewLogin, only from that exact login (reviewLogin in the answer; none else counts, a trusted author included). Read-only, GitHub REST.",
     inputSchema: { pr, repo }
   },
   async (args) => json2(await prContext(args.pr, args.repo))
@@ -37359,6 +37451,15 @@ server.registerTool(
     }
   },
   async (args) => json2(await prDiff(args.pr, args.since, args.repo))
+);
+server.registerTool(
+  "thread_read",
+  {
+    title: "Read an issue or pull request thread",
+    description: "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). `truncated` names any list that reached the cap of 10,000 and may be longer. Read-only, GitHub REST.",
+    inputSchema: { number: external_exports.number().int().positive().describe("Issue or pull request number"), repo }
+  },
+  async (args) => json2(await threadRead(args.number, args.repo))
 );
 server.registerTool(
   "pr_alerts",

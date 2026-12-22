@@ -4,6 +4,7 @@ import { z } from "zod";
 import { githubGet, issueComment, issueLabels, issueList, issueRead } from "./tools/issues.js";
 import { ALERT_KINDS, prAlerts } from "./tools/alerts.js";
 import { postReview, prContext, prDiff } from "./tools/pull-requests.js";
+import { threadRead } from "./tools/threads.js";
 import { PROJECT, projectSync } from "./tools/projects.js";
 import { codexBudget, codexReview, repoProfile } from "./tools/scripts.js";
 
@@ -44,7 +45,7 @@ server.registerTool(
   {
     title: "Pull request context",
     description:
-      "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). Read-only, GitHub REST.",
+      "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). A marker counts from a trusted author (write access) or, when the profile on the repo's base branch names a reviewLogin, only from that exact login (reviewLogin in the answer; none else counts, a trusted author included). Read-only, GitHub REST.",
     inputSchema: { pr, repo },
   },
   async (args) => json(await prContext(args.pr, args.repo)),
@@ -63,6 +64,17 @@ server.registerTool(
     },
   },
   async (args) => json(await prDiff(args.pr, args.since, args.repo)),
+);
+
+server.registerTool(
+  "thread_read",
+  {
+    title: "Read an issue or pull request thread",
+    description:
+      "An issue or a pull request read to its end, for the seams' read-issue and read-pull-request and for the audit after a builder: the body, every comment, every posted review (a pending one is left out) and every inline review comment, each with its GitHub id, author, `trusted` (already resolved: the owner, or a member or collaborator with write access; a failed lookup is not trusted), GitHub's own timestamps and the SHA-256 of its body, and every label event (added or removed, by whom, when). `truncated` names any list that reached the cap of 10,000 and may be longer. Read-only, GitHub REST.",
+    inputSchema: { number: z.number().int().positive().describe("Issue or pull request number"), repo },
+  },
+  async (args) => json(await threadRead(args.number, args.repo)),
 );
 
 server.registerTool(

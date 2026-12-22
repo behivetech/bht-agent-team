@@ -334,7 +334,7 @@ class TheOperationThatReadsAlerts(unittest.TestCase):
     def test_the_security_reviewer_can_call_the_server_tool_and_the_reviewer_can_as_well(self):
         tools = re.search(r"^tools: (.+)$", SECURITY_REVIEWER, re.M).group(1)
         self.assertIn("mcp__plugin_bht-team-extras_bht-cli__pr_alerts", tools)
-        self.assertIn("mcp__plugin_bht-team-extras_bht-cli__*", re.search(r"^tools: (.+)$", REVIEWER, re.M).group(1))
+        self.assertIn("mcp__plugin_bht-team-extras_bht-cli__pr_alerts", re.search(r"^tools: (.+)$", REVIEWER, re.M).group(1))  # the reviewer lists its tools one by one (#99)
 
     def test_the_server_registers_the_tool_with_the_inputs_the_table_names(self):
         index = (EXTRAS / "mcp" / "src" / "index.ts").read_text()

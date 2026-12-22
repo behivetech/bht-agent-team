@@ -97,6 +97,8 @@ These hold for both seams, for all three GitHub forms and for every adapter.
 
 10. **No operation closes or deletes an issue, and none approves a pull request.** Reason: both are a person's steps. An issue closes when its pull request is merged, where the tools are linked; otherwise the owner closes it.
 
+11. **Only the main session posts a review, a verdict or a QA report.** A subagent returns the text and posts none of them, and a builder (backend, frontend) posts nothing at all; a hook refuses a subagent that tries, for `gh`, an API call and a GitHub tool alike (`docs/hooks.md`). The main session keeps the id that `post-review` returns, in its own context and nowhere else, and within one session a verdict counts only as that review (work-issue, "Counting a verdict"). Reason: a review a subagent posted carries the owner's name and cannot be told from the owner's own, so only a review the main session posted itself is one the flow can vouch for. This is a guardrail and not a wall: a subagent runs commands as the person who holds the GitHub sign-in, so the main session also audits what each builder left on the issue and the pull request (work-issue, "The audit after a builder").
+
 ## Tracker operations
 
 Each one in full: `tracker.md`.
@@ -107,6 +109,7 @@ Each one in full: `tracker.md`.
 | `list-issues` | Required | List issues by state, status, type, phase or words in their text. |
 | `create-issue` | Required | Create an issue with a title, a body and a type, and optionally a parent, statuses and a phase. |
 | `update-issue` | Required | Replace the title, the body or the type of an issue. |
+| `read-label-events` | Optional | List the statuses added and removed on an issue, by whom and when, for the audit after a builder. |
 | `set-status` | Required | Add and remove status names on an issue, refusing the gate statuses. |
 | `comment-on-issue` | Required | Post one comment on an issue. |
 | `link-child` | Optional | Make one issue the child of another in the tracker's own hierarchy. |
@@ -173,7 +176,7 @@ The profile is written once per repo. The access belongs to the session: a compu
 Some agents run with a fixed list of tools (the reviewer, the security reviewer, QA). When that list holds none of the forms the session has, as in a session whose only way to GitHub is a connector, the agent cannot call an operation itself. Then:
 
 - **What it must read comes in its brief.** The caller runs the read operations (`read-issue`, `read-pull-request`, `read-checks` and, where the profile names a scanner, `read-security-alerts`) and passes the results on. The agent reads the code itself, with git.
-- **What it would write, it returns.** The review, the comment or the label change comes back to the caller, each named with its operation and its inputs. The caller is the main session: it makes the call, under the same rules, because the refusals belong to the operation and not to who calls it.
+- **What it would write, it returns.** The review, the comment or the label change comes back to the caller, each named with its operation and its inputs. A review, a verdict comment and a QA report come back this way in every session, with or without a reach to the code host (rule 11). The caller is the main session: it makes the call, under the same rules, because the refusals belong to the operation and not to who calls it.
 - **It says so.** Its report lists the operations it handed back, so nothing is taken for done that is only written.
 
 Reason: a tool list cannot name every connector, and a review that was written and could not be posted must not be lost.
