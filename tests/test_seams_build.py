@@ -62,9 +62,9 @@ class CommandsLiveInOnePlace(unittest.TestCase):
 
     def test_there_are_25_operations_to_name(self):
         # 25 until main's review flow (#52) replaced the deferred-list comment, the one use of `edit-comment`;
-        # 25 again with #99's `read-label-events`, the audit after a builder.
-        self.assertEqual(len(OPERATIONS), 25)
-        self.assertEqual(len(set(OPERATIONS)), 25)
+        # 25 with `read-security-alerts` (#104); 26 again with #99's `read-label-events`, the audit after a builder.
+        self.assertEqual(len(OPERATIONS), 26)
+        self.assertEqual(len(set(OPERATIONS)), 26)
         self.assertIn("read-label-events", OPERATIONS)
         self.assertNotIn("edit-comment", OPERATIONS)
 

@@ -15,6 +15,8 @@ This repository publishes an npm package and a Claude Code plugin, so it runs fr
 | Whether an endpoint's TLS handshake offers post-quantum key exchange (the hosts the repo's base branch names) | `plugins/bht-team-extras/scripts/pq-handshake.sh` | When a check of it is asked for | testssl.sh |
 | Quantum-vulnerable cryptography in the code | `@quantakrypto/qscan` | Once, by hand (done; see below); not a per-release step | A routine run |
 
+Which of these tools the reviewers read, in place of doing the check by hand, is the profile's `scanners` key: a repository's profile can name `dependabot`, `secret-scanning`, `codeql` and `zizmor` (the tools this page records), and the setup guide `scanners.md` gives the free path for a public and for a private repository. What the reviewers always do themselves, whatever tool runs, is the table in the security-standards skill ("Scanners: who does each check").
+
 Secret scanning, push protection and Dependabot alerts were turned on through the GitHub API on 2026-12-20. They are free for a public repository and each can be turned off again.
 
 Every tool here is unproven on this repository until it has run once. A tool that finds nothing useful, or cannot run inside its free limit, is dropped, and this page says so.

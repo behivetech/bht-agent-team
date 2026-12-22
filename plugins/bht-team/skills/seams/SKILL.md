@@ -131,6 +131,7 @@ Each one in full: `code-host.md`.
 | `read-pull-request` | Required | Read one pull request with its files, commits, reviews and comments. |
 | `read-diff` | Required | Read the diff of a pull request, whole or since a commit. |
 | `read-checks` | Required | Read the state of every check on a pull request's head commit. |
+| `read-security-alerts` | Optional | Read what the repo's scanners found for a pull request: known-vulnerable packages it adds, open secret alerts by location, open code alerts. |
 | `post-review` | Required | Post one review that comments and never approves. |
 | `comment-on-pull-request` | Required | Post one comment on a pull request. |
 | `update-pull-request` | Required | Replace the title, the body or the base branch of a pull request. |
@@ -174,7 +175,7 @@ The profile is written once per repo. The access belongs to the session: a compu
 
 Some agents run with a fixed list of tools (the reviewer, the security reviewer, QA). When that list holds none of the forms the session has, as in a session whose only way to GitHub is a connector, the agent cannot call an operation itself. Then:
 
-- **What it must read comes in its brief.** The caller runs the read operations (`read-issue`, `read-pull-request`, `read-checks`) and passes the results on. The agent reads the code itself, with git.
+- **What it must read comes in its brief.** The caller runs the read operations (`read-issue`, `read-pull-request`, `read-checks` and, where the profile names a scanner, `read-security-alerts`) and passes the results on. The agent reads the code itself, with git.
 - **What it would write, it returns.** The review, the comment or the label change comes back to the caller, each named with its operation and its inputs. A review, a verdict comment and a QA report come back this way in every session, with or without a reach to the code host (rule 11). The caller is the main session: it makes the call, under the same rules, because the refusals belong to the operation and not to who calls it.
 - **It says so.** Its report lists the operations it handed back, so nothing is taken for done that is only written.
 

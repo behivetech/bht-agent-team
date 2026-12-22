@@ -126,7 +126,7 @@ case $TOOL in
       case $SERVER in
         *github* | *bht-cli*)
           case $NAME in
-            get_* | list_* | search_* | issue_read | pull_request_read | pr_context | pr_diff | thread_read | issue_list | github_get | repo_profile | codex_budget) ;;
+            get_* | list_* | search_* | issue_read | pull_request_read | pr_context | pr_diff | pr_alerts | thread_read | issue_list | github_get | repo_profile | codex_budget) ;;
             *) block "$REASON_BUILDER" ;;
           esac
           ;;
