@@ -50,7 +50,7 @@ esac
 REASON_REVIEW='a subagent does not post a review or a verdict. Return the review text to the main session: it posts the review itself and keeps its id, and a review it did not post itself is not a verdict the flow counts (work-issue, "The closing review").'
 REASON_VERDICT='a subagent does not post a comment that carries a verdict marker (bht-reviewer head=, qa-report). Return the text to the main session, which posts it (work-issue, "The closing review").'
 REASON_GATE='a subagent never adds or removes a gate label (design-approved, contract-approved) or a QA verdict label (qa-passed, qa-failed). The owner opens a gate; the main session sets a QA verdict from the report you return. Ask the owner.'
-REASON_ALIAS='a subagent does not define, import or change a gh alias: an alias can hide a command this guard refuses.'
+REASON_ALIAS='a subagent does not define, import or change a `gh` alias: an alias can hide a command this guard refuses.'
 REASON_AGENTCLI='a builder does not start another agent (claude, codex, gemini, aider and the like) from the shell: it would act with the same GitHub sign-in outside this guard.'
 REASON_TOOLARGE='this command is too large or too tangled for the guard to judge within its time limit, and a guard that times out lets the call through, so it blocks. Split it, or write a file with the Write tool.'
 REASON_SELFEDIT='a builder does not edit the files that run or wire this guard (guard-subagent-posts.sh, _hook-lib.sh, run-hook.sh, hooks.json) or a Claude Code settings file: that would switch the guard off. Ask the owner.'

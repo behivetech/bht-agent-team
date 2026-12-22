@@ -118,7 +118,7 @@ class TheMergeConditionsAreStatedOnceAndTheTrustRuleIsWhereTheyLive(unittest.Tes
         child = (CORE / "skills" / "work-issue" / "child-prs.md").read_text()
         self.assertIn("all four conditions listed under `merge-pull-request` in the seams skill's `code-host.md`", child)
         self.assertIn("a body a trusted author opened", child)
-        self.assertIn("from a trusted author that covers `expectedHead` in full", child)
+        self.assertIn("the review this session posted that covers `expectedHead` in full", child)
         self.assertNotIn("exactly one plain `Merge Story PRs into it:` line", child)
         self.assertNotIn("the newest posted review covers the head", child)
 
