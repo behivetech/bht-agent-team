@@ -92,7 +92,7 @@ Open it as a draft as soon as the build is pushed, before round 1, so the review
 
 ### The review step
 
-The review runs once on the first pushed head; later rounds only check fixes. Everything stays private until the verdict is clean: the reviewers report to you, and nothing goes to GitHub (no review, comment or label change) except the second opinion's requests (the Codex App's comments, or Copilot's review request), which the reviewer makes in round 1. A child pull request (its base is not `branches.base`) takes its review tier, its second opinion and its merge from `child-prs.md` (section 2); the rest of this section applies to it. The target is the branch head H (`git rev-parse origin/<branch>` after a fetch), its range against the base (`origin/<base>...H`) and the worktree at H.
+The review runs once on the first pushed head; later rounds only check fixes. Everything stays private until the verdict is clean: the reviewers report to you, and nothing goes to GitHub (no review, comment or label change) except the second opinion's requests (the Codex App's comments, or Copilot's review request), which the reviewer makes in round 1. A child pull request (its base is not `branches.base`) takes its review tier, its second opinion and its merge from `child-prs.md` (section 2); the rest of this section applies to it. The target is the branch head H (`git rev-parse "origin/<branch>"` after a fetch (the branch name checked first, `github.md` of the seams skill)), its range against the base (`origin/<base>...H`) and the worktree at H.
 
 **Match the review to the risk.** Decide the tier once, from the diff at the first head:
 
