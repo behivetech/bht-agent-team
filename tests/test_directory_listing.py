@@ -273,10 +273,10 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
             if path.name == "issue-labels.sh":  # not a hook: an agent runs it where it would call gh itself (PRIVACY.md)
                 continue
             code = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
-            # The lint hook asks local git (never a remote) whether the profile is the committed one: three read-only
+            # The lint hook asks local git (never a remote) for the base branch's profile: read-only
             # subcommands on the project folder, and the check that git is there. Nothing else of git is allowed.
-            code = code.replace('bht_git() { git --no-replace-objects -C "$BHT_ROOT" "$@"; }', "")
-            code = re.sub(r'bht_git (rev-parse --verify --quiet|cat-file blob) ', "", code)
+            code = code.replace('bht_git() { GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_ROOT" "$@"; }', "")
+            code = re.sub(r'bht_git (rev-parse|cat-file|symbolic-ref|show-ref|for-each-ref|config|--version) ', "", code)
             code = code.replace("command -v git ", "")
             code = re.sub(r'give_up "[^"]*"', "give_up", code)  # the one-line reasons are text, not calls
             self.assertIsNone(call.search(code), path.name)
@@ -284,8 +284,8 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
     def test_the_lint_hook_uses_only_local_git(self):
         code = (CORE / "scripts" / "lint-on-write.sh").read_text()
         calls = re.findall(r'bht_git (\S+)', code)
-        self.assertEqual(sorted(set(calls)), ["cat-file", "rev-parse"])
-        self.assertIn('git --no-replace-objects -C "$BHT_ROOT"', code)
+        self.assertEqual(sorted(set(calls)), ["--version", "cat-file", "config", "for-each-ref", "rev-parse", "show-ref", "symbolic-ref"])
+        self.assertIn('GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_ROOT"', code)
 
     def test_what_the_extras_add_is_listed(self):
         extras = section(self.privacy, "## What the extras plugin adds")

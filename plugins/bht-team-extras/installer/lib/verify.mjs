@@ -17,8 +17,9 @@ import { AGENTS_DIR, HOOK_RUNNER, IMPORT_LINE, LOG_DIR, NS, PACKAGE_NAME, SKILL_
  * inside them, and removes them again. `passing` has a lint command that accepts the file; `failing` has
  * one that refuses it. Both commands are shell built-ins, so the check needs no linter. `passing` also
  * gets a copy of run-hook.sh with no hook script beside it, which is what a broken copy looks like.
- * The lint hook runs a profile's command only when git has it committed and unchanged, so each stand-in is
- * a one-commit git repo of its own.
+ * The lint hook runs a profile's command only when it matches the profile on the base branch as git has it fetched
+ * (refs/remotes/origin/HEAD, which must be there: nothing is guessed), so each stand-in is a one-commit git repo of its own whose
+ * remote-tracking refs are made by hand: no remote is added and nothing is fetched.
  *
  * The stand-ins are built in a folder made fresh under the computer's temp folder, never inside the repo
  * being checked: a path in a repo can be a committed symlink to another repo, and git runs and a recursive
@@ -49,7 +50,7 @@ export const makeSample = (system, root) => {
       [join(failing, "src", "index.ts"), "export {};\n"],
       [join(brokenScripts, "run-hook.sh"), system.read(join(root, HOOK_RUNNER))],
     ].forEach(([path, text]) => system.write(path, text));
-    // The profile is committed, as the lint hook requires of a profile whose command it runs.
+    // The profile is committed and sits on the base branch, as the lint hook requires of a profile whose command it runs.
     for (const dir of [passing, failing]) {
       const git = (...args) => {
         const result = system.capture("git", ["-C", dir, "-c", "user.name=agent-team verify", "-c", "user.email=verify@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args]);
@@ -60,6 +61,8 @@ export const makeSample = (system, root) => {
       git("init", "-q");
       git("add", "-f", ".claude/bht-profile.json");
       git("commit", "-q", "--no-verify", "-m", "sample");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     }
   } catch (error) {
     remove();
