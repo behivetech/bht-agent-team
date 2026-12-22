@@ -53,7 +53,7 @@ REASON_GATE='a subagent never adds or removes a gate label (design-approved, con
 REASON_ALIAS='a subagent does not define, import or change a `gh` alias: an alias can hide a command this guard refuses.'
 REASON_AGENTCLI='a builder does not start another agent (claude, codex, gemini, aider and the like) from the shell: it would act with the same GitHub sign-in outside this guard.'
 REASON_TOOLARGE='this command is too large or too tangled for the guard to judge within its time limit, and a guard that times out lets the call through, so it blocks. Split it, or write a file with the Write tool.'
-REASON_SELFEDIT='a builder does not edit the files that run or wire this guard (guard-subagent-posts.sh, _hook-lib.sh, run-hook.sh, hooks.json) or a Claude Code settings file: that would switch the guard off. Ask the owner.'
+REASON_SELFEDIT='a builder does not edit the files that run or wire this guard (guard-subagent-posts.sh, _hook-lib.sh, run-hook.sh, hooks.json) or a Claude Code settings file, by an edit or by a command that writes it: that would switch the guard off. Ask the owner.'
 REASON_BUILDER='a builder (backend, frontend) posts nothing on GitHub in any mode: no comment, review, label, issue or pull request change, and no edit of an issue or pull request body. Return what you would post; the main session posts it from what you return (work-issue, "Launch the agent").'
 
 [ -r "$HERE/_hook-lib.sh" ] || block 'its helper file _hook-lib.sh is missing, so it cannot read this subagent'"'"'s tool call and blocks to be safe.'
@@ -96,12 +96,15 @@ case $TOOL in
     [ "$BUILDER" = 1 ] || exit 0
     bht_json_get tool_input.file_path || bht_json_get tool_input.notebook_path || exit 0
     FILE=$BHT_VALUE
-    FBASE=$(printf '%s' "${FILE##*/}" | tr 'A-Z' 'a-z')
+    LFILE=$(printf '%s' "$FILE" | tr 'A-Z' 'a-z')
+    FBASE=${LFILE##*/}
     case $FBASE in
-      guard-subagent-posts.sh | _hook-lib.sh | run-hook.sh | hooks.json) block "$REASON_SELFEDIT" ;;
-      settings.json | settings.local.json)
-        case $FILE in */.claude/* | .claude/*) block "$REASON_SELFEDIT" ;; esac
-        ;;
+      guard-subagent-posts.sh | _hook-lib.sh | run-hook.sh) block "$REASON_SELFEDIT" ;;
+    esac
+    case $LFILE in
+      */hooks/hooks.json | hooks/hooks.json) block "$REASON_SELFEDIT" ;;
+      */.claude/settings.json | */.claude/settings.local.json | .claude/settings.json | .claude/settings.local.json) block "$REASON_SELFEDIT" ;;
+      */.claude/bht/* | .claude/bht/* | */.claude/hooks/* | .claude/hooks/*) block "$REASON_SELFEDIT" ;;
     esac
     exit 0
     ;;
@@ -172,78 +175,119 @@ function gate_in(s,    g) {
   return 0
 }
 
-# A body file the segment names. awk never opens it (a named pipe or a device would hang it): it only
-# records the path, and the shell reads the file after awk is done, when it is a regular file.
-function file_has_marker(path) {
-  if (path == "" || path == "-" || index(path, "/dev/") == 1 || index(path, "/proc/") == 1) return 0
-  if (substr(path, 1, 1) != "/" && cwd != "") path = cwd "/" path
-  if (!(path in FILES) && NFILES < 20) { FILES[path] = 1; NFILES++ }
-  return 0
+# The last piece of a path, taken without a regular expression that runs over the whole word (the awk of
+# macOS takes a long time to match one against a long word with no slash).
+function base(w,    n, p) { n = split(w, p, "/"); return p[n] }
+
+# The program a word names for gh: its last piece after = ! , [ ], then the last piece of that as a path.
+function ghname(w,    n, p) { n = split(w, p, /[=!,]|\[|\]/); return base(p[n]) }
+
+function scan(low) {
+  if (index(low, "bht-reviewer head=") || index(low, "qa-report")) MARKER = 1
+  if (index(low, "mutation")) MUTATION = 1
+  if (index(low, "addpullrequestreview") || index(low, "submitpullrequestreview")) REVMUT = 1
+  if (index(low, "label") && gate_in(low)) LABELLINE = 1
+  if (index(low, "api.github.com") || index(low, "uploads.github.com")) APIHOST = 1
 }
 
-function body_file_marker(a, b,    k, w, cand, p) {
+# A body file the command names. awk never opens it (a named pipe or a device would hang it): it only
+# records the path, and the shell reads the file after awk is done, when it is a regular file.
+function note_file(path) {
+  if (path == "" || path == "-" || index(path, "/dev/") == 1 || index(path, "/proc/") == 1) return
+  if (substr(path, 1, 1) != "/" && cwd != "") path = cwd "/" path
+  if (!(path in FILES)) {
+    if (NFILES >= 20) deny("toolarge")
+    FILES[path] = 1
+    NFILES++
+  }
+}
+
+function body_files(a, b,    k, w, cand, p) {
   for (k = a; k <= b; k++) {
-    w = W[k]
+    w = AW[k]
     cand = ""
-    if (w == "--body-file" || w == "-F" || w == "--input") cand = W[k + 1]
+    if (w == "--body-file" || w == "-F" || w == "--input") cand = AW[k + 1]
     else if (index(w, "--body-file=") == 1) cand = substr(w, 13)
     else if (index(w, "--input=") == 1) cand = substr(w, 9)
+    else if (index(w, "-F") == 1 && length(w) > 2) { cand = substr(w, 3); if (substr(cand, 1, 1) == "=") cand = substr(cand, 2) }
     p = index(cand, "=@")
     if (p > 0) cand = substr(cand, p + 2)
     else if (index(w, "=@") > 1) cand = substr(w, index(w, "=@") + 2)
-    if (cand != "" && file_has_marker(cand)) return 1
+    else if (substr(cand, 1, 1) == "@") cand = substr(cand, 2)
+    if (cand != "") note_file(cand)
   }
-  return 0
 }
 
 # A gate label named where a label is written: the word that follows a label flag, a word that names
 # labels (labels[]=x, .../labels/x), or a word that holds the name beside the word label.
 function label_hit(a, b,    k, w, p) {
   for (k = a; k <= b; k++) {
-    w = tolower(W[k])
+    w = tolower(AW[k])
     if (!gate_in(w)) continue
-    p = (k > a) ? tolower(W[k - 1]) : ""
+    p = (k > a) ? tolower(AW[k - 1]) : ""
     if (index(w, "label") || index(p, "label") || p == "-l") return 1
   }
   return 0
 }
 
-function is_write_method(m) { return m == "POST" || m == "PUT" || m == "PATCH" || m == "DELETE" }
-
 function deny(code) { print code; DONE = 1; exit }
 
-# One gh call, its words W[a..b] (the words after gh).
-function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes, key, fileinput, dyn) {
+# The method of a gh api call, read from every spelling: -X POST, -XPOST, -X=POST, --method POST,
+# --method=POST, and a short cluster that holds X (-iX POST, -iXPUT).
+function method_of(a, b,    k, w, m, c, ch, cl, p, rest) {
+  m = ""
+  for (k = a; k <= b; k++) {
+    w = AW[k]
+    if (w == "--method") m = toupper(AW[k + 1])
+    else if (index(w, "--method=") == 1) m = toupper(substr(w, 10))
+    else if (substr(w, 1, 1) == "-" && substr(w, 2, 1) != "-") {
+      for (c = 2; c <= length(w); c++) { ch = substr(w, c, 1); if (ch !~ /[A-Za-z]/) break }
+      cl = substr(w, 2, c - 2)
+      p = index(cl, "X")
+      if (p > 0) {
+        rest = substr(w, p + 2)
+        if (substr(rest, 1, 1) == "=") rest = substr(rest, 2)
+        m = (rest == "") ? toupper(AW[k + 1]) : toupper(rest)
+      }
+    }
+  }
+  return m
+}
+
+# One gh call, its words AW[a..b] (the words after gh). callpos is 1 when gh is the command that runs
+# (alone, or after a wrapper or in a shell), and 0 when it is a word that another program was given.
+function analyze_gh(a, b, callpos,    j, v, group, verb, k, w, m, field, rev, gql, writes, fileinput, dyn) {
   j = a
-  while (j <= b && substr(W[j], 1, 1) == "-") { if (W[j] == "-R" || W[j] == "--repo" || W[j] == "--hostname") j++; j++ }
-  group = (j <= b) ? W[j] : ""
+  while (j <= b && substr(AW[j], 1, 1) == "-") { if (AW[j] == "-R" || AW[j] == "--repo" || AW[j] == "--hostname") j++; j++ }
+  group = (j <= b) ? AW[j] : ""
+  if (!callpos && !(group in KNOWN) && substr(AW[a], 1, 1) != "-") return
   GHN++
   if (GHN > 50) deny("toolarge")
   if (group == "alias") deny("alias")
   v = j + 1
-  while (v <= b && substr(W[v], 1, 1) == "-") { if (W[v] == "-R" || W[v] == "--repo") v++; v++ }
-  verb = (v <= b) ? W[v] : ""
+  while (v <= b && substr(AW[v], 1, 1) == "-") { if (AW[v] == "-R" || AW[v] == "--repo") v++; v++ }
+  verb = (v <= b) ? AW[v] : ""
   if (group == "pr" && verb == "review") deny("review")
   if (group == "api") {
-    m = ""; field = 0; rev = 0; gql = 0; fileinput = 0; dyn = 0
+    field = 0; rev = 0; gql = 0; fileinput = 0; dyn = 0
+    m = method_of(a, b)
     for (k = a; k <= b; k++) {
-      w = W[k]
-      if (w == "-X" || w == "--method") m = toupper(W[k + 1])
-      else if (index(w, "-X") == 1 && length(w) > 2 && substr(w, 3, 1) != "-") m = toupper(substr(w, 3))
-      else if (index(w, "--method=") == 1) m = toupper(substr(w, 10))
+      w = AW[k]
       if (w ~ /^-[fF]/ || w ~ /^--(field|raw-field|input)/) field = 1
       if (index(tolower(w), "/reviews")) rev = 1
       if (w == "graphql" || w ~ /\/graphql$/) gql = 1
       if (w ~ /^--input/ || w == "@-" || index(w, "=@") > 0) fileinput = 1
-      if (k > a && W[k - 1] ~ /^(-[fF]|--field|--raw-field)$/ && substr(w, 1, 1) == "@") fileinput = 1
+      if (k > a && AW[k - 1] ~ /^(-[fF]|--field|--raw-field)$/ && substr(w, 1, 1) == "@") fileinput = 1
       if (index(w, "$") > 0) dyn = 1
     }
-    writes = is_write_method(m) || (m == "" && field)
+    # A call is a read only when its method is plainly GET or HEAD, or it names no method and no field.
+    writes = !(m == "GET" || m == "HEAD" || (m == "" && !field))
     if (gql) writes = MUTATION || fileinput
     if (writes) {
       if (rev || (gql && REVMUT)) deny("review")
       if (label_hit(a, b) || LABELLINE) deny("gate")
-      if (MARKER || body_file_marker(a, b)) deny("verdict")
+      body_files(a, b)
+      if (MARKER) deny("verdict")
       if (BUILDER) deny("builder")
     }
     # A builder reads through gh api: no body or query from a file or from standard input, and a GraphQL
@@ -251,47 +295,83 @@ function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes
     if (BUILDER && (fileinput || (gql && dyn))) deny("builder")
     return
   }
-  if (verb == "comment" && (group == "pr" || group == "issue") && (MARKER || body_file_marker(a, b))) deny("verdict")
+  if (verb == "comment" && (group == "pr" || group == "issue")) {
+    body_files(a, b)
+    if (MARKER) deny("verdict")
+  }
   if ((verb == "edit" || verb == "create" || group == "label") && label_hit(a, b)) deny("gate")
   if (group == "label" && verb != "list" && verb != "clone") {
-    for (k = a; k <= b; k++) if (gate_in(W[k])) deny("gate")
+    for (k = a; k <= b; k++) if (gate_in(AW[k])) deny("gate")
   }
+  if (BUILDER && group == "repo" && verb == "clone") for (k = a; k <= b; k++) if (AW[k] == "--") deny("builder")
   if (BUILDER && group != "" && substr(group, 1, 1) != "-" && !((group ":" verb) in READ) && !((group ":*") in READ)) deny("builder")
 }
 
-function analyze_segment(a, b,    i, w, inpre, base, k, j, safe, textual, host, nb) {
+# Where the command word of a segment is, past assignments and wrappers (and their flags); the flag WRAPPED
+# says a wrapper or an assignment came first.
+function command_word(a, b,    i, w, inpre) {
+  WRAPPED = 0
   i = a
   inpre = 0
   while (i <= b) {
-    w = W[i]
+    w = AW[i]
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { i++; continue }
-    if (w in PRE) { inpre = 1; i++; continue }
+    if (w in PRE) { inpre = 1; WRAPPED = 1; i++; continue }
     if (inpre && (substr(w, 1, 1) == "-" || w ~ /^[0-9]+$/)) { i++; continue }
     break
   }
+  return i
+}
+
+function is_msgflag(w) {
+  if (w == "-m" || w == "--message" || w == "-F" || w == "--file") return 1
+  if (w ~ /^-[A-Za-z]*m$/) return 1
+  return 0
+}
+
+function guarded_path(w) {
+  w = tolower(w)
+  return index(w, "guard-subagent-posts.sh") || index(w, "_hook-lib.sh") || index(w, "run-hook.sh") || index(w, "hooks/hooks.json") || index(w, ".claude/settings") || index(w, ".claude/bht/") || index(w, ".claude/hooks/")
+}
+
+function analyze_segment(s,    a, b, i, k, j, base_w, safe, host, nb, isgit, shell, callpos, mflag, w, writer, gp, redirect) {
+  a = SA[s]; b = SB[s]
+  i = command_word(a, b)
   if (i > b) return
-  WORDS += b - a + 1
-  if (WORDS > MAXW) deny("toolarge")
-  base = W[i]
-  sub(/.*\//, "", base)
-  # A command that only reads or prints text (a search, a pager) is not a call, whatever words it holds.
-  safe = (base in SAFE)
-  # the words of a git command (a commit message that names a command) are text; an alias that runs gh is not seen.
-  textual = safe || base == "git"
+  base_w = base(AW[i])
+  shell = (base_w in SHELLS)
+  safe = (!NOEXEMPT && (base_w in SAFE))
+  isgit = (base_w == "git")
   host = 0
-  for (k = a; k <= b; k++) if (index(tolower(W[k]), "api.github.com") || index(tolower(W[k]), "uploads.github.com")) host = 1
-  if (host && !safe) BADHOST = 1
+  for (k = a; k <= b; k++) if (index(tolower(AW[k]), "api.github.com") || index(tolower(AW[k]), "uploads.github.com")) host = 1
+  if (host && !safe && base_w != "gh") { BADHOST = 1; if (BUILDER) deny("builder") }
+  mflag = 0
   for (k = a; k <= b; k++) {
-    nb = W[k]
-    sub(/.*\//, "", nb)
-    # gh, after any wrapper (timeout 60, nice -n 5, env -u X, sudo -u u, xargs -n 1) and inside any -c string.
-    if (!textual && nb == "gh") analyze_gh(k + 1, b)
-    if (!textual && BUILDER && (nb in AGENTCLI)) deny("agentcli")
+    w = AW[k]
+    if (isgit && k > i) {
+      if (is_msgflag(w)) { mflag = 1; continue }
+      if (index(w, "--message=") == 1 || (index(w, "-m") == 1 && substr(w, 2, 1) != "-" && length(w) > 2)) { mflag = 1; continue }
+      if (mflag) { if (substr(w, 1, 1) == "-") mflag = 0; else continue }
+    }
+    nb = ghname(w)
+    if (!safe && nb == "gh") {
+      callpos = (k == i || WRAPPED || shell || nb == base_w)
+      analyze_gh(k + 1, b, callpos)
+    }
+    nb = base(w)
+    if (!safe && BUILDER && (nb in AGENTCLI)) deny("agentcli")
     # The label script of the team, started by name or by a shell: it writes labels, a gate among them.
     if (nb == "issue-labels.sh" || nb == "issue-labels") {
-      for (j = k + 1; j <= b; j++) if (gate_in(W[j])) deny("gate")
+      for (j = k + 1; j <= b; j++) if (gate_in(AW[j])) deny("gate")
       if (BUILDER) deny("builder")
     }
+  }
+  # A builder does not write the files that run the guard: a command that names one and writes.
+  if (BUILDER) {
+    gp = 0; redirect = 0
+    for (k = a; k <= b; k++) { if (guarded_path(AW[k])) gp = 1; if (index(AW[k], ">") > 0) redirect = 1 }
+    writer = (base_w in WRITERS) || redirect
+    if (gp && writer) deny("selfedit")
   }
 }
 
@@ -299,63 +379,140 @@ BEGIN {
   NG = split("design-approved contract-approved qa-passed qa-failed", GATE, " ")
   n = split("env command exec sudo time nohup xargs then do else elif if while until ! builtin nice timeout stdbuf " "ev" "al", P, " ")
   for (i = 1; i <= n; i++) PRE[P[i]] = 1
-  n = split("grep egrep fgrep rg ag ack cat echo printf head tail wc less more ls which type man diff sort uniq cut tr test [", P, " ")
+  n = split("grep egrep fgrep rg ag ack cat echo printf head tail wc ls which type diff sort uniq cut tr test [", P, " ")
   for (i = 1; i <= n; i++) SAFE[P[i]] = 1
+  n = split("sh zsh dash ksh fish ash", P, " ")
+  for (i = 1; i <= n; i++) SHELLS[P[i]] = 1
+  SHELLS["ba" "sh"] = 1
+  n = split("sed tee cp mv rm ln chmod chown truncate dd install perl python3 ruby awk patch rsync touch", P, " ")
+  for (i = 1; i <= n; i++) WRITERS[P[i]] = 1
+  WRITERS["pyth" "on"] = 1; WRITERS["no" "de"] = 1
+  n = split("cat echo printf tee grep rg head tail wc sort uniq cut tr diff", P, " ")
+  for (i = 1; i <= n; i++) HEREDOC_TEXT[P[i]] = 1
+  HEREDOC_TEXT["gi" "t"] = 1; HEREDOC_TEXT["g" "h"] = 1
   n = split("claude codex gemini aider opencode goose cursor-agent amp", P, " ")
   for (i = 1; i <= n; i++) AGENTCLI[P[i]] = 1
+  n = split("pr issue api repo run workflow release label project ruleset auth config extension cache gist secret variable search browse status alias codespace ssh-key gpg-key org completion help version attestation copilot agent-task preview licenses", P, " ")
+  for (i = 1; i <= n; i++) KNOWN[P[i]] = 1
   MAXW = 20000
   n = split("pr:view pr:list pr:status pr:diff pr:checks pr:checkout issue:view issue:list issue:status repo:view repo:list repo:clone run:view run:list run:watch run:download workflow:view workflow:list release:view release:list release:download label:list project:view project:list project:field-list project:item-list ruleset:view ruleset:list ruleset:check auth:status config:get config:list extension:list cache:list gist:view gist:list secret:list variable:list variable:get search:* browse:* status:* help:* version:* completion:*", R, " ")
   for (i = 1; i <= n; i++) READ[R[i]] = 1
   Q = sprintf("%c", 39); DQ = sprintf("%c", 34); BT = sprintf("%c", 96)
   BUILDER = (builder == 1)
 }
+
 # A backslash at the end of a line joins it to the next, as the shell does.
 {
   if (pend != "") { $0 = pend $0; pend = "" }
   if ($0 ~ /\\$/) { pend = substr($0, 1, length($0) - 1); next }
   LINE[++NL] = $0
 }
+
+# What a line says once the shell has taken quotes and backslashes out of its words.
+function stripped(t) {
+  gsub(Q, "", t); gsub(DQ, "", t); gsub(/\\/, "", t)
+  return t
+}
+
+# The command that a here-document feeds: the first word of the last segment before the "<<".
+function feeder(before,    n, Bw, k, s, i, w) {
+  before = stripped(before)
+  gsub(BT, " ; ", before)
+  gsub(/[;&|(){}]/, " ; ", before)
+  n = split(before, Bw, " ")
+  s = 1
+  for (k = 1; k <= n; k++) if (Bw[k] == ";") s = k + 1
+  for (i = s; i <= n; i++) {
+    w = Bw[i]
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+    if (w in PRE) continue
+    return base(w)
+  }
+  return ""
+}
+
 END {
   if (pend != "") LINE[++NL] = pend
-    # The first pass learns what the whole command holds: a marker, a mutation, a label beside a gate
-  # name. A heredoc body is part of the command, so its text counts.
+  # What the whole command holds, read both as written and as the shell reads it: a marker, a mutation,
+  # a label beside a gate name, the host of the API. A here-document body is part of the command.
+  for (i = 1; i <= NL; i++) { scan(tolower(LINE[i])); scan(tolower(stripped(LINE[i]))) }
+
+  # The lines that are commands: a here-document body fed to a command that only prints or stores text
+  # (git, cat, echo, printf, tee) is text, and every other body stays a command (sh, bash, python).
   for (i = 1; i <= NL; i++) {
-    low = tolower(LINE[i])
-    if (index(low, "bht-reviewer head=") || index(low, "qa-report")) MARKER = 1
-    if (index(low, "mutation")) MUTATION = 1
-    if (index(low, "addpullrequestreview") || index(low, "submitpullrequestreview")) REVMUT = 1
-    if (index(low, "label") && gate_in(low)) LABELLINE = 1
-    if (index(low, "api.github.com") || index(low, "uploads.github.com")) APIHOST = 1
+    TEXTLINE[i] = 0
   }
   for (i = 1; i <= NL; i++) {
-    t = LINE[i]
-    gsub(Q, "", t); gsub(DQ, "", t); gsub(/\\/, "", t)
+    line = LINE[i]
+    p = index(line, "<<")
+    if (p == 0 || substr(line, p, 3) == "<<<") continue
+    rest = substr(line, p + 2)
+    if (substr(rest, 1, 1) == "-") rest = substr(rest, 2)
+    sub(/^[ \t]*/, "", rest)
+    if (substr(rest, 1, 1) == Q || substr(rest, 1, 1) == DQ) rest = substr(rest, 2)
+    delim = ""
+    for (c = 1; c <= 64 && c <= length(rest); c++) {
+      ch = substr(rest, c, 1)
+      if (ch == Q || ch == DQ || ch == " " || ch == ";" || ch == "|" || ch == "&" || ch == ")" || ch == "<" || ch == ">") break
+      delim = delim ch
+    }
+    if (delim == "") continue
+    fb = feeder(substr(line, 1, p - 1))
+    end = 0
+    for (j = i + 1; j <= NL; j++) { t = LINE[j]; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); if (t == delim) { end = j; break } }
+    if (end == 0 || !(fb in HEREDOC_TEXT)) continue
+    for (j = i + 1; j < end; j++) TEXTLINE[j] = 1
+  }
+
+  # The words of every command line, in one list; a segment is a run of words between ; & | ( ) { }.
+  NA = 0; NS = 0
+  for (i = 1; i <= NL; i++) {
+    if (TEXTLINE[i]) continue
+    t = stripped(LINE[i])
     gsub(BT, " ; ", t)
     gsub(/[;&|(){}]/, " ; ", t)
     n = split(t, W, " ")
-    start = 1
-    for (k = 1; k <= n + 1; k++) {
-      if (k == n + 1 || W[k] == ";") {
-        if (k > start) analyze_segment(start, k - 1)
-        start = k + 1
-      }
+    start = NA + 1
+    for (k = 1; k <= n; k++) {
+      if (length(W[k]) > 4096) deny("toolarge")
+      NA++
+      if (NA > MAXW) deny("toolarge")
+      AW[NA] = W[k]
+      if (W[k] == ";") { if (NA > start) { NS++; SA[NS] = start; SB[NS] = NA - 1 }; start = NA + 1 }
     }
-    if (DONE) exit
+    if (NA >= start) { NS++; SA[NS] = start; SB[NS] = NA }
   }
-  # A call to the API of GitHub by any program: the host name is in the command, and so is a way to write.
+
+  # A shell or xargs in the command may read what another command prints and run it: then no command
+  # is only text.
+  for (s = 1; s <= NS; s++) {
+    i = command_word(SA[s], SB[s])
+    if (i <= SB[s] && (base(AW[i]) in SHELLS)) NOEXEMPT = 1
+    for (k = SA[s]; k <= SB[s]; k++) if (base(AW[k]) == "xargs" || AW[k] == "ev" "al") NOEXEMPT = 1
+    for (k = SA[s]; k <= SB[s]; k++) if (index(AW[k], "<<<") == 1) NOEXEMPT = 1
+  }
+  if (!NOEXEMPT) for (s = 1; s <= NS; s++) {
+    i = command_word(SA[s], SB[s])
+    if (i <= SB[s] && (base(AW[i]) in SHELLS)) NOEXEMPT = 1
+  }
+  for (s = 1; s <= NS; s++) analyze_segment(s)
+
+  # A call to the API of GitHub by any program: the host name is in a command, and so is a way to write.
   if (APIHOST && BADHOST) {
     for (i = 1; i <= NL; i++) {
-      t = LINE[i]
-      gsub(Q, "", t); gsub(DQ, "", t); gsub(/[(),;]/, " ", t)
+      t = stripped(LINE[i])
+      gsub(/[(),;]/, " ", t)
       n = split(t, W, " ")
       for (k = 1; k <= n; k++) {
         w = W[k]
         lw = tolower(w)
-        if (w == "POST" || w == "PUT" || w == "PATCH" || w == "DELETE" || w ~ /^-(d|F|T)$/ || w ~ /^--(data|data-raw|data-binary|data-urlencode|form|json|upload-file|post)/ || lw ~ /(^|[.])(post|put|patch|delete)$/ || w ~ /^-X/) GENW = 1
+        if (length(w) > 4096) deny("toolarge")
+        if (w == "POST" || w == "PUT" || w == "PATCH" || w == "DELETE" || w ~ /^--(data|request|method|post|body|form|json|upload-file)/ || lw ~ /(^|[.])(post|put|patch|delete)$/) GENW = 1
+        if (substr(w, 1, 1) == "-" && substr(w, 2, 1) != "-") { cl = substr(w, 2); sub(/[^A-Za-z].*/, "", cl); if (cl ~ /[dFTX]/) GENW = 1 }
       }
     }
     if (GENW) {
-      for (i = 1; i <= NL; i++) if (index(tolower(LINE[i]), "/reviews")) deny("review")
+      for (i = 1; i <= NL; i++) if (index(tolower(stripped(LINE[i])), "/reviews")) deny("review")
       if (REVMUT) deny("review")
       if (LABELLINE) deny("gate")
       if (MARKER) deny("verdict")
@@ -375,11 +532,14 @@ STATUS=$?
 
 # awk prints one code for what it refuses, or the body files the command names ("file:<path>").
 set -f
+NL='
+'
+IFS=$NL
 CODE=
 FILES=
 for L in $OUT; do
   case $L in
-    file:*) FILES="$FILES ${L#file:}" ;;
+    file:*) FILES="$FILES$NL${L#file:}" ;;
     *) [ -n "$CODE" ] || CODE=$L ;;
   esac
 done
@@ -389,15 +549,18 @@ case $CODE in
   gate) block "$REASON_GATE" ;;
   builder) block "$REASON_BUILDER" ;;
   alias) block "$REASON_ALIAS" ;;
+  selfedit) block "$REASON_SELFEDIT" ;;
   agentcli) block "$REASON_AGENTCLI" ;;
   toolarge) block "$REASON_TOOLARGE" ;;
 esac
 
 # The body files the command names: only a regular file is opened (a named pipe or a device would hang the
-# guard), and only its last 200000 bytes are read.
+# guard), and only its last 200000 bytes are read. A named file that is missing, is not a regular file, is
+# not readable or is larger than that cannot be judged, so the call is blocked.
 for P in $FILES; do
-  [ -f "$P" ] && [ -r "$P" ] || continue
-  BODY=$(tail -c 200000 "$P" 2>/dev/null | tr 'A-Z' 'a-z')
+  [ -f "$P" ] && [ -r "$P" ] || block "$REASON_TOOLARGE"
+  BODY=$(tail -c 200001 "$P" 2>/dev/null | tr 'A-Z' 'a-z')
+  [ "${#BODY}" -le 200000 ] || block "$REASON_TOOLARGE"
   case $BODY in
     *'bht-reviewer head='* | *'qa-report'*) block "$REASON_VERDICT" ;;
     *addpullrequestreview* | *submitpullrequestreview*) block "$REASON_REVIEW" ;;

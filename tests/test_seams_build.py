@@ -253,7 +253,7 @@ class TheCodeHost(unittest.TestCase):
         # The reviewer returns the review and posts none (#99): the main session posts it with `post-review`.
         self.assertIn("the main session posts the review with `post-review` (it only comments: never approve and never ask for changes", reviewer)
         self.assertIn("One review per verdict", reviewer)
-        self.assertIn("its author is `trusted`", reviewer)
+        self.assertIn("its author is a trusted author or, when `reviewLogin` names an account", reviewer)
         self.assertIn("its last line is a marker", reviewer)
 
     def test_a_pull_request_targets_the_profiles_base_branch(self):

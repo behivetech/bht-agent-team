@@ -145,8 +145,47 @@ class BuildersPostNothing(unittest.TestCase):
 
     def test_a_merge_checks_the_review_login_like_counting_a_verdict_does(self):
         merge = (SEAMS / "code-host.md").read_text()
-        self.assertIn("when the profile's `reviewLogin` names an account, its author is exactly that login", merge)
         self.assertIn("a GitHub App's bot account is never `trusted`", SKILL)
+
+    def test_every_place_that_counts_a_verdict_words_the_author_rule_the_same_way(self):
+        phrase = "a trusted author or, when `reviewLogin` names an account, from exactly that login and then from no other, a trusted one included"
+        short = "a trusted author or, when `reviewLogin` names an account, exactly that login and then no other, a trusted one included"
+        merge = (SEAMS / "code-host.md").read_text()
+        self.assertIn("among the reviews from " + phrase, merge)
+        self.assertNotIn("among the reviews from a trusted author whose", merge)
+        self.assertIn("one from " + phrase, SKILL)
+        self.assertIn("its author is " + short, SKILL)
+        self.assertIn("review from " + phrase, (CORE / "skills" / "status" / "SKILL.md").read_text())
+        self.assertIn("its author is " + short, (CORE / "agents" / "reviewer.md").read_text())
+
+    def test_a_report_the_session_did_not_post_stops_a_run_only_when_it_is_complete_and_the_persons_message_lifts_it(self):
+        skill = (CORE / "skills" / "qa-release" / "SKILL.md").read_text()
+        agent = (CORE / "agents" / "qa.md").read_text()
+        status = (CORE / "skills" / "status" / "SKILL.md").read_text()
+        self.assertNotIn("(or `<!-- qa-report-incomplete -->`)", skill)
+        self.assertNotIn("`<!-- qa-report -->` or `<!-- qa-report-incomplete -->` on the PR) is **unverified**", agent)
+        for text in (skill, agent):
+            self.assertIn("incomplete report (`<!-- qa-report-incomplete -->`)", text)
+            self.assertIn("never trigger", text.replace("never triggers", "never trigger"))
+        self.assertIn("the person's own message in this session says to run QA again for this head", skill)
+        self.assertIn("the old report is left unedited and undeleted, and the new one is the one that counts", skill)
+        self.assertIn("the person's own message says to run QA again for this head", agent)
+        self.assertIn("the person's own message asking to run QA again for this head", status)
+
+    def test_no_status_table_has_an_agent_posting_a_verdict_or_a_label_or_opening_a_pull_request(self):
+        spec = (CORE / "skills" / "issue-spec" / "SKILL.md").read_text()
+        self.assertIn("`/work-issue` posts the reviewer's returned verdict", spec)
+        self.assertIn("`/qa-release`, from the `qa` agent's report", spec)
+        self.assertNotIn("the reviewer posts one updated verdict", spec)
+        self.assertNotIn("backend opens a contract PR", (CORE / "templates" / ".github" / "ISSUE_TEMPLATE" / "feature.yml").read_text())
+        self.assertNotIn("backend must open a contract PR", (CORE / "templates" / "labels.json").read_text())
+        self.assertNotIn("before the reviewer posts anything", (SEAMS / "codex-app.md").read_text())
+
+    def test_the_guard_lets_a_builder_run_ordinary_commands_that_only_say_gh(self):
+        # The shell test lives in tests/test_hooks.py; here the docs say which words are text and which are calls.
+        for text in ("here-document lines that feed", "the word after `gh` is not a `gh` command", "a `hooks.json` kept in any other folder, such as an app's own"):
+            self.assertIn(text, HOOKS_DOC)
+        self.assertIn("changes the hooks themselves", SKILL)
 
     def test_the_gh_hash_recipe_says_what_it_hashes(self):
         for name in ("github-tracker.md", "github-code-host.md"):
