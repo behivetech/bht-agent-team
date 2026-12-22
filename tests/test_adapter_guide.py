@@ -399,21 +399,21 @@ class SelfTest(unittest.TestCase):
     def test_the_http_method_form_is_a_request_not_a_shell_line_and_its_url_allows_an_ampersand_only_between_pairs(self):
         head = "- Access: the Jira connector\n\n## read-issue\n\n"
         for shell in self.shells():
-            for line in ("HEAD https://x.example/a", "PATCH https://x.example/a/{ref}", "GET https://x.example/a?k=v&k2={ref}", "DELETE https://x.example/a?k="):
+            for line in ("HEAD https://x.example/a", "PATCH https://x.example/a/{ref}", "GET https://x.example/a?k=v&k2={ref}", "DELETE https://x.example/a?k=", "GET https://x.example", "GET https://x.example:8443/a/b@c"):
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 0, (shell, line))
             for line in ("GET https://x.example/a&./evil", "GET https://x.example/a?k=v&./x", "GET https://x.example/a?k=v&sh", "GET https://x.example/a?k=v&", "GET https://x.example/a?k",
-                         "GET https://x.example/a;b", "GET https://x.example/a?k=v|x", "GET https://x.example/a?k=$x", "GET https://x.example/a b", "GET https://x.example/a?k=v&&k=w"):
+                         "GET https://x.example/a;b", "GET https://x.example/a?k=v|x", "GET https://x.example/a?k=$x", "GET https://x.example/a b", "GET https://x.example/a?k=v&&k=w", "GET https://user@x.example/a", "GET https://a@b", "GET https://{h}/a", "GET https://x.{h}/a", "GET https://x.example:{p}/a", "GET https://@x.example/a"):
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 1, (shell, line))
-        for needle in ("a request the session makes itself, never a shell line", "joined by `&`"):
+        for needle in ("a request the session makes itself, never a shell line", "joined by `&`", "URL-encoded by the session", "gh api --input"):
             self.assertIn(needle, ADAPTERS)
             self.assertIn(needle, SELF_TEST)
 
     def test_a_placeholder_after_a_flag_that_reads_name_at_file_follows_a_literal_name_equals(self):
         for shell in self.shells():
             for line in ("curl --data-urlencode {v} https://x.example/a", "curl -F {pair} https://x.example/a", "gh api -F {pair} x", "curl -d {v} https://x.example/a",
-                         "curl --data-urlencode={v} https://x.example/a", "curl -T {v} https://x.example/a", "gh api --field {pair} x", "curl -F {a}={b} https://x.example/a"):
+                         "curl --data-urlencode={v} https://x.example/a", "curl -T {v} https://x.example/a", "curl -sF {v} https://x.example/a", "curl -sd {v} https://x.example/a", "curl -sT {v} https://x.example/a", "curl -sK {v} https://x.example/a", "curl -sF={v} https://x.example/a", "gh api --field {pair} x", "curl -F {a}={b} https://x.example/a"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
-            for line in ("curl --data-urlencode name={v} https://x.example/a", "curl -F key={v} https://x.example/a", "gh api -F key={v} x", "gh api -f {v} x", "curl -d key=plain https://x.example/a"):
+            for line in ("curl --data-urlencode name={v} https://x.example/a", "curl -F key={v} https://x.example/a", "gh api -F key={v} x", "curl -sF key={v} https://x.example/a", "curl -s {v} https://x.example/a", "gh api -f {v} x", "curl -d key=plain https://x.example/a"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
             self.assertEqual(self.checks("arg '@file'", b"", shell)[0], 1, shell)
 
