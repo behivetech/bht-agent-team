@@ -99,6 +99,10 @@ class CommandsLiveInOnePlace(unittest.TestCase):
             body = body_of(markdown)
             for name in SERVER_NAMES:
                 found = [line for line in body.splitlines() if name in line and f"[{name}" not in line]
+                # The reviewer's provenance rule names the copied script by its path in a repo's copy, and the installer's
+                # substitutions (including the server tool prefix): it is about which bytes a file holds, not about which form an operation takes.
+                if rel == "agents/reviewer.md":
+                    found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line]
                 self.assertEqual(found, [], f"{rel}: {name} is one form of an operation; name the operation")
 
     def test_the_two_calls_that_are_not_operations_are_in_the_reference_too(self):
@@ -158,8 +162,8 @@ class TheGatesStayTheOwners(unittest.TestCase):
         self.assertIn("Every operation that writes a status (`set-status`, `create-issue`, `label-pull-request`) refuses a gate status", rules)
         self.assertIn("**The refusals belong to the operation, not to the implementation.**", rules)
         note = REFERENCE[1].read_text()
-        self.assertIn("The server's `issue_labels` refuses them itself. `gh` and the connector do not: with those forms the refusal is the "
-                      "caller's own check, made before the first command", note)
+        self.assertIn("The server's `issue_labels` refuses them itself, and so does `issue-labels.sh`, which is how the `gh` form writes every label "
+                      "(below). The connector does not: with it the refusal is the caller's own check, made before the first command", note)
 
     @unittest.skipUnless((EXTRAS / "mcp" / "src" / "guards.ts").exists(), "the server has moved out of this repo")
     def test_the_server_refuses_them_in_its_own_code(self):
@@ -381,7 +385,7 @@ class TheSkillShips(unittest.TestCase):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
         table = CORE[CORE.index("| File | What it holds |"):CORE.index("## Words used here")]
         self.assertEqual(sorted(re.findall(r"^\| `([a-z-]+\.md)` \|", table, re.M)), beside)
-        self.assertEqual(beside, ["adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
+        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")

@@ -297,13 +297,13 @@ const usesPrettier = (system, root) => {
  * { path, action, why?, content?, executable?, diff? } and action is one of
  * create | update | merge | remove | same | skip.
  */
-export const buildPlan = (system, root, { update = false, version }) => {
+export const buildPlan = (system, root, { update = false, version, source = { commit: null, tag: null } }) => {
   const recorded = readManifest(system, root)?.files ?? {};
   const read = (path) => (system.exists(join(root, path)) ? system.read(join(root, path)) : null);
   const entries = [];
   const owned = {};
 
-  for (const file of teamFiles()) {
+  for (const file of teamFiles(version)) {
     const current = read(file.path);
     if (current === null) {
       entries.push({ ...file, action: "create" });
@@ -391,13 +391,19 @@ export const buildPlan = (system, root, { update = false, version }) => {
     entries.push({ path, action: next === current ? "same" : "merge", content: next, why: current === null ? `new file, one line: ${line}` : `adds one line: ${line}`, created: current === null });
   }
 
-  const manifestText = `${JSON.stringify({ package: PACKAGE_NAME, version, files: owned }, null, 2)}\n`;
+  // Where the files came from: the plugin commit (and the tag on it, when there is one), so a repo that carries the copy can
+  // tell which commit of the plugin the bytes match, and a reviewer can check that commit is on main.
+  const recordedSource = { commit: source.commit ?? null, ...(source.tag ? { tag: source.tag } : {}) };
+  if (recordedSource.commit === null) {
+    notes.push(`This installer could not tell which commit of the plugin it was built from (its package.json has no gitHead, and it is not a clean checkout of the plugin repo), so ${MANIFEST} records "commit": null. A copy from a release that has a tag still passes the reviewer's provenance check by that tag; any other copy cannot. Run it from the published package, or from a clean checkout of the repo.`);
+  }
+  const manifestText = `${JSON.stringify({ package: PACKAGE_NAME, version, source: recordedSource, files: owned }, null, 2)}\n`;
   const currentManifest = read(MANIFEST);
   const foreign = currentManifest !== null && readManifest(system, root) === null;
   entries.push(
     foreign
       ? { path: MANIFEST, action: "skip", why: "already there and not the team's own; never overwritten" }
-      : { path: MANIFEST, action: currentManifest === manifestText ? "same" : currentManifest === null ? "create" : "update", content: manifestText, why: "the copied release and the files the team owns" },
+      : { path: MANIFEST, action: currentManifest === manifestText ? "same" : currentManifest === null ? "create" : "update", content: manifestText, why: "the copied release, the plugin commit it was copied from, and the files the team owns" },
   );
   return { entries, version, notes: [...new Set(notes)], left, dirs: migration?.dirs ?? [] };
 };

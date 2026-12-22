@@ -159,6 +159,8 @@ class RepoCommands(unittest.TestCase):
             "skills/setup-project/questions.md": {"reasoned suggestion"},
             "skills/setup-project/repo-setup.md": {"reasoned suggestion", "every manager named"},
             "skills/setup-project/SKILL.md": {"every manager named"},
+            "skills/seams/adapters.md": {"every manager named"},
+            "skills/seams/adapter-self-test.md": {"every manager named"},
             "skills/setup-project/upgrade.md": {"example profile"},
             "skills/setup-guides/guides/cloud-environment.md": {"every manager named"},
             "skills/setup-guides/guides/dev-tools.md": {"reasoned suggestion", "every manager named"},

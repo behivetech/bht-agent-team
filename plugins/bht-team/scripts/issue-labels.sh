@@ -3,6 +3,13 @@
 # rejects GraphQL (which `gh issue edit` uses).
 #
 # Usage: issue-labels.sh <issue> [--repo owner/name] [--remove <label>]... [--add <label>]...
+#        issue-labels.sh --check [--repo owner/name] [--add <label>]...
+#
+# This is how the `gh` form of the seams skill writes labels (set-status, label-pull-request, and the
+# labels of create-issue and update-issue), never a raw `gh api` call: the refusals below are made here, by
+# the tool, and not left to the caller's memory. `--check` makes every refusal and touches nothing, so
+# create-issue can run it before the issue exists (an issue is never created with a label this script
+# would refuse).
 #
 # It refuses what the MCP `issue_labels` tool and server refuse:
 # - the human-only gate labels (design-approved, contract-approved: the owner's to change), in either
@@ -16,7 +23,9 @@ set -eu
 export LC_ALL=C
 die() { echo "issue-labels.sh: $*" >&2; exit "${2:-2}"; }
 
-N="${1:?usage: issue-labels.sh <issue> [--repo owner/name] [--remove l]... [--add l]...}"; shift
+N="${1:?usage: issue-labels.sh <issue>|--check [--repo owner/name] [--remove l]... [--add l]...}"; shift
+CHECK=''
+if [ "$N" = --check ]; then CHECK=1; N=0; fi
 [[ $N =~ ^[0-9]+$ ]] || die "the issue must be a number, not '$N'"
 REPO=''
 ADD=(); REMOVE=()
@@ -74,6 +83,9 @@ for l in ${ADD[@]+"${ADD[@]}"} ${REMOVE[@]+"${REMOVE[@]}"}; do
     [ "$key" = "$(lower "$g")" ] && die "refusing '$l': it is a human-only gate label, the owner's to change." 3
   done
 done
+
+# --check stops here: every refusal above has been made, and nothing has been written.
+[ -z "$CHECK" ] || { echo "issue-labels.sh: these labels are accepted"; exit 0; }
 
 encode() {
   local s="$1" out='' c i

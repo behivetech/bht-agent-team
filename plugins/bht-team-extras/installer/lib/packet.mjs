@@ -15,7 +15,7 @@ export const HOOK_FACTS = {
     network: "None",
   },
   "guard-lint-config.sh": {
-    does: `Once the repo is set up for the team (${PROFILE} exists), blocks edits to lint and formatter config, so an agent can't loosen a rule to get green. Before that it does nothing`,
+    does: `Once the repo is set up for the team (${PROFILE} exists), blocks edits to lint and formatter config, and to ${PROFILE} itself (its \`commands.lintFile\` is a command the lint hook runs), so an agent can't loosen a rule to get green. Before that it does nothing`,
     reads: `The path of the file about to be edited (from the hook input), whether ${PROFILE} exists, and \`BHT_ALLOW_LINT_CONFIG\` (set to 1, it lifts the guard on purpose)`,
     writes: LOG,
     network: "None",
@@ -27,8 +27,8 @@ export const HOOK_FACTS = {
     network: "None",
   },
   "lint-on-write.sh": {
-    does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. With no profile or no such command it does nothing`,
-    reads: `The path of the file just written (from the hook input) and ${PROFILE}`,
+    does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. It runs the command only from a profile that git has committed and that is unchanged from HEAD, and not when ${PROFILE} or \`.claude\` is a symlink or git is missing (it logs one line and runs nothing). With no profile or no such command it does nothing`,
+    reads: `The path of the file just written (from the hook input), ${PROFILE} and its committed copy (read with local \`git\` commands: \`rev-parse\`, \`hash-object\`, \`cat-file\`)`,
     writes: `${LOG}. Runs the command the profile names, from the repo's root folder, with the file's path as one argument; the hook itself changes no files`,
     network: "None of its own (the repo's lint command runs locally)",
   },
@@ -93,6 +93,6 @@ export const prBody = ({ plan, labelsCreated = [], labelsReused = [] }) => {
     `Revert this commit. To also remove the labels init created, delete them under Issues > Labels. The per-computer marker of the welcome lives in \`~/.claude/bht-team/\` and can be deleted.`,
     "",
     "### After merging",
-    `Run \`npx ${PACKAGE_NAME} verify\`, then follow \`${NS}/GETTING-STARTED.md\`.`,
+    `Run \`npx ${PACKAGE_NAME}@${plan.version} verify\`, then follow \`${NS}/GETTING-STARTED.md\`.`,
   ].join("\n");
 };
