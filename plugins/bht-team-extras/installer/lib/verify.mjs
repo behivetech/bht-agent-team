@@ -18,7 +18,7 @@ import { AGENTS_DIR, HOOK_RUNNER, IMPORT_LINE, LOG_DIR, NS, PACKAGE_NAME, SKILL_
  * one that refuses it. Both commands are shell built-ins, so the check needs no linter. `passing` also
  * gets a copy of run-hook.sh with no hook script beside it, which is what a broken copy looks like.
  * The lint hook runs a profile's command only when it matches the profile on the base branch as git has it fetched
- * (refs/remotes/origin/HEAD, else origin/main), so each stand-in is a one-commit git repo of its own whose
+ * (refs/remotes/origin/HEAD, which must be there: nothing is guessed), so each stand-in is a one-commit git repo of its own whose
  * remote-tracking refs are made by hand: no remote is added and nothing is fetched.
  *
  * The stand-ins are built in a folder made fresh under the computer's temp folder, never inside the repo

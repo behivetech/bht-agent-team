@@ -133,13 +133,13 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
     def test_the_docs_state_the_new_boundary(self):
         hooks = (ROOT / "docs" / "hooks.md").read_text()
         for phrase in ("The project's own `.claude/bht-profile.json` counts as lint config too",
-                       "reads the command from the profile on the **base branch**, as this repo has it fetched",
-                       "`refs/remotes/origin/HEAD`), else `origin/main`, else `origin/master`", "names another `branches.base`",
+                       "ties the command's **text** to the profile on the **base branch**, as this repo has it fetched",
+                       "`refs/remotes/origin/HEAD`", "git remote set-head origin --auto", "GIT_NO_LAZY_FETCH=1", "`safe.bareRepository=explicit`", "The linter, its configuration", "names another `branches.base`",
                        "a profile that is a symlink (or a `.claude` folder that is one)", "a profile that differs from the base branch's",
-                       "no remote or no fetched base branch", "no profile on the base branch", "no `git` on the computer", "logs one line that says why",
+                       "no remote or no recorded default branch", "no profile on the base branch", "no `git` on the computer", "logs one line that says why",
                        "takes effect only after it is merged on the base branch and fetched",
-                       "a profile rewritten by a shell command is not the committed one",
-                       "an agent with Bash can run `git update-ref refs/remotes/origin/main <commit>`", "not a wall against an agent with a shell",
+                       "a profile rewritten by a shell command is not the base branch's",
+                       "An agent with Bash can run `git update-ref refs/remotes/origin/main <commit>`", "not a wall against an agent with a shell",
                        "ignores replace refs (`--no-replace-objects`)", "line endings aside", "set `BHT_ALLOW_LINT_CONFIG=1` and restart Claude Code, or save the profile setup shows yourself"):
             self.assertIn(phrase, hooks, phrase)
         self.assertNotIn("the hook trusts `HEAD` of the checked-out branch", hooks)
@@ -159,7 +159,7 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
 
     def test_the_scripts_carry_the_checks(self):
         lint = (CORE / "scripts" / "lint-on-write.sh").read_text()
-        for phrase in ('-L "$BHT_ROOT/.claude"', "command -v git", "--no-replace-objects", "GIT_REPLACE_REF_BASE", "GIT_CONFIG_COUNT", "rev-parse --verify --quiet", "cat-file blob", "symbolic-ref --quiet", "refs/remotes/origin/master", "tr -d '\\r'", "differs from the base branch"):
+        for phrase in ('-L "$BHT_ROOT/.claude"', "command -v git", "--no-replace-objects", "GIT_REPLACE_REF_BASE", "GIT_CONFIG_COUNT", "rev-parse --verify --quiet", "cat-file blob", "symbolic-ref --quiet", "show-ref --verify --hash", "for-each-ref", "safe.bareRepository=explicit", "GIT_NO_LAZY_FETCH=1", "git remote set-head origin --auto", "tr -d '\\r'", "differs from the base branch"):
             self.assertIn(phrase, lint, phrase)
         self.assertIn(".claude/bht-profile.json) return 0", (CORE / "scripts" / "guard-lint-config.sh").read_text())
 

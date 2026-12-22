@@ -14,8 +14,9 @@
 #   other hooks fail open: one line on stderr and in the log, and the action goes through, because a
 #   hook that can only break must not stop the work. In a repo with no .claude/bht-profile.json
 #   nothing blocks.
-# - Nothing is logged through a symlink: when the logs folder or hooks.log is one, the line is not written
-#   and one line on stderr says so.
+# - Nothing is logged through a link: the logs folder must resolve (physically) to the project's own
+#   .claude/bht/logs, and hooks.log must not be a symlink or have a second hard link; otherwise the line is not
+#   written and one line on stderr says so.
 # - A log that cannot be written is said once on stderr and stops nothing. After a block the log line
 #   is written in the background, once the block is final, and a failure to write it is not said.
 #
@@ -65,14 +66,39 @@ read_fields() {
   case $bht_fields in *"$TAB"*"$TAB"*) FIELDS=$bht_fields ;; esac
 }
 
+# Where a log line may go: the logs folder, resolved physically (every link followed), must be the project's own
+# .claude/bht/logs (the project is CLAUDE_PROJECT_DIR when Claude Code set it, else the folders above this script), and
+# hooks.log must not be a symlink or have a second hard link. A committed link there could otherwise send the write anywhere.
+# What this does not close: a link swapped in between this check and the append (a race), which needs a second process
+# at the right moment; docs/hooks.md says so.
+log_target_ok() {
+  [ -L "$LOGS" ] && return 1
+  mkdir -p "$LOGS" 2>/dev/null || return 2
+  bht_logs=$(CDPATH='' cd -P -- "$LOGS" 2>/dev/null && pwd -P) || return 1
+  bht_proj=${CLAUDE_PROJECT_DIR:-$HERE/../../..}
+  bht_proj=$(CDPATH='' cd -P -- "$bht_proj" 2>/dev/null && pwd -P) || return 1
+  [ "$bht_logs" = "$bht_proj/.claude/bht/logs" ] || return 1
+  [ -L "$LOG" ] && return 1
+  if [ -e "$LOG" ]; then
+    bht_ls=$(ls -ld "$LOG" 2>/dev/null) || return 1
+    set -- $bht_ls
+    [ "${2:-1}" = 1 ] || return 1
+  fi
+  return 0
+}
+
 log_line() {
   read_fields
-  # A logs folder or a log file that is a symlink (a committed one can point anywhere) is never written through.
-  if [ -L "$LOGS" ] || [ -L "$LOG" ]; then
-    printf '%s\n' "bht-team hook ${NAME:-run-hook}: .claude/bht/logs or hooks.log is a symlink, so nothing was logged" >&2
-    return 0
-  fi
-  mkdir -p "$LOGS" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\n' \
+  log_target_ok
+  case $? in
+    0) ;;
+    2) printf '%s\n' "bht-team hook ${NAME:-run-hook}: could not write the log .claude/bht/logs/hooks.log" >&2; return 0 ;;
+    *)
+      printf '%s\n' "bht-team hook ${NAME:-run-hook}: .claude/bht/logs or hooks.log is a symlink, has a second hard link or lies outside the project's .claude/bht, so nothing was logged" >&2
+      return 0
+      ;;
+  esac
+  printf '%s\t%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NAME" "$FIELDS" "$1" "$2" >>"$LOG" 2>/dev/null ||
     printf '%s\n' "bht-team hook ${NAME:-run-hook}: could not write the log .claude/bht/logs/hooks.log" >&2
 }
