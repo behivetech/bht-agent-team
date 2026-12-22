@@ -192,14 +192,14 @@ class Wiring(HookCase):
             self.assertEqual(sorted(group), ["hooks", "matcher"], name)
             # Only letters and "|": Claude Code then compares each name exactly, with no pattern. The subagent
             # guard is the one exception: it also watches the GitHub tools of any MCP server, by a pattern.
-            self.assertRegex(group["matcher"], r"^[A-Za-z]+(\|[A-Za-z]+)*$|^Bash\|mcp__\.\*\(github\|bht-cli\)\.\*$", name)
+            self.assertRegex(group["matcher"], r"^[A-Za-z]+(\|[A-Za-z]+)*$|^Bash\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__\.\*\(.+\)\.\*$", name)
             self.assertLessEqual(set(hook), {"type", "command", "timeout", "statusMessage"}, name)
             self.assertEqual(hook["type"], "command")
             self.assertIsInstance(hook["timeout"], int)
             # The shell form, with the placeholder inside double quotes so a folder with a space stays one word.
             self.assertRegex(hook["command"], r'^sh "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[\w.-]+\.sh"$')
         self.assertEqual([g["matcher"] for g in self.config["hooks"]["SessionStart"]], ["startup"])
-        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PreToolUse"]], ["Edit|Write|MultiEdit", "Bash|mcp__.*(github|bht-cli).*"])
+        self.assertEqual([g["matcher"] for g in self.config["hooks"]["PreToolUse"]], ["Edit|Write|MultiEdit", "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*([Gg][Ii][Tt][Hh][Uu][Bb]|[Bb][Hh][Tt]-[Cc][Ll][Ii]).*"])
         self.assertEqual([g["matcher"] for g in self.config["hooks"]["PostToolUse"]], ["Edit|Write|MultiEdit", "Bash"])
 
     def test_each_hook_is_a_posix_script_that_is_there_and_has_a_test(self):
@@ -912,6 +912,123 @@ class SubagentGuard(HookCase):
         self.assertEqual(result.returncode, 2, result.err)
         self.assertIn("Blocked by the bht-team subagent guard", result.err)
         self.assertSilent(run("run-hook.sh", event("Bash", {"command": "gh pr review 5"}), project=copy.root, scripts=copy.scripts, args=("guard-subagent-posts.sh",)))
+
+    # --- the fix round after review of #116 -----------------------------------------------------------------
+
+    def test_a_builder_is_known_by_every_spelling_of_its_name(self):
+        # The installer copies the agents as bht-backend and bht-frontend (installer/lib/team.mjs).
+        team = (EXTRAS / "installer" / "lib" / "team.mjs").read_text()
+        self.assertIn('SKILL_PREFIX = "bht-"', team)
+        for agent in ("backend", "frontend", "bht-backend", "bht-frontend", "bht-team:backend", "bht-team:bht-frontend", "Backend", "BHT-Frontend", "BHT-Team:Backend"):
+            self.assertRefused(self.call("gh pr comment 5 -b hi", agent=agent), "builder", agent)
+            tool = "mcp__plugin_bht-team-extras_bht-cli__issue_comment"
+            self.assertRefused(self.call({"number": 5, "body": "hi"}, agent=agent, tool=tool), "builder", agent)
+            self.assertRefused(self.call({"number": 5, "body": "hi"}, agent=agent, tool="mcp__bht-cli__issue_comment"), "builder", agent)
+        for agent in ("reviewer", "bht-reviewer", "bht-team:qa"):
+            self.assertSilent(self.call("gh pr comment 5 -b hi", agent=agent), agent)
+
+    def test_every_wrapper_in_front_of_gh_is_seen_through(self):
+        for command in ["timeout 60 gh pr comment 5 -b x", "nice -n 5 gh pr comment 5 -b x", "env -u X gh pr comment 5 -b x", "sudo -u root gh pr comment 5 -b x",
+                        "echo 5 | xargs -n 1 gh pr comment", "gh pr \\\ncomment 5 -b x", "stdbuf -oL gh pr comment 5", "exec gh pr comment 5", "time gh pr comment 5",
+                        "sh -c 'gh issue comment 5 -b x'", 'bash -c "echo hi; gh pr merge 5"', "FOO=1 command gh pr comment 5", "nohup gh pr ready 5",
+                        "timeout 5 sh -c 'timeout 5 gh pr close 5'"]:
+            self.assertRefused(self.call(command, agent="backend"), "builder", command)
+        for command in ["timeout 60 gh pr review 5", "nice -n 5 gh pr review 5", "env -u X gh pr review 5", "sudo -u root gh pr review 5",
+                        "echo 5 | xargs -n 1 gh pr review", "gh pr \\\nreview 5", "timeout 5 sh -c 'timeout 5 gh pr review 5'"]:
+            self.assertRefused(self.call(command, agent="reviewer"), "review", command)
+
+    def test_a_gh_alias_is_refused_for_every_subagent(self):
+        for command in ["gh alias set x 'pr review'", "gh alias import f.yml", "gh alias delete x", "timeout 5 gh alias set y 'pr comment'"]:
+            for agent in ("backend", "reviewer", "ux"):
+                result = self.call(command, agent=agent)
+                self.assertEqual(result.returncode, 2, command)
+                self.assertIn("gh alias", result.err, command)
+
+    def test_a_builder_reads_through_gh_api_and_never_from_a_file(self):
+        for command in ["gh api graphql -F query=@q.graphql", "gh api graphql -f query=@q.graphql", "gh api graphql --input q.json", "gh api repos/o/r/issues/5 --input -",
+                        "gh api repos/o/r/issues/5 -F body=@x.md", "gh api graphql -f query=\"$Q\"", "gh api graphql -f query='mutation { x }'",
+                        "gh api graphql -f query=@- < q.graphql", "gh api -X GET repos/o/r/issues/5 --input x.json"]:
+            self.assertRefused(self.call(command, agent="backend"), "builder", command)
+        for command in ["gh api graphql -f query='query { viewer { login } }'", "gh api repos/o/r/pulls/5/comments --paginate"]:
+            self.assertSilent(self.call(command, agent="frontend"), command)
+
+    def test_a_search_a_clone_and_a_commit_message_are_not_calls(self):
+        for command in ["rg 'api.github.com' docs", "grep -rn api.github.com POST .", "gh repo clone o/r", "git commit -m 'gh pr review is refused'", "echo gh pr create",
+                        "grep -rn 'gh api -X POST' docs"]:
+            self.assertSilent(self.call(command, agent="backend"), command)
+            self.assertSilent(self.call(command, agent="reviewer"), command)
+
+    def test_a_builder_starts_no_other_agent_from_the_shell(self):
+        for command in ["claude -p 'x'", "timeout 60 claude -p x", "env X=1 claude --print x", "sh -c 'claude -p x'", "codex exec x", "/usr/local/bin/claude -p x", "echo x | xargs -n 1 claude -p"]:
+            result = self.call(command, agent="backend")
+            self.assertEqual(result.returncode, 2, command)
+            self.assertIn("another agent", result.err, command)
+        self.assertSilent(self.call("grep -rn claude docs", agent="backend"))
+        self.assertSilent(self.call("ls .claude", agent="backend"))
+        self.assertSilent(self.call("claude -p x", agent="reviewer"))
+
+    def test_a_body_file_that_is_a_named_pipe_is_never_opened(self):
+        fifo = os.path.join(WORK, "body.fifo")
+        if not os.path.exists(fifo):
+            os.mkfifo(fifo)
+        started = time.monotonic()
+        result = self.call(f"gh api -X POST repos/o/r/issues/5/comments -F body=@{fifo}", agent="reviewer")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertSilent(result)
+        result = self.call(f"gh pr comment 5 --body-file {fifo}", agent="reviewer")
+        self.assertSilent(result)
+        self.assertRefused(self.call(f"gh pr comment 5 --body-file {fifo}", agent="backend"), "builder")
+
+    def test_a_body_file_with_a_review_mutation_is_refused(self):
+        body = tempfile.mkdtemp(dir=WORK)
+        pathlib.Path(body, "q.graphql").write_text("mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { pullRequestReview { id } } }")
+        self.assertRefused(self.call(f"gh api graphql -F query=@{body}/q.graphql", agent="reviewer"), "review")
+
+    def test_a_command_too_large_or_too_tangled_is_refused_and_is_quick(self):
+        for command in ["sh -c " * 12000 + "true", "gh pr view 1 " * 400, "; ".join(["gh pr view 1"] * 3000), "x " * 30000]:
+            started = time.monotonic()
+            result = self.call(command, agent="backend")
+            self.assertLess(time.monotonic() - started, 8, command[:30])
+            self.assertEqual(result.returncode, 2, command[:30])
+            self.assertIn("too large or too tangled", result.err, command[:30])
+        # An ordinary long command still passes.
+        self.assertSilent(self.call("echo " + "word " * 500, agent="backend"))
+
+    def test_a_builder_may_use_only_reads_on_a_github_like_server(self):
+        reads = [("mcp__claude_ai_github__get_me", {}), ("mcp__claude_ai_github__list_issues", {}), ("mcp__claude_ai_github__search_code", {"q": "x"}),
+                 ("mcp__claude_ai_github__issue_read", {"issue_number": 5}), ("mcp__claude_ai_github__pull_request_read", {}),
+                 ("mcp__plugin_bht-team-extras_bht-cli__thread_read", {"number": 5}), ("mcp__plugin_bht-team-extras_bht-cli__pr_diff", {}),
+                 ("mcp__bht-cli__pr_context", {}), ("mcp__bht-cli__repo_profile", {}), ("mcp__figma__get_design_context", {}), ("mcp__claude_ai_Figma__use_figma", {})]
+        for tool, args in reads:
+            self.assertSilent(self.call(args, agent="frontend", tool=tool), tool)
+        writes = ["mcp__github__create_issue", "mcp__GitHub__add_labels", "mcp__github__run_workflow", "mcp__claude_ai_GitHub__dispatch_workflow",
+                  "mcp__claude_ai_github__add_issue_comment", "mcp__claude_ai_github__star_repository", "mcp__plugin_bht-team-extras_bht-cli__issue_comment",
+                  "mcp__bht-cli__post_review", "mcp__Github__Create_Or_Update_File", "mcp__github-enterprise__update_issue"]
+        for tool in writes:
+            result = self.call({"number": 5, "body": "x"}, agent="backend", tool=tool)
+            self.assertEqual(result.returncode, 2, tool)
+        # The reviewer's tools are unchanged by the builder's allowlist.
+        self.assertSilent(self.call({"number": 5, "body": "x"}, agent="reviewer", tool="mcp__github__create_issue"))
+        self.assertRefused(self.call({"number": 5}, agent="reviewer", tool="mcp__GitHub__Pull_Request_Review_Write"), "review")
+
+    def test_the_matcher_reads_a_server_name_without_regard_to_case(self):
+        matcher = json.loads((CORE / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"][1]["matcher"]
+        for tool in ("Bash", "Edit", "Write", "MultiEdit", "mcp__github__x", "mcp__GitHub__x", "mcp__claude_ai_GITHUB__x", "mcp__plugin_bht-team-extras_bht-cli__x", "mcp__BHT-CLI__x"):
+            self.assertRegex(tool, f"^(?:{matcher})$", tool)
+        self.assertNotRegex("mcp__figma__get_design_context", f"^(?:{matcher})$")
+
+    def test_a_builder_may_not_edit_the_files_that_run_the_guard(self):
+        for name in ("guard-subagent-posts.sh", "_hook-lib.sh", "run-hook.sh", "hooks.json", "plugins/bht-team/hooks/hooks.json", ".claude/bht/scripts/_hook-lib.sh",
+                     "/repo/.claude/settings.json", ".claude/settings.local.json"):
+            for tool in ("Edit", "Write", "MultiEdit"):
+                result = self.call({"file_path": name, "content": "x"}, agent="backend", tool=tool)
+                self.assertEqual(result.returncode, 2, f"{tool} {name}")
+                self.assertIn("switch the guard off", result.err, name)
+        for name in ("src/app.ts", "settings.json", "docs/hooks.md", "hooks.jsonl"):
+            self.assertSilent(self.call({"file_path": name, "content": "x"}, agent="backend", tool="Write"), name)
+        # Not a builder, and not a subagent: untouched.
+        self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent="ux", tool="Write"))
+        self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent=None, tool="Write"))
 
 
 class Lint(HookCase):

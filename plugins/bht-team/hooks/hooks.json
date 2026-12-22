@@ -26,7 +26,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__.*(github|bht-cli).*",
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*([Gg][Ii][Tt][Hh][Uu][Bb]|[Bb][Hh][Tt]-[Cc][Ll][Ii]).*",
         "hooks": [
           {
             "type": "command",

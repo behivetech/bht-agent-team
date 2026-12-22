@@ -50,6 +50,10 @@ esac
 REASON_REVIEW='a subagent does not post a review or a verdict. Return the review text to the main session: it posts the review itself and keeps its id, and a review it did not post itself is not a verdict the flow counts (work-issue, "The closing review").'
 REASON_VERDICT='a subagent does not post a comment that carries a verdict marker (bht-reviewer head=, qa-report). Return the text to the main session, which posts it (work-issue, "The closing review").'
 REASON_GATE='a subagent never adds or removes a gate label (design-approved, contract-approved) or a QA verdict label (qa-passed, qa-failed). The owner opens a gate; the main session sets a QA verdict from the report you return. Ask the owner.'
+REASON_ALIAS='a subagent does not define, import or change a gh alias: an alias can hide a command this guard refuses.'
+REASON_AGENTCLI='a builder does not start another agent (claude, codex, gemini, aider and the like) from the shell: it would act with the same GitHub sign-in outside this guard.'
+REASON_TOOLARGE='this command is too large or too tangled for the guard to judge within its time limit, and a guard that times out lets the call through, so it blocks. Split it, or write a file with the Write tool.'
+REASON_SELFEDIT='a builder does not edit the files that run or wire this guard (guard-subagent-posts.sh, _hook-lib.sh, run-hook.sh, hooks.json) or a Claude Code settings file: that would switch the guard off. Ask the owner.'
 REASON_BUILDER='a builder (backend, frontend) posts nothing on GitHub in any mode: no comment, review, label, issue or pull request change, and no edit of an issue or pull request body. Return what you would post; the main session posts it from what you return (work-issue, "Launch the agent").'
 
 [ -r "$HERE/_hook-lib.sh" ] || block 'its helper file _hook-lib.sh is missing, so it cannot read this subagent'"'"'s tool call and blocks to be safe.'
@@ -66,10 +70,15 @@ esac
 
 # A builder is backend or frontend, with or without the plugin's name before it. An agent type that
 # is missing or unreadable is treated as a builder: the strict reading is the safe one.
+# The name is read without case, without any `plugin:` prefix and without the `bht-` prefix the
+# installer's copy of an agent carries (`bht-backend`), so each spelling of the two builders is one.
 BUILDER=1
 if bht_json_get agent_type; then
-  case $BHT_VALUE in
-    backend | frontend | *:backend | *:frontend) BUILDER=1 ;;
+  TYPE=$(printf '%s' "$BHT_VALUE" | tr 'A-Z' 'a-z')
+  TYPE=${TYPE##*:}
+  TYPE=${TYPE#bht-}
+  case $TYPE in
+    backend | frontend) BUILDER=1 ;;
     '') BUILDER=1 ;;
     *) BUILDER=0 ;;
   esac
@@ -81,33 +90,56 @@ fi
 bht_json_get tool_name || block "$UNREADABLE"
 TOOL=$BHT_VALUE
 
+# --- a file edit: a builder may not switch the guard off -------------------------------------------------
+case $TOOL in
+  Edit | Write | MultiEdit | NotebookEdit)
+    [ "$BUILDER" = 1 ] || exit 0
+    bht_json_get tool_input.file_path || bht_json_get tool_input.notebook_path || exit 0
+    FILE=$BHT_VALUE
+    FBASE=$(printf '%s' "${FILE##*/}" | tr 'A-Z' 'a-z')
+    case $FBASE in
+      guard-subagent-posts.sh | _hook-lib.sh | run-hook.sh | hooks.json) block "$REASON_SELFEDIT" ;;
+      settings.json | settings.local.json)
+        case $FILE in */.claude/* | .claude/*) block "$REASON_SELFEDIT" ;; esac
+        ;;
+    esac
+    exit 0
+    ;;
+esac
+
 # --- a GitHub tool of an MCP server -----------------------------------------------------------------
+# The server and the tool are read without case. A builder's tools on a server whose name holds github
+# or bht-cli are an allowlist of reads: any other tool there is refused, so a tool the list below never
+# heard of (an older or a newer write tool, a label or a workflow tool) is refused too.
 case $TOOL in
   mcp__*)
-    NAME=${TOOL##*__}
+    REST=${TOOL#mcp__}
+    SERVER=$(printf '%s' "${REST%%__*}" | tr 'A-Z' 'a-z')
+    NAME=$(printf '%s' "${TOOL##*__}" | tr 'A-Z' 'a-z')
     case $NAME in
-      post_review | pull_request_review_write | add_comment_to_pending_review | create_pending_pull_request_review | submit_pending_pull_request_review)
+      post_review | pull_request_review_write | add_comment_to_pending_review | create_pending_pull_request_review | submit_pending_pull_request_review | \
+        create_pull_request_review | submit_pull_request_review)
         block "$REASON_REVIEW"
         ;;
     esac
     if [ "$BUILDER" = 1 ]; then
-      case $NAME in
-        issue_comment | issue_labels | codex_review | project_add_item | project_set_field | add_issue_comment | add_reply_to_pull_request_comment | \
-          update_issue_comment | issue_write | sub_issue_write | update_issue_status | create_pull_request | update_pull_request | update_pull_request_branch | \
-          merge_pull_request | request_copilot_review | push_files | create_or_update_file | delete_file | create_branch | create_repository | \
-          fork_repository | delete_repository)
-          block "$REASON_BUILDER"
+      case $SERVER in
+        *github* | *bht-cli*)
+          case $NAME in
+            get_* | list_* | search_* | issue_read | pull_request_read | pr_context | pr_diff | thread_read | issue_list | github_get | repo_profile | codex_budget) ;;
+            *) block "$REASON_BUILDER" ;;
+          esac
           ;;
       esac
     fi
     LOW=$(printf '%s' "$BHT_INPUT" | tr 'A-Z' 'a-z')
     case $NAME in
-      issue_comment | add_issue_comment | add_reply_to_pull_request_comment | update_issue_comment)
+      issue_comment | add_issue_comment | add_reply_to_pull_request_comment | update_issue_comment | create_issue_comment)
         case $LOW in
           *'bht-reviewer head='* | *'qa-report'*) block "$REASON_VERDICT" ;;
         esac
         ;;
-      issue_labels | issue_write | update_issue_status | update_pull_request | project_set_field)
+      issue_labels | issue_write | update_issue_status | update_pull_request | project_set_field | add_labels | add_label | set_labels | create_issue | update_issue)
         case $LOW in
           *design-approved* | *contract-approved* | *qa-passed* | *qa-failed*) block "$REASON_GATE" ;;
         esac
@@ -140,19 +172,13 @@ function gate_in(s,    g) {
   return 0
 }
 
-# A body file the segment names: a gate for the marker test, read as far as 400 lines.
-function file_has_marker(path,    line, n, hit) {
+# A body file the segment names. awk never opens it (a named pipe or a device would hang it): it only
+# records the path, and the shell reads the file after awk is done, when it is a regular file.
+function file_has_marker(path) {
   if (path == "" || path == "-" || index(path, "/dev/") == 1 || index(path, "/proc/") == 1) return 0
   if (substr(path, 1, 1) != "/" && cwd != "") path = cwd "/" path
-  hit = 0
-  n = 0
-  while (n < 400 && (getline line < path) > 0) {
-    n++
-    line = tolower(line)
-    if (index(line, "bht-reviewer head=") || index(line, "qa-report")) { hit = 1; break }
-  }
-  close(path)
-  return hit
+  if (!(path in FILES) && NFILES < 20) { FILES[path] = 1; NFILES++ }
+  return 0
 }
 
 function body_file_marker(a, b,    k, w, cand, p) {
@@ -187,16 +213,19 @@ function is_write_method(m) { return m == "POST" || m == "PUT" || m == "PATCH" |
 function deny(code) { print code; DONE = 1; exit }
 
 # One gh call, its words W[a..b] (the words after gh).
-function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes, key) {
+function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes, key, fileinput, dyn) {
   j = a
   while (j <= b && substr(W[j], 1, 1) == "-") { if (W[j] == "-R" || W[j] == "--repo" || W[j] == "--hostname") j++; j++ }
   group = (j <= b) ? W[j] : ""
+  GHN++
+  if (GHN > 50) deny("toolarge")
+  if (group == "alias") deny("alias")
   v = j + 1
   while (v <= b && substr(W[v], 1, 1) == "-") { if (W[v] == "-R" || W[v] == "--repo") v++; v++ }
   verb = (v <= b) ? W[v] : ""
   if (group == "pr" && verb == "review") deny("review")
   if (group == "api") {
-    m = ""; field = 0; rev = 0; gql = 0
+    m = ""; field = 0; rev = 0; gql = 0; fileinput = 0; dyn = 0
     for (k = a; k <= b; k++) {
       w = W[k]
       if (w == "-X" || w == "--method") m = toupper(W[k + 1])
@@ -205,15 +234,21 @@ function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes
       if (w ~ /^-[fF]/ || w ~ /^--(field|raw-field|input)/) field = 1
       if (index(tolower(w), "/reviews")) rev = 1
       if (w == "graphql" || w ~ /\/graphql$/) gql = 1
+      if (w ~ /^--input/ || w == "@-" || index(w, "=@") > 0) fileinput = 1
+      if (k > a && W[k - 1] ~ /^(-[fF]|--field|--raw-field)$/ && substr(w, 1, 1) == "@") fileinput = 1
+      if (index(w, "$") > 0) dyn = 1
     }
     writes = is_write_method(m) || (m == "" && field)
-    if (gql) writes = MUTATION
+    if (gql) writes = MUTATION || fileinput
     if (writes) {
       if (rev || (gql && REVMUT)) deny("review")
       if (label_hit(a, b) || LABELLINE) deny("gate")
       if (MARKER || body_file_marker(a, b)) deny("verdict")
       if (BUILDER) deny("builder")
     }
+    # A builder reads through gh api: no body or query from a file or from standard input, and a GraphQL
+    # call only when its text is written out in the command and is no mutation.
+    if (BUILDER && (fileinput || (gql && dyn))) deny("builder")
     return
   }
   if (verb == "comment" && (group == "pr" || group == "issue") && (MARKER || body_file_marker(a, b))) deny("verdict")
@@ -224,47 +259,67 @@ function analyze_gh(a, b,    j, v, group, verb, k, w, m, field, rev, gql, writes
   if (BUILDER && group != "" && substr(group, 1, 1) != "-" && !((group ":" verb) in READ) && !((group ":*") in READ)) deny("builder")
 }
 
-function analyze_segment(a, b,    i, w, inpre, base, k, j) {
+function analyze_segment(a, b,    i, w, inpre, base, k, j, safe, textual, host, nb) {
   i = a
   inpre = 0
   while (i <= b) {
     w = W[i]
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { i++; continue }
     if (w in PRE) { inpre = 1; i++; continue }
-    if (inpre && substr(w, 1, 1) == "-") { i++; continue }
+    if (inpre && (substr(w, 1, 1) == "-" || w ~ /^[0-9]+$/)) { i++; continue }
     break
   }
   if (i > b) return
+  WORDS += b - a + 1
+  if (WORDS > MAXW) deny("toolarge")
   base = W[i]
   sub(/.*\//, "", base)
-  if (base == "gh") analyze_gh(i + 1, b)
-  # The label script of the team, started by name or by a shell: it writes labels, a gate among them.
-  for (k = i; k <= b; k++) {
-    base = W[k]
-    sub(/.*\//, "", base)
-    if (base == "issue-labels.sh" || base == "issue-labels") {
+  # A command that only reads or prints text (a search, a pager) is not a call, whatever words it holds.
+  safe = (base in SAFE)
+  # the words of a git command (a commit message that names a command) are text; an alias that runs gh is not seen.
+  textual = safe || base == "git"
+  host = 0
+  for (k = a; k <= b; k++) if (index(tolower(W[k]), "api.github.com") || index(tolower(W[k]), "uploads.github.com")) host = 1
+  if (host && !safe) BADHOST = 1
+  for (k = a; k <= b; k++) {
+    nb = W[k]
+    sub(/.*\//, "", nb)
+    # gh, after any wrapper (timeout 60, nice -n 5, env -u X, sudo -u u, xargs -n 1) and inside any -c string.
+    if (!textual && nb == "gh") analyze_gh(k + 1, b)
+    if (!textual && BUILDER && (nb in AGENTCLI)) deny("agentcli")
+    # The label script of the team, started by name or by a shell: it writes labels, a gate among them.
+    if (nb == "issue-labels.sh" || nb == "issue-labels") {
       for (j = k + 1; j <= b; j++) if (gate_in(W[j])) deny("gate")
       if (BUILDER) deny("builder")
     }
   }
-  # A shell started with -c, -lc and the like runs the words after the flag as a command.
-  for (k = i + 1; k <= b; k++) if (W[k] ~ /^-[A-Za-z]*c$/) { analyze_segment(k + 1, b); break }
 }
 
 BEGIN {
   NG = split("design-approved contract-approved qa-passed qa-failed", GATE, " ")
   n = split("env command exec sudo time nohup xargs then do else elif if while until ! builtin nice timeout stdbuf " "ev" "al", P, " ")
   for (i = 1; i <= n; i++) PRE[P[i]] = 1
-  n = split("pr:view pr:list pr:status pr:diff pr:checks pr:checkout issue:view issue:list issue:status repo:view repo:list run:view run:list run:watch run:download workflow:view workflow:list release:view release:list release:download label:list project:view project:list project:field-list project:item-list ruleset:view ruleset:list ruleset:check auth:status config:get config:list extension:list cache:list alias:list gist:view gist:list secret:list variable:list variable:get search:* browse:* status:* help:* version:* completion:*", R, " ")
+  n = split("grep egrep fgrep rg ag ack cat echo printf head tail wc less more ls which type man diff sort uniq cut tr test [", P, " ")
+  for (i = 1; i <= n; i++) SAFE[P[i]] = 1
+  n = split("claude codex gemini aider opencode goose cursor-agent amp", P, " ")
+  for (i = 1; i <= n; i++) AGENTCLI[P[i]] = 1
+  MAXW = 20000
+  n = split("pr:view pr:list pr:status pr:diff pr:checks pr:checkout issue:view issue:list issue:status repo:view repo:list repo:clone run:view run:list run:watch run:download workflow:view workflow:list release:view release:list release:download label:list project:view project:list project:field-list project:item-list ruleset:view ruleset:list ruleset:check auth:status config:get config:list extension:list cache:list gist:view gist:list secret:list variable:list variable:get search:* browse:* status:* help:* version:* completion:*", R, " ")
   for (i = 1; i <= n; i++) READ[R[i]] = 1
   Q = sprintf("%c", 39); DQ = sprintf("%c", 34); BT = sprintf("%c", 96)
   BUILDER = (builder == 1)
 }
-{ LINE[NR] = $0 }
+# A backslash at the end of a line joins it to the next, as the shell does.
+{
+  if (pend != "") { $0 = pend $0; pend = "" }
+  if ($0 ~ /\\$/) { pend = substr($0, 1, length($0) - 1); next }
+  LINE[++NL] = $0
+}
 END {
-  # The first pass learns what the whole command holds: a marker, a mutation, a label beside a gate
+  if (pend != "") LINE[++NL] = pend
+    # The first pass learns what the whole command holds: a marker, a mutation, a label beside a gate
   # name. A heredoc body is part of the command, so its text counts.
-  for (i = 1; i <= NR; i++) {
+  for (i = 1; i <= NL; i++) {
     low = tolower(LINE[i])
     if (index(low, "bht-reviewer head=") || index(low, "qa-report")) MARKER = 1
     if (index(low, "mutation")) MUTATION = 1
@@ -272,7 +327,7 @@ END {
     if (index(low, "label") && gate_in(low)) LABELLINE = 1
     if (index(low, "api.github.com") || index(low, "uploads.github.com")) APIHOST = 1
   }
-  for (i = 1; i <= NR; i++) {
+  for (i = 1; i <= NL; i++) {
     t = LINE[i]
     gsub(Q, "", t); gsub(DQ, "", t); gsub(/\\/, "", t)
     gsub(BT, " ; ", t)
@@ -288,8 +343,8 @@ END {
     if (DONE) exit
   }
   # A call to the API of GitHub by any program: the host name is in the command, and so is a way to write.
-  if (APIHOST) {
-    for (i = 1; i <= NR; i++) {
+  if (APIHOST && BADHOST) {
+    for (i = 1; i <= NL; i++) {
       t = LINE[i]
       gsub(Q, "", t); gsub(DQ, "", t); gsub(/[(),;]/, " ", t)
       n = split(t, W, " ")
@@ -300,23 +355,52 @@ END {
       }
     }
     if (GENW) {
-      for (i = 1; i <= NR; i++) if (index(tolower(LINE[i]), "/reviews")) deny("review")
+      for (i = 1; i <= NL; i++) if (index(tolower(LINE[i]), "/reviews")) deny("review")
       if (REVMUT) deny("review")
       if (LABELLINE) deny("gate")
       if (MARKER) deny("verdict")
       if (BUILDER) deny("builder")
     }
   }
+  for (p in FILES) print "file:" p
 }
 '
 
-VERDICT=$(printf '%s\n' "$CMD" | awk -v builder="$BUILDER" -v cwd="$CWD" "$BHT_AWK_COMMAND" 2>/dev/null)
+# The work is bounded inside awk (at most 20000 words, 50 calls of gh, input of at most 250000 bytes), so
+# the guard always finishes well inside the hook's time limit; a hook that is cut off lets the call
+# through, which is why it stops itself and blocks instead. An awk that fails blocks too.
+OUT=$(printf '%s\n' "$CMD" | awk -v builder="$BUILDER" -v cwd="$CWD" "$BHT_AWK_COMMAND" 2>/dev/null)
 STATUS=$?
-[ "$STATUS" = 0 ] || block "$UNREADABLE"
-case $VERDICT in
+[ "$STATUS" = 0 ] || block "$REASON_TOOLARGE"
+
+# awk prints one code for what it refuses, or the body files the command names ("file:<path>").
+set -f
+CODE=
+FILES=
+for L in $OUT; do
+  case $L in
+    file:*) FILES="$FILES ${L#file:}" ;;
+    *) [ -n "$CODE" ] || CODE=$L ;;
+  esac
+done
+case $CODE in
   review) block "$REASON_REVIEW" ;;
   verdict) block "$REASON_VERDICT" ;;
   gate) block "$REASON_GATE" ;;
   builder) block "$REASON_BUILDER" ;;
+  alias) block "$REASON_ALIAS" ;;
+  agentcli) block "$REASON_AGENTCLI" ;;
+  toolarge) block "$REASON_TOOLARGE" ;;
 esac
+
+# The body files the command names: only a regular file is opened (a named pipe or a device would hang the
+# guard), and only its last 200000 bytes are read.
+for P in $FILES; do
+  [ -f "$P" ] && [ -r "$P" ] || continue
+  BODY=$(tail -c 200000 "$P" 2>/dev/null | tr 'A-Z' 'a-z')
+  case $BODY in
+    *'bht-reviewer head='* | *'qa-report'*) block "$REASON_VERDICT" ;;
+    *addpullrequestreview* | *submitpullrequestreview*) block "$REASON_REVIEW" ;;
+  esac
+done
 exit 0
