@@ -289,7 +289,7 @@ class SelfTest(unittest.TestCase):
                 self.assertEqual(self.checks(f"arg '{bad}'", b"", shell)[0], 1, (shell, bad))
             self.assertEqual(self.checks("arg 'a' 'b c' 'x-y' 'a@b' \"it's\"", b"", shell)[0], 0, shell)
             self.assertEqual(self.checks("arg 'ok' '-bad'", b"", shell)[0], 1, shell)
-        for needle in ("a value that is empty or starts with `-` or `@` is refused, or passed from a file", "`arg \"${value}\" || stop`"):
+        for needle in ("starts with `-` or `@` is refused, or passed from a file", "`arg \"${value}\" || stop`"):
             self.assertTrue(needle in ADAPTERS or needle in SELF_TEST, needle)
 
     def test_the_checks_run_python_isolated_and_without_site_so_a_pth_file_on_the_path_does_not_run(self):
@@ -330,7 +330,7 @@ class SelfTest(unittest.TestCase):
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 0, (shell, line))
             for line in refused:
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 1, (shell, line))
-        for needle in ("a first word that is a program found on `PATH` is refused", "`name(...)`", "`name key=value ...`"):
+        for needle in ("is refused when its first word is a program found on `PATH`", "`name(...)`", "`name key=value ...`"):
             self.assertIn(needle, ADAPTERS + SELF_TEST)
 
     def test_command_text_written_as_prose_is_refused_and_ordinary_prose_that_mentions_a_tool_in_backticks_still_passes(self):
@@ -355,6 +355,75 @@ class SelfTest(unittest.TestCase):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
             for line in ("gh api key=a.b", "gh api a/b=c.d x", "gh api a=b=c", "gh api key={ref}.x", "gh api a.b=c"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
+
+    def filled(self, seam, prose):
+        """A template filled in; prose is a dict of the texts for Setup, Result, Failures and the rest."""
+        import re as _re
+        text = TEMPLATES[seam].read_text()
+        text = text.replace("<name>", "gitlab").replace("- Access: <", "- Access: `glab`, the GitLab client <")
+        text = _re.sub(r"^(\d+\. Command: ).*$", r"\1glab issue view {ref} --output json", text, flags=_re.M)
+        text = _re.sub(r"^<what must exist[^>]*>$", prose["setup"], text, flags=_re.M)
+        text = _re.sub(r"^2\. Result: <.*>$", "2. Result: " + prose["result"], text, flags=_re.M)
+        text = _re.sub(r"^3\. Failures: <.*>$", "3. Failures: " + prose["failures"], text, flags=_re.M)
+        return _re.sub(r"<[^>\n]*>", "x", text)
+
+    def test_a_template_filled_with_prose_that_follows_the_guide_passes_and_a_plain_language_fill_is_refused_with_the_rule(self):
+        import subprocess
+        good = {"setup": "1. The `glab` client is signed in to the GitLab host.\n2. The labels exist.", "result": "the JSON on standard output; `iid` is the number.",
+                "failures": "exit code 1 with 404 Not Found."}
+        plain = {"setup": "1. Sign in with glab auth login.", "result": "the JSON glab prints.", "failures": "glab exits 1 and prints 404 Not Found."}
+        backticked = {**good, "setup": "1. Sign in with `glab auth login`."}
+        for seam in TEMPLATES:
+            for shell in self.shells():
+                self.assertEqual(self.checks("strict", self.filled(seam, good), shell)[0], 0, (seam, shell))
+                self.assertEqual(self.checks("strict", self.filled(seam, plain), shell)[0], 1, (seam, shell))
+                self.assertEqual(self.checks("strict", self.filled(seam, backticked), shell)[0], 1, (seam, shell))
+            run = subprocess.run(["bash", "-c", self.functions() + "\nstrict"], input=self.filled(seam, plain).encode(), capture_output=True)
+            self.assertIn("alone in backticks", run.stderr.decode())
+        for needle in ("only alone in backticks", "a sign-in is told in words"):
+            self.assertIn(needle, ADAPTERS + GUIDE)
+        for path in TEMPLATES.values():
+            text = path.read_text()
+            self.assertIn("name a program only alone in backticks", text)
+            self.assertIn("a tool call such as `name(...)` or `name key=value ...`", text)
+        self.assertIn("jira_get_issue({\"key\": \"{ref}\"})", GUIDE)
+        self.assertIn("; & | $ < >".replace(" ", "` `"), ADAPTERS.replace("`;` `&` `|` `$` `<` `>`", "; & | $ < >".replace(" ", "` `")))
+
+    def test_the_word_command_before_a_colon_is_refused_in_any_form_and_case(self):
+        for shell in self.shells():
+            for line in ("Subcommand: x", "shellcommand: x", "Command you need to run: x", "Please note the command you really need to run now: x", "COMMANDS: x",
+                         "1. Result: the command's output: a list", "3. Failures: a command that fails: exit 1"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: jira a", line), shell)[0], 1, (shell, line))
+            self.assertEqual(self.checks("strict", self.adapter("1. Command: jira a", "2. Result: the `key` field and a command-line client."), shell)[0], 0, shell)
+
+    def test_the_http_method_form_is_a_request_not_a_shell_line_and_its_url_allows_an_ampersand_only_between_pairs(self):
+        head = "- Access: the Jira connector\n\n## read-issue\n\n"
+        for shell in self.shells():
+            for line in ("HEAD https://x.example/a", "PATCH https://x.example/a/{ref}", "GET https://x.example/a?k=v&k2={ref}", "DELETE https://x.example/a?k="):
+                self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 0, (shell, line))
+            for line in ("GET https://x.example/a&./evil", "GET https://x.example/a?k=v&./x", "GET https://x.example/a?k=v&sh", "GET https://x.example/a?k=v&", "GET https://x.example/a?k",
+                         "GET https://x.example/a;b", "GET https://x.example/a?k=v|x", "GET https://x.example/a?k=$x", "GET https://x.example/a b", "GET https://x.example/a?k=v&&k=w"):
+                self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 1, (shell, line))
+        for needle in ("a request the session makes itself, never a shell line", "joined by `&`"):
+            self.assertIn(needle, ADAPTERS)
+            self.assertIn(needle, SELF_TEST)
+
+    def test_a_placeholder_after_a_flag_that_reads_name_at_file_follows_a_literal_name_equals(self):
+        for shell in self.shells():
+            for line in ("curl --data-urlencode {v} https://x.example/a", "curl -F {pair} https://x.example/a", "gh api -F {pair} x", "curl -d {v} https://x.example/a",
+                         "curl --data-urlencode={v} https://x.example/a", "curl -T {v} https://x.example/a", "gh api --field {pair} x", "curl -F {a}={b} https://x.example/a"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
+            for line in ("curl --data-urlencode name={v} https://x.example/a", "curl -F key={v} https://x.example/a", "gh api -F key={v} x", "gh api -f {v} x", "curl -d key=plain https://x.example/a"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
+            self.assertEqual(self.checks("arg '@file'", b"", shell)[0], 1, shell)
+
+    def test_the_prose_check_sees_any_kind_of_space_and_any_case(self):
+        setup = "- Access: `glab`\n\n## Setup\n\n"
+        tail = "\n## read-issue\n\n1. Command: glab issue view {ref}\n"
+        for shell in self.shells():
+            for line in ("1. Run glab\u00a0auth login", "1. Run GLAB auth login", "1. Run Glab\tauth login", "1. Run glab\u2003auth login", "1. Run CURL x", "1. Run Bash x"):
+                self.assertEqual(self.checks("strict", setup + line + "\n" + tail, shell)[0], 1, (shell, repr(line)))
+            self.assertEqual(self.checks("strict", setup + "1. The `glab` client is signed in.\n" + tail, shell)[0], 0, shell)
 
     def test_the_fresh_folder_per_call_stays_a_step_and_both_files_say_strict_cannot_enforce_it(self):
         self.assertIn("one fresh `mktemp -d` for each call, never shared", SELF_TEST)

@@ -9,120 +9,120 @@
 
 ## Setup
 
-<what must exist before the first call: the sign-in, the access the tool needs, how a protected branch is told>
+<what must exist before the first call: the sign-in, the access the tool needs, how a protected branch is told; name a program only alone in backticks, never followed by words, and tell a sign-in in words>
 
 ## read-default-branch
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## find-branch
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 Also: <how the host reports a protected branch, or that it cannot, in which case every branch is `unknown`>
 
 ## compare-branches
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## list-pull-requests
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## open-pull-request
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## read-pull-request
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## read-diff
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## read-checks
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## post-review
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>
 
 ## comment-on-pull-request
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## update-pull-request
 
 Required. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## label-pull-request
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>
 
 ## mark-ready
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 
 ## merge-pull-request
 
 Optional. If this tool cannot do it, make `Not supported.` the first line of this section, add the reason, and delete the rest.
 
-1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run)>
-2. Result: <where each field of the result is found in the answer, and how a list is read to its end>
-3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers>
+1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
+2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words>
+3. Failures: <how each failure that `code-host.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words>
 4. Refusal: <the refusal of this operation, written out as `code-host.md` gives it>
