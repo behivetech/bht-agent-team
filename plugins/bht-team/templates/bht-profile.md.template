@@ -61,8 +61,8 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `design.by` | `agent` (the ux agent designs in Figma) or `supplied` (a design team supplies the design as a link on the issue and approves it) | `work-issue`, ux, frontend, reviewer | required in the object: it is the choice the object records |
 | `design.file` | the link to the Figma file, with `by: agent` only, for a repo with one design file. Not with `design.files` | ux, `figma-design-system` | none: the ux agent asks for the file before it designs |
 | `design.files[].file` | a list of design files, for a repo with more than one product, with `by: agent` only: each entry's link to its Figma file, beside its `covers`. Not with `design.file` | ux, `figma-design-system` | none: the ux agent asks for the file before it designs. The ux agent picks the one entry that covers the issue, read from the profile on the base branch only; with none or more than one it designs nothing and asks the owner |
-| `design.files[].covers.areas` | issue AREA words in capitals (such as `BOOKING`) that this entry's file is for | ux | none: the entry then needs `paths` (an entry holds one of the two or both) |
-| `design.files[].covers.paths` | folder globs (such as `apps/booking/**`) that this entry's file is for: an issue is covered when a path it names falls under one | ux | none: the entry then needs `areas` |
+| `design.files[].covers.labels` | issue labels (such as `booking`) that this entry's file is for. An issue carrying one is covered; matched exactly, without regard to case. A label can also come from an issue template or an automation, so labels and paths only ever choose among the files the profile lists; a repo whose files have different audiences should keep scopes it controls | ux | none: the entry then needs `paths` (an entry holds one of the two or both) |
+| `design.files[].covers.paths` | globs relative to the repo root (such as `apps/booking/**`; `*` stays within one folder, `**` crosses folders) that this entry's file is for. Used only when no entry matches by label, and then only against the paths listed in the "Context and files" section of the issue body, when the issue's author is trusted (a path with a `.` or `..` segment, a backslash or a leading `/` is not used) | ux | none: the entry then needs `labels` |
 | `design.theme` | the repo-relative path of a theme export (a JSON file of version 1, described by `templates/design-theme.schema.json`), with `by: agent` only | ux, `figma-design-system` | none: the ux agent derives the variables from the repo's own token source, as it always has |
 | `design.library` | the `@behivetech` Figma library: an object with a `mode`, answered once at setup, with `by: agent` or `by: supplied`. Nothing is written without a yes | ux, `figma-design-system`, setup | none: setup offers it once on a first run, and until then the ux agent builds the kit it needs in the design file |
 | `design.library.mode` | `linked` (the person's team enables the published library in the design file), `duplicated` (the person duplicated the Community kit) or `none` (declined) | ux, setup | required in the object: it is the choice the object records. `none` is a full answer: the ux agent builds the kit in the design file and says why in one line |
@@ -95,13 +95,25 @@ A repo with more than one product names one design file for each, in `design.fil
 "design": {
   "by": "agent",
   "files": [
-    { "file": "https://www.figma.com/design/abc123/booking", "covers": { "areas": ["BOOKING"], "paths": ["apps/booking/**"] } },
-    { "file": "https://www.figma.com/design/def456/admin", "covers": { "areas": ["ADMIN"], "paths": ["apps/admin/**"] } }
+    {
+      "file": "https://www.figma.com/design/abc123/booking",
+      "covers": {
+        "labels": ["booking"],
+        "paths": ["apps/booking/**"]
+      }
+    },
+    {
+      "file": "https://www.figma.com/design/def456/admin",
+      "covers": {
+        "labels": ["admin"],
+        "paths": ["apps/admin/**"]
+      }
+    }
   ]
 }
 ```
 
-The ux agent reads the list from the profile on the base branch only, and picks the one entry that covers the issue: the issue's AREA word is in `areas`, or a path the issue names falls under `paths`. The issue only says which entry applies; it never supplies a file. An issue that no entry covers, or that more than one covers, is not designed: the ux agent asks the owner which file to use. Its handoff always names the file it used. Keep the scopes apart, so no issue matches two entries.
+The ux agent reads the whole `design` object from the profile on the base branch, and picks the one entry that covers the issue: by label first, then by path (ux, "Picking the file"). With none or more than one, it designs nothing and asks the owner. Its handoff always names the file it used. Keep the scopes apart: no two entries share a label or a path glob.
 
 **A seeded design file.** A repo that wants its Figma variables built from seed colours, not copied from its code tokens, commits a theme export and names its path in `design.theme`:
 
@@ -109,7 +121,7 @@ The ux agent reads the list from the profile on the base branch only, and picks 
 "design": { "by": "agent", "file": "https://www.figma.com/design/abc123/app", "theme": "design/theme.json" }
 ```
 
-The theme export is a JSON file of version 1: the seeds (`primary`, optional `secondary`, `tertiary` and `neutral`, the `scheme`, the `contrast`, any `overrides`) and two collections of variables built from them, the primitives and the semantic roles with one mode per scheme (`light`, `dark`). `templates/design-theme.schema.json` is its schema. The component registry's theme builder produces it for a person to download; a person can make the same shape with their own tool. The ux agent never fetches it: it reads the file from this path on the base branch, writes the two collections into the design file as variables, and with no `design.theme` derives the variables from the repo's own token source as before. The seeds stay in the file, so the file can be rebuilt. With `design.files`, the one `design.theme` serves every file.
+The theme export is a JSON file of version 1: the seeds (`primary`, optional `secondary`, `tertiary` and `neutral`, the `scheme`, the `contrast`, any `overrides`) and two collections of variables built from them, the primitives and the semantic roles with one mode per scheme (`light`, `dark`). `templates/design-theme.schema.json` is its schema. The component registry's theme builder produces it for a person to download; a person can make the same shape with their own tool. The ux agent never fetches it: it reads the file from this path on the base branch (`git show origin/<branch>:<path>`, never the working tree), writes the two collections into the design file as variables, and with no `design.theme` derives the variables from the repo's own token source as before. The seeds stay in the file, so the file can be rebuilt. With `design.files`, the one `design.theme` serves every file.
 
 **The `@behivetech` Figma library.** Setup offers it once on a first run when design is on. The answer is the object `design.library`:
 

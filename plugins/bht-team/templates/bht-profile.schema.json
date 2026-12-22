@@ -98,11 +98,11 @@
                   "covers": {
                     "type": "object",
                     "additionalProperties": false,
-                    "description": "What this file is for. An issue is covered when it matches `areas` or `paths` (either one is enough).",
-                    "anyOf": [{ "required": ["areas"], "description": "Covers by area." }, { "required": ["paths"], "description": "Covers by path." }],
+                    "description": "What this file is for. The ux agent picks the entry whose `labels` contain one of the issue's labels; only when no entry matches by label, the entry whose `paths` match the paths in the issue body's \"Context and files\" section. Exactly one entry must match.",
+                    "anyOf": [{ "required": ["labels"], "description": "Covers by label." }, { "required": ["paths"], "description": "Covers by path." }],
                     "properties": {
-                      "areas": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9 &/-]*$" }, "description": "Issue AREA words in capitals (the `AREA` of `type(scope): AREA - what`), for example `BOOKING`." },
-                      "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Folder globs, for example `apps/booking/**`. An issue is covered when the paths it names fall under one." }
+                      "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Issue labels, for example `booking`. An issue carrying one of them is covered (exact match, case-insensitive). A label can also come from an issue template or an automation, so it only ever chooses among the files listed here." },
+                      "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Globs relative to the repo root, for example `apps/booking/**`: `*` stays within one folder and `**` crosses folders. Used only when no entry matches by label." }
                     }
                   }
                 }
@@ -351,8 +351,8 @@
   "$defs": {
     "designTheme": {
       "type": "string",
-      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._@ /-]+\\.json$",
-      "description": "The repo-relative path of a theme export, a JSON file of version 1 (`templates/design-theme.schema.json` describes it) that holds the seed colours and the two Figma variable collections built from them. A person downloads it from the theme builder, or produces the same shape with their own tool, and commits it. The ux agent reads it only from this path on the base branch, never from an issue or a comment, and writes it into the design file as variables. Only with `by: agent`. Default: none, because the ux agent then derives the variables from the repo's own token source."
+      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json$",
+      "description": "The repo-relative path of a theme export, a JSON file of version 1 (`templates/design-theme.schema.json` describes it) that holds the seed colours and the two Figma variable collections built from them. A person downloads it from the theme builder, or produces the same shape with their own tool, and commits it. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. The ux agent reads it only from this path on the base branch (`git show origin/<branch>:<path>`), never from the working tree, an issue or a comment, and writes it into the design file as variables. Only with `by: agent`. Default: none, because the ux agent then derives the variables from the repo's own token source."
     },
     "designLibrary": {
       "description": "The `@behivetech` Figma library, as the person answered when setup offered it. Written once and never asked again unless the person brings it up. Default: no key, which means setup has not offered it yet, and the ux agent then builds the kit it needs in the design file.",
@@ -374,7 +374,7 @@
           "properties": {
             "mode": { "const": "linked", "description": "`linked`: the person's team enables the published library in the design file, and the ux agent imports its components and variables by key." },
             "file": { "type": "string", "pattern": "^https://", "description": "The link to the published library file." },
-            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._@ /-]+\\.json$", "description": "The repo-relative path of the library's key list, a JSON file. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
+            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json$", "description": "The repo-relative path of the library's key list, a JSON file, read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
           }
         },
         {

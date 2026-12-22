@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "seeds": {
+    "primary": "#6750a4",
+    "secondary": null,
+    "tertiary": null,
+    "neutral": null,
+    "scheme": "tonalspot",
+    "contrast": "standard",
+    "overrides": null
+  },
+  "collections": {
+    "primitives": {
+      "modes": [
+        "value"
+      ],
+      "variables": [
+        {
+          "name": "palette/primary/40",
+          "type": "COLOR",
+          "values": {
+            "value": "#65558f"
+          }
+        },
+        {
+          "name": "palette/primary/80",
+          "type": "COLOR",
+          "values": {
+            "value": "#cfbdfe"
+          }
+        },
+        {
+          "name": "palette/neutral/10",
+          "type": "COLOR",
+          "values": {
+            "value": "#1d1b20"
+          }
+        }
+      ]
+    },
+    "semantic": {
+      "modes": [
+        "light",
+        "dark"
+      ],
+      "variables": [
+        {
+          "name": "md-sys-color-primary",
+          "type": "COLOR",
+          "values": {
+            "light": {
+              "alias": "palette/primary/40"
+            },
+            "dark": {
+              "alias": "palette/primary/80"
+            }
+          },
+          "codeSyntax": {
+            "WEB": "var(--md-sys-color-primary)"
+          }
+        },
+        {
+          "name": "md-sys-color-primary-high-contrast",
+          "type": "COLOR",
+          "values": {
+            "light": "#312259",
+            "dark": "#f5edff"
+          },
+          "codeSyntax": {
+            "WEB": "var(--md-sys-color-primary)"
+          }
+        }
+      ]
+    }
+  }
+}
