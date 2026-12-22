@@ -25,7 +25,7 @@ Everything stays on your computer or in your own repository:
 
 ## Every network call the core plugin makes
 
-The hooks make no network call (the one local `git` check the lint hook makes reads only the repo's own objects). The core plugin's `plugins/bht-team/scripts/issue-labels.sh` is not a hook: it calls `gh` only when an agent runs it for a label operation the agent would otherwise have called `gh` for itself, and it is covered by the GitHub row below. Every call below is made by an agent or a skill, inside your session, with the access named (except the starters row, which you run yourself):
+The hooks make no network call (the local `git` checks the lint hook makes read only the repo's own objects and refs, never a remote). The core plugin's `plugins/bht-team/scripts/issue-labels.sh` is not a hook: it calls `gh` only when an agent runs it for a label operation the agent would otherwise have called `gh` for itself, and it is covered by the GitHub row below. Every call below is made by an agent or a skill, inside your session, with the access named (except the starters row, which you run yourself):
 
 | When | Call | Goes to | With |
 | --- | --- | --- | --- |
