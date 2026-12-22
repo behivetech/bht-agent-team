@@ -96,7 +96,7 @@ test("init --yes puts the team in .claude/ through one pushed commit and one pul
 
   const verify = run("verify");
   assert.equal(verify.status, 0, verify.stderr + verify.stdout);
-  assert.match(verify.stdout, /ok {4}4 hooks wired in \.claude\/settings\.json/);
+  assert.match(verify.stdout, /ok {4}5 hooks wired in \.claude\/settings\.json/);
   assert.match(verify.stdout, /ok {4}guard-lint-config\.sh blocks an edit to eslint\.config\.js in a repo set up for the team/);
   assert.match(verify.stdout, /ok {4}guard-lint-config\.sh lets an edit to src\/index\.ts through/);
   assert.match(verify.stdout, /ok {4}lint-on-write\.sh runs the profile's lint command on the file just written/);

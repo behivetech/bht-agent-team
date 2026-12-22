@@ -2,7 +2,7 @@
 
 ## What it is
 
-The QA agent checks a release before it reaches your real users. When a release pull request is ready, it opens your staging site (a private copy of the app with the new changes) in a real browser and signs in with a test account. It then checks each shipped issue's acceptance criteria and your smoke checklist, takes a screenshot of each check, posts a QA report on the pull request and adds the label `qa-passed` or `qa-failed`. It never merges: you read the report and decide.
+The QA agent checks a release before it reaches your real users. When a release pull request is ready, it opens your staging site (a private copy of the app with the new changes) in a real browser and signs in with a test account. It then checks each shipped issue's acceptance criteria and your smoke checklist, takes a screenshot of each check, returns a QA report and a verdict, which your session posts on the pull request together with the label `qa-passed` or `qa-failed`. It never merges: you read the report and decide.
 
 ## Why you need it
 

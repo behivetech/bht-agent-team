@@ -40,6 +40,7 @@ Contract file `tracker.md`, GitHub's row in `github-tracker.md`.
 | `list-issues` | How a status, a type, a phase and words are filtered, and how the list is read to its end. |
 | `create-issue` | Where the type and the statuses go, and the refusal of a gate status and of a guarded line. |
 | `update-issue` | How the current body is read first, and the refusal when a guarded line would change. |
+| `read-label-events` | Optional. How the events that added or removed a status are listed, with who made each and when, read to the end. Where the tool keeps no such record, say `Not supported.` |
 | `set-status` | Where a set of status names is held (a tool with one status column needs labels or tags too), that an unknown name fails, and the refusal of `design-approved` and `contract-approved`. |
 | `comment-on-issue` | How the whole body is passed, from a file where the tool takes one. |
 | `link-child` | The tool's own hierarchy, or `Not supported.` |

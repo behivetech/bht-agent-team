@@ -36,6 +36,7 @@ The file starts with these facts, one per line, and then has one section per ope
 ## list-issues
 ## create-issue
 ## update-issue
+## read-label-events
 ## set-status
 ## comment-on-issue
 ## link-child
