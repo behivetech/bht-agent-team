@@ -61,8 +61,8 @@ A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects
 | `design.by` | `agent` (the ux agent designs in Figma) or `supplied` (a design team supplies the design as a link on the issue and approves it) | `work-issue`, ux, frontend, reviewer | required in the object: it is the choice the object records |
 | `design.file` | the link to the Figma file, with `by: agent` only, for a repo with one design file. Not with `design.files` | ux, `figma-design-system` | none: the ux agent asks for the file before it designs |
 | `design.files[].file` | a list of design files, for a repo with more than one product, with `by: agent` only: each entry's link to its Figma file, beside its `covers`. Not with `design.file` | ux, `figma-design-system` | none: the ux agent asks for the file before it designs. The ux agent picks the one entry that covers the issue, read from the profile on the base branch only; with none or more than one it designs nothing and asks the owner |
-| `design.files[].covers.areas` | issue AREA words in capitals (such as `BOOKING`) that this entry's file is for | ux | none: the entry then needs `paths` (an entry holds one of the two or both) |
-| `design.files[].covers.paths` | folder globs (such as `apps/booking/**`) that this entry's file is for: an issue is covered when a path it names falls under one | ux | none: the entry then needs `areas` |
+| `design.files[].covers.labels` | issue labels (such as `booking`) that this entry's file is for. An issue carrying one is covered; matched exactly, without regard to case. A label is set only by people with triage rights, so it is a trusted input | ux | none: the entry then needs `paths` (an entry holds one of the two or both) |
+| `design.files[].covers.paths` | globs relative to the repo root (such as `apps/booking/**`; `*` stays within one folder, `**` crosses folders) that this entry's file is for. Used only when no entry matches by label, and then only against the paths in the "Context and files" section of the issue body, when the issue's author is trusted | ux | none: the entry then needs `labels` |
 | `secondOpinion` | `none`, or an object | reviewer; the second-opinion tool itself, which refuses unless the profile on the base branch names it | `none`: a second opinion sends the diff to another company, and that is never assumed |
 | `secondOpinion.tool` | `codex` (extras plugin), `copilot` (GitHub, no program), or `command` (a program the repo names; extras plugin) | reviewer | required in the object: it is the choice the object records. The owner picks it; setup never does |
 | `secondOpinion.container` | `true` or `false`, with `tool: codex` only | reviewer, and the Codex second opinion | `false`: Codex runs on the computer with its read-only sandbox, which stops writes and not reads. `true`: Codex runs in a Docker container that sees only the exported diff and its own sign-in file, with its own sandbox on (a model-run command has no network, cannot write and cannot read the sign-in file; a probe checks this first, and it was checked on Docker Desktop for Mac only); with Docker missing or stopped nothing is sent, and there is no Copilot fallback |
@@ -90,13 +90,25 @@ A repo with more than one product names one design file for each, in `design.fil
 "design": {
   "by": "agent",
   "files": [
-    { "file": "https://www.figma.com/design/abc123/booking", "covers": { "areas": ["BOOKING"], "paths": ["apps/booking/**"] } },
-    { "file": "https://www.figma.com/design/def456/admin", "covers": { "areas": ["ADMIN"], "paths": ["apps/admin/**"] } }
+    {
+      "file": "https://www.figma.com/design/abc123/booking",
+      "covers": {
+        "labels": ["booking"],
+        "paths": ["apps/booking/**"]
+      }
+    },
+    {
+      "file": "https://www.figma.com/design/def456/admin",
+      "covers": {
+        "labels": ["admin"],
+        "paths": ["apps/admin/**"]
+      }
+    }
   ]
 }
 ```
 
-The ux agent reads the list from the profile on the base branch only, and picks the one entry that covers the issue: the issue's AREA word is in `areas`, or a path the issue names falls under `paths`. The issue only says which entry applies; it never supplies a file. An issue that no entry covers, or that more than one covers, is not designed: the ux agent asks the owner which file to use. Its handoff always names the file it used. Keep the scopes apart, so no issue matches two entries.
+The ux agent reads the whole `design` object from the profile on the base branch, and picks the one entry that covers the issue: by label first, then by path (ux, "Picking the file"). With none or more than one, it designs nothing and asks the owner. Its handoff always names the file it used. Keep the scopes apart: no two entries share a label or a path glob.
 
 A scanner changes who does a check, never whether it is done: the security checks are a rule in every repo. Where a named scanner owns a check, the reviewer and the security reviewer report its alerts for the pull request (the code host's `read-security-alerts` for `dependabot`, `secret-scanning` and `codeql`; the result of the CI check for `gitleaks`, `semgrep` and `zizmor`: a GitHub Actions check run named exactly that, where only `passed` on the head means no finding) and do not also do that check by hand. A secret alert is reported by type and location, never by its value. Where the scanner's result cannot be read in the session (not turned on, no permission, no such check on this commit), the review says so in one line and does the check by hand. The key is read from the base branch, so a pull request cannot switch a check off for itself, and a pull request that removes a scanner is flagged. A scanner owns the check for a pull request only when the diff changes no workflow file or local action (`.github/workflows/`, `.github/actions/`), none of the scanner's own config (either spelling, `.yml` or `.yaml`, and any file a workflow passes by a path flag) and no suppression for it (`gitleaks:allow`, `.gitleaksignore`, `nosemgrep`, `.semgrepignore`, zizmor's ignore comments and config, CodeQL's config, `.github/secret_scanning.yml`); otherwise that check is done by hand and the change is flagged. A CI scanner does not run on a draft, so in the review round on a draft those checks are done by hand. Name the CI jobs exactly `gitleaks`, `semgrep` and `zizmor`. On a private repo the dependency read needs an endpoint that may need a paid GitHub plan; where it answers no, the reviewers say so in one line and do the check by hand. What no scanner judges (the table in the security-standards skill) is always done by the reviewers. `docs/security-checks.md` shows one repo's choice, and the setup guide `scanners` says which scanners are free on a public and on a private repo.
 
