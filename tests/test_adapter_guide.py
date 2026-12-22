@@ -402,9 +402,9 @@ class SelfTest(unittest.TestCase):
             for line in ("HEAD https://x.example/a", "PATCH https://x.example/a/{ref}", "GET https://x.example/a?k=v&k2={ref}", "DELETE https://x.example/a?k=", "GET https://x.example", "GET https://x.example:8443/a/b@c"):
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 0, (shell, line))
             for line in ("GET https://x.example/a&./evil", "GET https://x.example/a?k=v&./x", "GET https://x.example/a?k=v&sh", "GET https://x.example/a?k=v&", "GET https://x.example/a?k",
-                         "GET https://x.example/a;b", "GET https://x.example/a?k=v|x", "GET https://x.example/a?k=$x", "GET https://x.example/a b", "GET https://x.example/a?k=v&&k=w", "GET https://user@x.example/a", "GET https://a@b", "GET https://{h}/a", "GET https://x.{h}/a", "GET https://x.example:{p}/a", "GET https://@x.example/a"):
+                         "GET https://x.example/a;b", "GET https://x.example/a?k=v|x", "GET https://x.example/a?k=$x", "GET https://x.example/a b", "GET https://x.example/a?k=v&&k=w", "GET https://user" + "@x.example/a", "GET https://a@b", "GET https://{h}/a", "GET https://x.{h}/a", "GET https://x.example:{p}/a", "GET https://@x.example/a"):
                 self.assertEqual(self.checks("strict", head + "1. Command: " + line + "\n", shell)[0], 1, (shell, line))
-        for needle in ("a request the session makes itself, never a shell line", "joined by `&`", "URL-encoded by the session", "gh api --input"):
+        for needle in ("a request the session makes itself, never a shell line", "joined by `&`", "URL-encoded by the session", "`--input` of an API client"):
             self.assertIn(needle, ADAPTERS)
             self.assertIn(needle, SELF_TEST)
 
