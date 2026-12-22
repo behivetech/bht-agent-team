@@ -487,8 +487,8 @@ class ClosingReview(unittest.TestCase):
 
     def test_the_follow_up_title_takes_the_type_in_a_personal_repo(self):
         work = (CORE / "skills" / "work-issue" / "follow-up-issue.md").read_text()
-        self.assertIn("`Story: deferred review items from #<issue>`", work)
-        self.assertIn("`chore: deferred review items from #<issue>`", work)
+        self.assertIn("`Story: deferred review items from <issue>`", work)
+        self.assertIn("`chore: deferred review items from <issue>`", work)
 
     def test_the_updating_guide_refreshes_the_marketplace_before_updating(self):
         guide = (CORE / "skills" / "setup-guides" / "guides" / "updating.md").read_text()

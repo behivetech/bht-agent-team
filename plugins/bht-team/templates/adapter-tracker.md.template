@@ -5,7 +5,7 @@
 - Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo, written in backticks>
 - Credentials: <the environment variable or the connector that holds them; never a value>
 - Reference: <how an issue is written in text, such as PROJ-42>
-- Closing line: <the line in a pull request body that closes the issue on merge, or "none: the owner closes it">
+- Closing line: <the line in a pull request body that closes the issue on merge, with {ref} where the reference goes; or "none" when the owner closes the issue; or "none, done status <name>" when the main session sets that status after the owner merges>
 - Tested: <the date and the tool's version>
 
 ## Setup

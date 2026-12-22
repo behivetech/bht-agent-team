@@ -128,7 +128,7 @@ export const WALKS = [
       { labels: ["ready"], by: "planning (plan-feature, refine-issue)" },
       { labels: ["ready", "in-progress"], by: "work-issue claims it; builders push and return, work-issue opens the draft PR, and it is reviewed privately" },
       { labels: ["in-review"], by: "work-issue, after a clean review, when it marks the draft PR ready (where it cannot, you mark it ready)" },
-      { labels: [], closed: true, by: "you, by merging the PR (Closes #n)" },
+      { labels: [], closed: true, by: "you, by merging the PR (its closing line, `Closes #n` on GitHub)" },
     ],
   },
   {
@@ -164,7 +164,7 @@ const issueWorkflow = () => {
   );
   return `# Issue workflow
 
-The agent team's status board is the labels on each GitHub issue. Every agent reads them to pick its
+The agent team's status board is the statuses on each issue (labels on a GitHub issue, or the tracker's own). Every agent reads them to pick its
 next step and keeps them true as it works. \`npx ${PACKAGE_NAME}@<version> verify\` walks a sample issue through
 the paths below. The full rules are in the \`${SKILL_PREFIX}issue-spec\` skill.
 

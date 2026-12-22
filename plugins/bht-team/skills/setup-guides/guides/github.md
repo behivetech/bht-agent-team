@@ -4,6 +4,8 @@
 
 The agents work through GitHub: they read and write issues, open pull requests and place issues in your GitHub Project. On your computer they do that through `gh`, GitHub's command-line tool, signed in as you. A **GitHub Project** is a board that lists issues; planning puts every issue it creates in one. Some automation also needs a **secret**: a password-like value GitHub stores for your repository and hands only to its own workflows. `BHT_PROJECT_TOKEN` is one of those.
 
+**Before you keep your issues in GitHub Issues:** on a public repository anyone on the internet can open an issue or comment on one, and the team's commands read issues as work to do, so a stranger's text can end up steering an agent or starting work. That is why BEhive Tech moved its own work off GitHub Issues. Safer: pm or another private tracker (the pm guide), or keep GitHub but track the issues in a separate private repository. The check that only a trusted author's comments count stays as the last guard, not the only one.
+
 ## Why you need it
 
 Without a signed-in `gh`, no agent can read an issue or open a pull request. Without a Project listed in your repo's `CLAUDE.md`, planning stops and asks; without the `project` scope, it can't put issues in that Project from your computer. `BHT_PROJECT_TOKEN` is for cloud sessions: the cloud blocks the kind of request Projects need, so a small GitHub workflow in your repo (`.github/workflows/bht-project-sync.yml`, added by setup) places the issues with this token. Create it only when an agent asks for it and that workflow is in your repo; without the workflow nothing reads the token.

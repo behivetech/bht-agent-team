@@ -26,7 +26,7 @@ The file starts with these facts, one per line, and then has one section per ope
 - Access: <the command-line tool, the connector or the API it uses; a tool is a program installed outside the repo, written in backticks>
 - Credentials: <the environment variable or the connector that holds them; never a value>
 - Reference: <how an issue is written in text, such as PROJ-42>
-- Closing line: <the line in a pull request body that closes the issue on merge, or "none: the owner closes it">
+- Closing line: <the line in a pull request body that closes the issue on merge, with {ref} where the reference goes; or "none" when the owner closes the issue; or "none, done status <name>" when the main session sets that status after the owner merges>
 - Tested: <the date and the tool's version>
 
 ## Setup
@@ -44,6 +44,8 @@ The file starts with these facts, one per line, and then has one section per ope
 ## set-phase
 ## place-on-board
 ```
+
+`Reference` and `Closing line` are read by the callers, not by an operation: `Reference` is how an issue is written in text and `Closing line` is what a pull request body carries to close it, and rule 12 of `SKILL.md` says how the branch key, the closing line and the done status come from them. A tracker that cannot close an issue from a pull request says `none`.
 
 A code-host adapter has the same opening lines with `Seam: code-host`, no `Closing line`, and these sections:
 
@@ -91,6 +93,7 @@ Rule 7 pins the text of the adapter to the base branch. It does not pin what a `
 - No call runs from the checkout. Each call runs from a new empty folder, so an adapter that marks a call as needing the checkout is refused. That the folder is new for each call is a step the session follows: `strict` cannot enforce it.
 - A session that finds a `Command` that breaks this stops before the call, names it and does not run it.
 - An adapter whose `Access` line names no program in backticks is a connector or an API adapter: the self-test runs nothing for it, so the argument form does not apply to its `Command` lines, and the line form still does. Its `Command` is a tool call (`name(...)`, as `jira_get_issue({"key": "{ref}"})`, or `name key=value ...`), or an HTTP method and an `https://` URL (`GET https://{host}/rest/{ref}?a=b&c=d`). A tool call is refused when its first word is a program found on `PATH`, and when its text holds any of `;` `&` `|` `$` `<` `>`, a backtick or a backslash, even inside a quoted string (write such a value as a placeholder or in words). The method form is a request the session makes itself, never a shell line, so it has no program to check on `PATH`; its URL has no character but letters, digits and `_ . ~ : / % + , { } @ -`, and a query of `key=value` pairs joined by `&`. The host is letters, digits, `.` and `-` with no `@` and no placeholder; a placeholder in the path or a query value is URL-encoded by the session, so a value cannot add a pair or a path part. For it the self-test reads the text only (`adapter-self-test.md`).
+- **Headers and a body of an HTTP request** have one place, so no unnumbered line follows a numbered one (a formatter indents it, and the rule above refuses an indented line). In `Setup`, each as one flush-left list item on one line: `- Header: <Name>: <value>`, where the value is a placeholder or a fixed word and a secret is only named, as `{token}` with its environment variable on the `Credentials` line (rule 8); and `- Body of <operation>: <one line of JSON, with {placeholders} where inputs go>`. A `Command` line of the method form says `GET` or `POST` and the URL only, and the headers and the body of its operation are the ones `Setup` lists, sent as written. A body that needs a long text (an issue body, a comment) names it as a placeholder that is sent from a file (`tracker.md`, `comment-on-issue`), never inlined.
 
 Reason: a file in the checkout, a task runner or a wrapper can change what runs without the adapter changing, so a reviewed adapter would still run unreviewed code. What this cannot cover: the client's own options and subcommands can still read, write or upload a local file, install code or RUN code (`git clone --config core.hooksPath=hooks ...` and `git config --global core.hooksPath hooks` are examples), and a tool may read its own settings from the owner's home. Flags that read a local file and that `strict` does not check include `--input` of an API client, `curl -b`, `--variable` and `-H @file`. The owner reads every argument, and the owner's yes is the last gate.
 

@@ -1,6 +1,6 @@
 ---
 name: plan-epic
-description: Plan an Epic - or every Epic in a plan document - as a typed GitHub tree of Features, Stories and Tasks linked as sub-issues, placed on the board the repo's CLAUDE.md `## Projects` section assigns (a module's or the shared project) when the repo names one, with phases as milestones. Use when the user says "plan an epic", hands over a plan doc ("break this plan into issues", "plan the orders module"), or the work is bigger than one feature. Proposes the whole tree as an outline and creates nothing until the user says yes.
+description: Plan an Epic - or every Epic in a plan document - as a typed tree (GitHub, or the tracker the profile names) of Features, Stories and Tasks linked as sub-issues, placed on the board the repo's CLAUDE.md `## Projects` section assigns (a module's or the shared project) when the repo names one, with phases as milestones. Use when the user says "plan an epic", hands over a plan doc ("break this plan into issues", "plan the orders module"), or the work is bigger than one feature. Proposes the whole tree as an outline and creates nothing until the user says yes.
 argument-hint: <plan file, issue, or a sentence describing the work>
 allowed-tools: Bash(gh *), Read, Grep, Glob, Skill(bht-team:seams), mcp__plugin_bht-team-extras_bht-cli__*
 ---
@@ -60,18 +60,18 @@ For each PR unit (Story, or small Feature) give a one-line What, the gate labels
 
 ## 4. Create, top down
 
-On yes, check before the first write that the tracker can do what the tree needs (seams, rule 2): `create-issue`, and `link-child` and `set-phase` where the outline uses them. A missing optional one is skipped with its one line. A type the tracker does not have shows on the first create as the failure "unknown type": stop there and tell the owner (planning-breakdown, Mechanics). Then, parents before children:
+On yes, check before the first write that the tracker can do what the tree needs (seams, rule 2): `create-issue`, and `link-child` and `set-phase` where the outline uses them. A missing optional one is skipped with its one line. A tracker with no types field is not a failure: the type goes at the start of the title (`tracker.md`, What the tracker stores). Only a tracker that has types and does not know one shows on the first create as the failure "unknown type": stop there and tell the owner (planning-breakdown, Mechanics). A tracker with no phases skips `set-phase` with its one line, and the report lists which issues belong in which phase. Then, parents before children:
 
 1. Create each issue with `create-issue`: its `type`, its `parent`, and its starting status (`needs-design`, `needs-contract` or `ready`) on PR units only. Write each body to a file in the scratchpad directory (through Bash, when the Write tool is not available, as for the `pm` agent, only with the random-delimiter rule of the seams skill's `github.md`: a quoted here-document with a random delimiter) and pass the file, never an inline body. Containers get the epic body, PR units the full issue-spec body, Tasks the short body (planning-breakdown, Bodies), each with Part of naming the direct parent. A Feature with a feature branch records it under Decisions already made, as the lines `Feature branch:` and `Merge Story PRs into it:`. The two lines go in with the owner's yes, never on the agent's own: the main session passes `byOwnerRequest` because the owner's yes to the outline showed them, and the `pm` agent, which has no conversation with the owner, creates the issue without them and lists them in its report for the main session to add with `update-issue` (seams, rule 5).
 2. Where the tracker could not set the parent at creation, link the child with `link-child`. Put each PR unit in its phase with `set-phase`, which creates a phase the outline named.
-3. Write `Blocked by #n` lines once the numbers they point at exist, rewriting a body with `update-issue` where needed.
-4. Edit each parent's body to replace the child titles with `#n` links in build order.
+3. Write `Blocked by <issue>` lines (`#12` or `PROJ-12`, the `ref` each `create-issue` returned) once the references they point at exist, rewriting a body with `update-issue` where needed.
+4. Edit each parent's body to replace the child titles with links to each child's reference in build order.
 5. When the repo names a board, place the issues with `place-on-board`: one call per board with all of that board's new issues, at most 100 per call. It is optional: where this session cannot place them, skip it, and put in the report which issues belong on which board and how to place them later (planning-breakdown, Projects).
 6. If the repo has no `## Projects` section and the plan document names boards, draft the section and show it in the report. The owner, or the main session on their yes, adds it to CLAUDE.md; the `pm` agent edits no repo files.
 
 ## 5. Report
 
-Print the created tree in the outline's shape with `#n` numbers, then the cross-project blockers, then anything that failed or was left for the owner (a board placement that failed, was skipped or is not yet confirmed, with the run link or the way to place the issues later; a missing issue type). Do not start building. The owner runs `/bht-team:work-issue <n>` on a Story or small Feature.
+Print the created tree in the outline's shape with each issue's reference (`#12`, or `PROJ-12`), then the cross-project blockers, then anything that failed or was left for the owner (a board placement that failed, was skipped or is not yet confirmed, with the run link or the way to place the issues later; a missing issue type). Do not start building. The owner runs `/bht-team:work-issue <issue>` on a Story or small Feature.
 
 ## Rules
 

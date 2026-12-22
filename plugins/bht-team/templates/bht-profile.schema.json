@@ -63,7 +63,7 @@
     },
     "tracker": {
       "$ref": "#/$defs/adapterName",
-      "description": "Where issues live. `github` is built in. Any other value is the name of an adapter the team wrote for its own tracker (for example `jira` or `linear`); the adapter is the file `.claude/bht-adapters/tracker-<name>.md`, and the seams skill says how to write it. There is no `none`: the workflow keeps its memory in issues, so it cannot run without a tracker. Default: `github`, because it needs no adapter."
+      "description": "Where issues live. `github` is built in. Any other value is the name of an adapter the team wrote for its own tracker (for example `pm`, `jira` or `linear`); the adapter is the file `.claude/bht-adapters/tracker-<name>.md`, and the seams skill says how to write it. There is no `none`: the workflow keeps its memory in issues, so it cannot run without a tracker. Default: `github`, because it needs no adapter."
     },
     "codeHost": {
       "$ref": "#/$defs/adapterName",

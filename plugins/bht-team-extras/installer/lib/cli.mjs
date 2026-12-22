@@ -6,7 +6,7 @@ import { terminalAsk } from "./prompt.mjs";
 import { packageVersion, update } from "./update.mjs";
 import { verify } from "./verify.mjs";
 
-const HELP = `The BEhive Tech agent team: a team of AI agents for Claude Code that works through GitHub issues.
+const HELP = `The BEhive Tech agent team: a team of AI agents for Claude Code that works through issues (in pm, GitHub Issues or another tracker) and GitHub pull requests.
 
 Usage:
   npx @behivetech/agent-team@<version> init [--dry-run] [--update] [--branch <name>] [--base <name>] [--vendor-anyway] [--yes]

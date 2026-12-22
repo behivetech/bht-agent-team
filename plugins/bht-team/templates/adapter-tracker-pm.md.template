@@ -1,0 +1,119 @@
+# Tracker adapter: pm
+
+- Contract: 1
+- Seam: tracker
+- Access: the pm REST API at https://<host>/api/v1, called as HTTP requests by the session itself (no program is run)
+- Credentials: the environment variable <TOKEN_VARIABLE> (a pm personal access token; its value is never written anywhere)
+- Reference: the item key, project key and number, such as <KEY>-12; the repo's project is <KEY>
+- Closing line: none, done status the done category (Setup, Closing): pm does not close an item from a pull request, so the pull request body says Delivers <KEY>-12 and the session moves the item to done after the owner merges
+- Tested: <the date and the pm version>
+
+## Setup
+
+Requests. Every request carries the header Authorization with the word Bearer and the value of <TOKEN_VARIABLE>, and the header Accept with application/json. A request with a body also carries Content-Type application/json. The names on the wire are snake case. The session reads the token from the variable inside the request and never prints it. A success answer is an object with data; a list answer adds next_cursor. An error answer is an object with error.code (invalid_request, not_found, conflict, forbidden, rate_limited, payload_too_large or internal), and is a failure of the operation.
+
+References. A reference is checked against ^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$ on the text the session holds before it fills {ref} in a URL, and a value that does not match fails. A title, a body or a comment never goes in a URL: it is the value of a JSON string in the request body.
+
+Types. The type is pm's level: 1 Epic, 2 Feature, 3 Story, 4 Task. A Bug has no level of its own: it is level 4 with the label bug, and read-issue reports a level 4 item that carries the label bug as Bug.
+
+Statuses. The status names are pm labels of the same name, held together on an item. Each project needs these eleven labels before the first call: needs-design, design-review, design-approved, needs-contract, contract-review, contract-approved, ready, in-progress, in-review, blocked and bug (for Bug). A label that exists is not created again (creating it answers conflict, reason name_taken), so the session reads the project first (GET https://<host>/api/v1/projects/<KEY>) and creates only the names the project does not list, with one call: PATCH https://<host>/api/v1/projects/<KEY>/labels with the body {"operations":[{"op":"create","name":"the missing name","color_token":"outline"}]}, one operation for each missing name, and color_token error for blocked. The qa-review, qa-passed and qa-failed statuses live on a release pull request, not on a pm item, and are not pm labels.
+
+Board. pm's own status moves with the labels in the same call (set-status): ready is the ready category, in-progress the active category, in-review the review category, and blocked sets pm's blocked flag. The project's statuses come from GET of the project: each has an id, a name and a category, and the status used for a category is the first one of that category in position order.
+
+Closing. No operation closes an item (seams, rules 10 and 12). After the owner merges, the session moves the item to the done category with one PATCH of https://<host>/api/v1/items/{ref} whose body is {"status_id":"the id of the project's status in the done category","expected_version":the version just read}, and removes in-progress and in-review with set-status in the same step. This is the session's own step on the owner's merge, outside the operations of this file.
+
+Branch names. This adapter reads no branch name from a host.
+
+Bodies and requests made before a call, one flush-left item each (`adapters.md`, HTTP requests):
+
+- Children request of read-issue: POST https://<host>/api/v1/items/search with {"project_key":"<KEY>","under_key":"{ref}","done":"all","limit":100}.
+- Body of list-issues: {"project_key":"<KEY>","label_names":["the statuses"],"levels":[the level of type],"text":"the words","status_categories":["see state"],"done":"all","limit":100,"cursor":"the last next_cursor"}. Every field is left out when its input is not given. state open sends status_categories backlog, ready, active, review and release; closed sends done; all leaves status_categories out. type Bug sends level 4 and the label name bug. phase is not supported and an input phase fails the call. label_names match items that carry every name.
+- Body of create-issue: {"items":[{"project_key":"<KEY>","level":3,"parent_key":"the parent","title":"the title","body_md":"the body","label_names":["the statuses"]}]}. The header Idempotency-Key carries a value of letters, digits and . _ : - that the session makes up from the date and the title (at most 100 characters), so a retry never creates twice. project_key is the parent's project, else <KEY>. level comes from type (Epic 1, Feature 2, Story 3, Task 4, Bug 4 with bug added to label_names). parent_key and label_names are left out when not given, and phase is not supported.
+- Before update-issue: GET https://<host>/api/v1/items/{ref}, for the current body (the guarded lines are compared with it) and for data.version.
+- Body of update-issue: {"title":"the title","body_md":"the body","level":the level of type,"expected_version":the version just read}. Only the fields given are sent; a type Bug sends level 4 and then the label bug is added through set-status. Never a label, a status, a parent or a blocked field: each has its own operation.
+- Before set-status: GET https://<host>/api/v1/projects/<KEY> (the labels and the statuses) and GET https://<host>/api/v1/items/{ref} (the current labels, status_category and blocked). Every name in add and in remove must be one of the project's labels, else the call fails and nothing is sent.
+- Body of set-status: {"keys":["{ref}"],"add_labels":["the names to add"],"remove_labels":["the names to remove"],"patch":{"status_id":"the id of the target status","blocked":true}}. The call changes the labels, the status and the flag together or not at all. The target is worked out from the labels the item will carry: in-review gives the review category, else in-progress gives active, else ready gives ready, else an item now in active or review goes to backlog, and an item in any other category (backlog, release, done) keeps its status; the status_id of the first status of that category is sent only when it differs from the item's current one. Never the done category: no operation closes an item. blocked is sent only when it differs: true when the labels after the change hold blocked, else false. A patch with no field is left out; add_labels and remove_labels are left out when empty.
+- Body of comment-on-issue: {"body_md":"the whole comment"}. The body is the comment text as one JSON string, never in the URL, at most 20000 characters; a longer handoff is a failure, not a cut.
+- Before link-child: GET https://<host>/api/v1/items/{child}, for data.version and data.parent_id (a child that already has a parent fails unless move is set).
+- Body of link-child: {"parent_key":"{parent}","expected_version":the version just read}.
+
+## read-issue
+
+Required.
+
+1. Command: GET https://<host>/api/v1/items/{ref}
+2. Result: data is the item. ref is data.key. url is https://<host>/projects/<KEY>?item={ref}, with the project key and the key of the item. title is data.title. body is data.body_md. author is data.created_by, a platform user id and not a login. openedAt is data.created_at. updatedAt is data.updated_at. state is closed when data.status_category is done, else open. type comes from data.level (1 Epic, 2 Feature, 3 Story, 4 Task, and Bug for a 4 whose statuses hold bug). statuses are the names of the labels whose ids are in data.label_ids, looked up in the labels of GET https://<host>/api/v1/projects/<KEY> (the project key is the part of the reference before the dash), plus blocked when data.blocked is true. phase is none (pm has no phases). parent: when data.parent_id is not null, GET https://<host>/api/v1/items/{parent id} and take its key, else none. children: the items of POST https://<host>/api/v1/items/search whose parent_id equals data.id (see Body), each with its key and its state; the list is read page by page with next_cursor until it is null, and a truncated flag in the answer means the list was cut short. comments are data.comments, oldest first, each with id, body from body_md, at from authored_at and editedAt equal to at (pm comments cannot be edited or deleted); author is author_user_id, or imported_author_login for an imported comment; trusted is true when author_user_id is not null (a member of the organization wrote it, through the screen or a token) and false for an imported comment. trusted for the issue is true when data.created_by is a user id of the organization; pm gives no role per project and no marker for who may write to one project only, so every member counts. bodyHash is unknown for the issue and for each comment: no tool hashes, so the audit compares updatedAt, data.version (a number that goes up with every change) and the body text the session holds; a comment cannot change once posted, so its id is enough. statusAdded: from data.activity, the entries whose action is labels.set; after.added holds label ids added and before.removed ids removed, and occurredAt is the time; the newest entry that added a label gives that status its at, and by is the entry's client_name for a token, else its actor_user_id; a status with no such entry in the 50 newest rows has at unknown, and so does one added when the item was created.
+3. Failures: the item does not exist, or the token may not see its project, is error.code not_found (a 404); an item in the trash is not found too. data.comments holds at most 200 and data.activity at most 50: a comment list of exactly 200 is a list cut short and fails. 429 is rate_limited: the session waits for the Retry-After header and reads once more.
+
+Also: a pull request's number answers not found here, because pm does not share its numbering with pull requests; the caller has already tried read-pull-request.
+
+## list-issues
+
+Required.
+
+1. Command: POST https://<host>/api/v1/items/search
+2. Result: data is a list of items, each with key as ref, title, a state from status_category (done is closed), level as type, statuses from label_ids as read-issue does (one GET of the project, cached for the call), phase none and updated_at as updatedAt. The list is read to its end: the request is repeated with cursor set to next_cursor until next_cursor is null, and a truncated flag in the answer means a list cut short. A text filter is supported.
+3. Failures: a status that is not one of the project's label names fails before the list is asked for, because the session checks every name in statuses against GET https://<host>/api/v1/projects/<KEY> first; pm itself answers an unknown label with invalid_request and reason unknown_label. A phase input fails. 429 is rate_limited.
+
+## create-issue
+
+Required.
+
+1. Command: POST https://<host>/api/v1/items
+2. Result: data is a list with the one created item: ref is its key. url is https://<host>/projects/<KEY>?item={ref}.
+3. Failures: an unknown label name is invalid_request with reason unknown_label; an unknown parent is not_found; a parent that does not fit the level is invalid_request with reason hierarchy; a project that does not exist is not_found. A created item whose labels or parent could not be set is not possible here: pm writes the item, its parent and its labels in one transaction, so a failure creates nothing.
+4. Refusal: a gate status (design-approved or contract-approved) in statuses is refused before any request, and so is a body with a guarded line (a line holding Feature branch: or Merge Story PRs into it:, compared as tracker.md says), unless byOwnerRequest is set; nothing is created. pm does not enforce this on the server: any token can add a gate label, so this refusal is the session's own.
+
+## update-issue
+
+Required.
+
+1. Command: PATCH https://<host>/api/v1/items/{ref}
+2. Result: data is the item after the change: ref is data.key, url is https://<host>/projects/<KEY>?item={ref}.
+3. Failures: the item does not exist is not_found; a version that is no longer current is conflict with reason stale_version, and the session reads the item again and decides by itself whether to send once more; a level that breaks the hierarchy is invalid_request with reason hierarchy.
+4. Refusal: a body whose guarded lines differ from those of the current body, one added, changed or removed, is refused before the request and nothing is written, unless byOwnerRequest is set. pm does not check this on the server.
+
+## read-label-events
+
+Optional.
+
+1. Command: GET https://<host>/api/v1/items/{ref}
+2. Result: the entries of data.activity whose action is labels.set, oldest first. Each entry gives one event for every id in after.added (event added) and in before.removed (event removed), with id from the entry's id plus the label id, status as the label's name looked up in GET https://<host>/api/v1/projects/<KEY>, by as client_name for a token else actor_user_id, and at as occurred_at. pm records the first 20 label ids of each side per entry, and only the 50 newest activity rows of the item.
+3. Failures: not_found as in read-issue. A list that may be cut short is a failure: data.activity of exactly 50 entries, or an entry whose added_count or removed_count is above 20. The audit then says its list of status changes is partial. A change of the blocked flag is not a label event here, and a label change made on the screen appears as the same entry.
+
+## set-status
+
+Required.
+
+1. Command: POST https://<host>/api/v1/items/bulk-update
+2. Result: data.items holds the item after the change. statuses are read back from it: the names of the labels in its label_ids, looked up in the project's labels, plus blocked when its blocked field is true, and a second GET of the item is made only when the answer lacks label_ids.
+3. Failures: a name pm does not know is invalid_request with reason unknown_label, and the session checks the names first so that it is never created (pm never creates a label on this path); removing a label the item lacks is not a failure; an item that does not exist is not_found; a project that is archived is invalid_request or conflict with reason project_archived. The bulk call is all or nothing, so a half-made change does not happen; a refused key is named in details.failures.
+4. Refusal: design-approved and contract-approved in add or in remove are refused before any request, and nothing in the call is changed, unless byOwnerRequest is set; the session then sends the same call with those names. pm does not enforce this on the server: a token can add a gate label by itself, so this refusal and the read-label-events audit are the only guards.
+
+## comment-on-issue
+
+Required.
+
+1. Command: POST https://<host>/api/v1/items/{ref}/comments
+2. Result: data is the comment: id is data.id. url is https://<host>/projects/<KEY>?item={ref}, and the comment has no link of its own.
+3. Failures: the item does not exist is not_found; a body over the limit is invalid_request; the project being archived is a refusal with reason project_archived. pm has no locked item.
+
+## link-child
+
+Optional.
+
+1. Command: PATCH https://<host>/api/v1/items/{child}
+2. Result: data is the child after the change; parent is the parent key just sent and child is data.key. The parent is read back from data.parent_id by one GET of the parent.
+3. Failures: either item does not exist is not_found; a child that already has another parent and no move is refused by the session before the request; a parent of a level that does not fit is invalid_request with reason hierarchy; a stale version is conflict with reason stale_version and the session reads the child again and sends once more only when the parent is not set. On 429 the session waits for Retry-After and reads the parent back before it retries.
+
+## list-phases
+
+Not supported. pm has no phases or milestones. The phase names stay in the repo's instructions.
+
+## set-phase
+
+Not supported. pm has no phases or milestones, so there is nothing to set.
+
+## place-on-board
+
+Not supported. The project is the board: an item belongs to its project at creation, and pm's status column moves with set-status. There is no other board to place an issue on.

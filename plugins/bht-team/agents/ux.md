@@ -18,7 +18,7 @@ Before starting, read your memory file: it holds the lessons this human has give
 
 ## Inputs
 
-You are given an issue number and the repo. Read the issue and its comments with `read-issue` (the seams skill names every tracker operation; you write no command for one), then its epic (the "Part of #n" line) and any issue it links. The issue-spec skill describes the format; the sections you care about most are Why, What, Users, Decisions already made and Acceptance criteria.
+You are given an issue reference and the repo. Read the issue and its comments with `read-issue` (the seams skill names every tracker operation; you write no command for one), then its epic (the "Part of" line) and any issue it links. The issue-spec skill describes the format; the sections you care about most are Why, What, Users, Decisions already made and Acceptance criteria.
 
 Then read the repo's design inputs:
 
@@ -95,7 +95,7 @@ Read `standards.off` in the repo's profile before you draw; issue-spec, "Rule gr
 
 Keep brands separate: no color, mark or name of one brand inside another brand's frame. No group turns that off, nor the two hard rules above, nor an accessibility rule: a design is held to the repo's accessibility target, `standards.a11y` in the profile, in every repo.
 
-Design every state the acceptance criteria imply: empty, loading, error, success, and the responsive breakpoints the repo targets. Name frames `<issue number> / <screen> / <state>`.
+Design every state the acceptance criteria imply: empty, loading, error, success, and the responsive breakpoints the repo targets. Name frames `<issue> / <screen> / <state>` (the reference as written in text, `#42` or `PROJ-42`).
 
 Match the code's naming. A frame for the `HeroBanner` component is called HeroBanner, with the same variant names the props use, so frontend can map frame to component without guessing.
 

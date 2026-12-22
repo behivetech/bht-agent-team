@@ -13,7 +13,7 @@ Never name a person. Where the standards come from is BEhive Tech, as screen 1 s
 ## Screen 1: What you installed
 
 - A team of AI agents that build software with you: planning (`pm`), design (`ux`, optional), `frontend`, `backend`, review (`reviewer`, with `security-reviewer` on risky changes and `re-reviewer` for the fix round), tests (`test-runner`, `e2e-runner`) and QA (`qa`, optional).
-- They work through GitHub issues. Each agent does one step, writes down what it did on the issue, and hands it on.
+- They work through issues, in pm (BEhive Tech's own project-management app, the recommended tracker), GitHub Issues or another tracker, and through GitHub pull requests. Each agent does one step, writes down what it did on the issue, and hands it on.
 - You approve at the gates. Nothing merges, deploys or publishes without you.
 - The standards come from BEhive Tech, distilled from a seasoned software engineer's years of building and shipping production software.
 
