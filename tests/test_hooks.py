@@ -248,10 +248,28 @@ class Wiring(HookCase):
             code = "\n".join(line for line in (find_script(script)).read_text().splitlines() if not line.lstrip().startswith("#"))
             # The two lists of command names the test-log hook matches against are text, not calls.
             code = code.replace("(grep|rg|tail|head|sed|awk|python)", "").replace("(pnpm|npm|yarn|npx|bun|turbo)", "")
+            # The guard's match list of interpreter names is data it compares a subagent's command against, not a program the hook runs:
+            # that one line is left out of the scan, and only that line (a test below holds that no other line of any hook names one).
+            code = re.sub(r'split\("python python2 python3 node nodejs deno bun ruby perl php", P, " "\)  # INTERP: names the guard matches against', "", code)
             for word in ("python", "jq", "npx", "npm", "pnpm", "node", "eval", "bash", "curl"):
                 self.assertNotRegex(code, rf"(^|[^\w.-]){word}($|[^\w.-])", f"{script} uses {word}")
         # The one place that looks for node only widens PATH for the repo's own lint command.
         self.assertIn("command -v node", (find_script("_node-path.sh")).read_text())
+
+    def test_the_one_allowed_list_of_interpreter_names_is_a_match_list_and_no_hook_runs_one(self):
+        guard = find_script("guard-subagent-posts.sh").read_text()
+        line = [l for l in guard.splitlines() if "# INTERP: names the guard matches against" in l]
+        self.assertEqual(len(line), 1)
+        # It is only ever split into the INTERP table, which is read with `in` and never run.
+        self.assertRegex(line[0], r'^\s*n = split\("[a-z0-9 ]+", P, " "\)  # INTERP')
+        self.assertIn("for (i = 1; i <= n; i++) INTERP[P[i]] = 1", guard)
+        rest = guard.replace(line[0], "")
+        for script in self.scripts() + ["_hook-lib.sh", "run-hook.sh"]:
+            text = rest if script == "guard-subagent-posts.sh" else find_script(script).read_text()
+            code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+            code = code.replace("(grep|rg|tail|head|sed|awk|python)", "")
+            for word in ("python", "python3", "node", "ruby", "perl", "deno", "bun", "php"):
+                self.assertNotRegex(code, rf"(^|[\s;|&(`$]){word}\s", f"{script} runs {word}")
 
     def test_the_update_notice_is_not_a_core_hook(self):
         # It needs python3 and the network, so it is unhooked here; its files wait for the extras plugin.

@@ -459,7 +459,7 @@ BEGIN {
   for (i = 1; i <= n; i++) WRAP[P[i]] = 1
   n = split("printenv compgen declare typeset export set", P, " ")
   for (i = 1; i <= n; i++) DUMP[P[i]] = 1
-  n = split("py" "thon py" "thon2 py" "thon3 no" "de no" "dejs deno bun ruby perl php", P, " ")
+  n = split("python python2 python3 node nodejs deno bun ruby perl php", P, " ")  # INTERP: names the guard matches against
   for (i = 1; i <= n; i++) INTERP[P[i]] = 1
 }
 
