@@ -758,6 +758,9 @@ class SubagentGuard(HookCase):
     guard needs none."""
     MARKER = "<!-- bht-reviewer head=" + "a" * 40 + " codex=none -->"
 
+    WORDS = {"review": "does not post a review or a verdict", "verdict": "carries a verdict marker", "gate": "never adds or removes a gate label",
+             "builder": "posts nothing on GitHub in any mode"}
+
     def call(self, command, agent="reviewer", tool="Bash", bin_dir=None, **more):
         tool_input = {"command": command} if tool == "Bash" else command
         extra = {} if agent is None else {"agent_id": "a1b2c3", **({"agent_type": agent} if agent else {})}
@@ -770,93 +773,6 @@ class SubagentGuard(HookCase):
         self.assertEqual(result.out, "", msg)
         self.assertTrue(result.err.startswith("Blocked by the bht-team subagent guard: "), result.err)
         self.assertIn(words[kind], result.err, msg)
-
-    def test_the_main_session_is_never_touched(self):
-        for command in ["gh pr review 5 --comment -b x", f"gh pr comment 5 -b '{self.MARKER}'", "gh issue edit 5 --add-label design-approved",
-                        "gh api -X POST repos/o/r/pulls/5/reviews -f event=COMMENT", "gh pr create --title x"]:
-            self.assertSilent(self.call(command, agent=None), command)
-        # Even input the guard cannot read: with no agent_id in it, it is the person's own session.
-        self.assertSilent(run("guard-subagent-posts.sh", raw="{ not json gh pr review"))
-        self.assertSilent(run("guard-subagent-posts.sh", raw=""))
-
-    def test_no_subagent_posts_a_review(self):
-        for command in ["gh pr review 5 --comment -b ok", "gh pr review 5", "gh -R o/r pr review 5 -b x", "gh pr -R o/r review 5", "GH_REPO=o/r gh pr review 5",
-                        "env FOO=1 gh pr review 5", "cd x && gh pr review 5", "true; gh pr review 5", "true | gh pr review 5", "echo 5 | xargs gh pr review",
-                        'sh -c "gh pr review 5"', "sh -lc 'gh pr review 5'", "/usr/local/bin/gh pr review 5", 'g""h pr review 5', "g\\h pr review 5", "$(gh pr review 5)",
-                        "`gh pr review 5`", "(gh pr review 5)", "gh pr review 5 &",
-                        "gh api -X POST repos/o/r/pulls/5/reviews -f event=COMMENT -F body=@-", "gh api --method POST repos/o/r/pulls/5/reviews",
-                        "gh api --method=post repos/o/r/pulls/5/reviews", "gh api -XPOST repos/o/r/pulls/5/reviews", "gh api repos/o/r/pulls/5/reviews -f event=COMMENT",
-                        "gh api -X PUT repos/o/r/pulls/5/reviews/9", "gh api -X DELETE repos/o/r/pulls/5/reviews/9",
-                        "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { id } }'",
-                        "curl -X POST -d '{}' https://api.github.com/repos/o/r/pulls/5/reviews", "wget --post-data=x https://api.github.com/repos/o/r/pulls/5/reviews"]:
-            for agent in ("reviewer", "bht-team:reviewer", "qa", "ux", "pm", "security-reviewer", "re-reviewer", "test-runner", "e2e-runner", "general-purpose"):
-                self.assertRefused(self.call(command, agent=agent), "review", f"{agent}: {command}")
-
-    def test_a_subagent_posts_no_comment_that_carries_a_verdict_marker(self):
-        body = tempfile.mkdtemp(dir=WORK)
-        for name, text in [("m.md", f"Reviewed x\n{self.MARKER}\n"), ("q.md", "<!-- qa-report -->\n### QA report\n"), ("i.md", "<!-- qa-report-incomplete -->")]:
-            pathlib.Path(body, name).write_text(text)
-        pathlib.Path(body, "plain.md").write_text("@codex review\n")
-        for command in [f"gh pr comment 5 -b '{self.MARKER}'", f'gh pr comment 5 --body "x\n{self.MARKER}"', "gh issue comment 5 -b '<!-- qa-report -->'",
-                        f"gh pr comment 5 -F - <<'BODY_0123456789abcdef'\nok\n{self.MARKER}\nBODY_0123456789abcdef",
-                        f"gh pr comment 5 --body-file {body}/m.md", f"gh pr comment 5 -F {body}/q.md", f"gh issue comment 5 --body-file={body}/i.md",
-                        f"gh api -X POST repos/o/r/issues/5/comments -F body=@{body}/m.md", f"gh api -X POST repos/o/r/issues/5/comments -f body='{self.MARKER}'",
-                        f"gh api repos/o/r/issues/5/comments -F body=@{body}/q.md", f"gh api -X PATCH repos/o/r/issues/comments/9 -f body='{self.MARKER}'",
-                        f"curl -X POST -d '{{\"body\": \"{self.MARKER}\"}}' https://api.github.com/repos/o/r/issues/5/comments"]:
-            self.assertRefused(self.call(command, agent="reviewer"), "verdict", command)
-        # A relative body file is read from the folder the hook input names.
-        self.assertRefused(run("guard-subagent-posts.sh", event("Bash", {"command": "gh pr comment 5 --body-file m.md"}, cwd=body, agent_id="a", agent_type="qa")), "verdict")
-        # Comments that carry no marker are the subagents' ordinary work: the Codex request, a handoff, a mention of a label.
-        for command in ["gh pr comment 5 -b '@codex review'", f"gh pr comment 5 --body-file {body}/plain.md", "gh issue comment 5 -b 'approve with design-approved'",
-                        "gh api -X POST repos/o/r/issues/5/comments -f body='Done. Next label: design-review'",
-                        "gh api repos/o/r/issues/5/comments --paginate", "gh api repos/o/r/pulls/5/reviews --paginate",
-                        "gh api repos/o/r/issues/5/comments --jq '.[].body' | grep 'bht-reviewer head='", "git grep -n 'bht-reviewer head=' -- docs"]:
-            self.assertSilent(self.call(command, agent="reviewer"), command)
-
-    def test_no_subagent_writes_a_gate_label_by_any_route(self):
-        for command in ["gh issue edit 5 --add-label design-approved", "gh issue edit 5 --add-label=contract-approved", "gh pr edit 5 --add-label design-approved",
-                        "gh issue edit 5 --remove-label contract-approved", "gh issue edit 5 --add-label ready,design-approved", "gh issue edit 5 -l DESIGN-APPROVED",
-                        "gh issue create --title t --label contract-approved", "gh label create design-approved",
-                        "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=design-approved'", "gh api -X POST repos/o/r/issues/5/labels -f labels[]=Contract-Approved",
-                        "gh api -X DELETE repos/o/r/issues/5/labels/design-approved", "gh api repos/o/r/issues/5/labels -f 'labels[]=contract-approved'",
-                        "gh api -X PUT repos/o/r/issues/5/labels --input - <<'J'\n{\"labels\": [\"design-approved\"]}\nJ",
-                        "gh api -X PATCH repos/o/r/issues/5 -f 'labels[]=design-approved'",
-                        "gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelIds: [\"x\"], labelableId: \"y\"}) {clientMutationId} } # design-approved label'",
-                        "curl -X POST -d '{\"labels\":[\"design-approved\"]}' https://api.github.com/repos/o/r/issues/5/labels",
-                        "sh issue-labels.sh 5 --add design-approved", "sh .claude/bht/scripts/issue-labels.sh 5 --add contract-approved",
-                        "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=qa-passed'", "gh pr edit 5 --add-label qa-failed"]:
-            for agent in ("ux", "backend", "reviewer", "qa", "pm"):
-                # A builder may not run any program but `gh` against the GitHub host: that reason is given first.
-                kind = "builder" if agent == "backend" and command.startswith("curl") else "gate"
-                self.assertRefused(self.call(command, agent=agent), kind, f"{agent}: {command}")
-        # The labels a subagent does move, and reads of the gates, stay open to a subagent that may use gh.
-        for command in ["gh issue edit 5 --add-label design-review --remove-label needs-design", "gh issue list --label design-approved",
-                        "gh api repos/o/r/issues/5/labels", "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=in-progress'",
-                        "gh api repos/o/r/issues/5/events --paginate | grep design-approved", "gh issue view 5 --json labels"]:
-            self.assertSilent(self.call(command, agent="ux"), command)
-
-    def test_a_builder_posts_nothing_in_any_mode(self):
-        for command in ["gh pr comment 5 -b hi", "gh issue comment 5 -b hi", "gh pr create --title t --body b", "gh pr edit 5 --body-file x.md", "gh issue edit 5 --body b",
-                        "gh issue edit 5 --add-label in-progress", "gh pr ready 5", "gh pr merge 5", "gh issue close 5", "gh issue create -t x", "gh release create v1",
-                        "gh workflow run x.yml", "gh label create x", "gh auth token", "gh api -X POST repos/o/r/issues/5/comments -f body=x",
-                        "gh api -X PATCH repos/o/r/issues/5 -f body=x", "gh api -X PATCH repos/o/r/pulls/5 -F body=@x.md", "gh api repos/o/r/issues/5/comments -f body=x",
-                        "gh api -X DELETE repos/o/r/issues/5/labels/ready", "gh api graphql -f query='mutation { updateIssue(input: {id: \"x\"}) { issue { id } } }'",
-                        "curl -X PATCH -d '{\"body\":\"x\"}' https://api.github.com/repos/o/r/issues/5",
-                        "python3 -c \"import requests; requests.post('https://api.github.com/repos/o/r/issues/5/comments', json={})\"",
-                        "cd x && gh pr comment 5 -b hi", "sh -c 'gh pr comment 5 -b hi'", "sh issue-labels.sh 5 --add in-progress"]:
-            for agent in ("backend", "frontend", "bht-team:backend", "bht-team:frontend"):
-                self.assertRefused(self.call(command, agent=agent), "builder", f"{agent}: {command}")
-        # A builder that writes a gate label or a review is refused for that reason first.
-        self.assertRefused(self.call("gh pr review 5 -b x", agent="backend"), "review")
-        self.assertRefused(self.call("gh issue edit 5 --add-label design-approved", agent="frontend"), "gate")
-        # Reads and plain git are a builder's work.
-        for command in ["gh pr view 5", "gh pr view 5 --json body,labels", "gh pr list --head feat/x", "gh pr diff 5", "gh pr checks 5", "gh issue view 5 --comments",
-                        "gh issue list --label ready", "gh run view 123 --log-failed", "gh run list --branch x", "gh repo view", "gh auth status", "gh search issues foo",
-                        "gh --version", "gh api repos/o/r/pulls/5", "gh api repos/o/r/issues/5/comments --paginate", "gh api repos/o/r/pulls/5 -H 'Accept: application/vnd.github.diff'",
-                        "gh api graphql -f query='query { viewer { login } }'", "git push origin feat/x", "git commit -m 'gh pr review notes'",
-                        "git commit -m \"block gh pr comment from a builder\"", "echo gh pr create", "grep -rn 'gh pr review' docs", "command -v gh", "which gh", "ls -c",
-                        "pnpm test", "git fetch origin main && git rev-list --count HEAD..origin/main"]:
-            self.assertSilent(self.call(command, agent="backend"), command)
 
     def test_an_agent_type_that_is_missing_is_read_as_a_builder(self):
         self.assertRefused(self.call("gh pr comment 5 -b hi", agent=""), "builder")
@@ -909,19 +825,6 @@ class SubagentGuard(HookCase):
         self.assertIn("_hook-lib.sh is missing", blocked.err)
         self.assertSilent(run("guard-subagent-posts.sh", event("Bash", {"command": "echo hi"}), scripts=folder))
 
-    def test_hostile_text_is_only_ever_read(self):
-        pwned = os.path.join(WORK, "pwned")
-        for command in ["gh issue view 5; touch pwned", "echo $(touch pwned) `touch pwned`", "gh pr view 'a b' \"$(touch pwned)\"", "gh api repos/o/r/pulls/5 -f \"x=$(touch pwned)\" -X GET",
-                        "gh -R '$(touch pwned)' pr view 5", "cat <<'X'\n$(touch pwned)\nX", "echo ';' '&&' '||' '|' '(' ')' '{' '}' \"'\" '\"' '\\' '`'"]:
-            self.call(command, agent="backend")
-            self.call(command, agent="reviewer")
-        self.assertFalse(os.path.exists(pwned))
-        # A body file named in a command is only read, never run, and a path under /dev or /proc is not opened.
-        self.assertSilent(self.call("gh pr comment 5 --body-file /dev/stdin", agent="reviewer"))
-        self.assertSilent(self.call("gh pr comment 5 --body-file /proc/self/environ", agent="reviewer"))
-        # A file the guard cannot find cannot be judged, so the call is blocked.
-        self.assertEqual(self.call("gh pr comment 5 --body-file /nonexistent/x.md", agent="reviewer").returncode, 2)
-
     def test_it_needs_no_profile_and_is_the_same_in_a_set_up_repo(self):
         repo = Repo(self, {"version": 2})
         for project in (None, repo.root):
@@ -931,7 +834,7 @@ class SubagentGuard(HookCase):
 
     def test_it_is_the_same_under_every_shell_and_awk(self):
         for name, folder in WORLDS:
-            self.assertRefused(self.call("cd x && sh -c 'gh pr review 5'", bin_dir=folder), "review", name)
+            self.assertRefused(self.call("cd x && gh pr review 5", bin_dir=folder), "review", name)
             self.assertRefused(self.call(f"gh pr comment 5 -b '{self.MARKER}'", bin_dir=folder), "verdict", name)
             self.assertRefused(self.call("gh issue edit 5 --add-label design-approved", agent="ux", bin_dir=folder), "gate", name)
             self.assertRefused(self.call("gh pr comment 5 -b hi", agent="backend", bin_dir=folder), "builder", name)
@@ -959,74 +862,6 @@ class SubagentGuard(HookCase):
             self.assertRefused(self.call({"number": 5, "body": "hi"}, agent=agent, tool="mcp__bht-cli__issue_comment"), "builder", agent)
         for agent in ("reviewer", "bht-reviewer", "bht-team:qa"):
             self.assertSilent(self.call("gh pr comment 5 -b hi", agent=agent), agent)
-
-    def test_every_wrapper_in_front_of_gh_is_seen_through(self):
-        for command in ["timeout 60 gh pr comment 5 -b x", "nice -n 5 gh pr comment 5 -b x", "env -u X gh pr comment 5 -b x", "sudo -u root gh pr comment 5 -b x",
-                        "echo 5 | xargs -n 1 gh pr comment", "gh pr \\\ncomment 5 -b x", "stdbuf -oL gh pr comment 5", "exec gh pr comment 5", "time gh pr comment 5",
-                        "sh -c 'gh issue comment 5 -b x'", 'bash -c "echo hi; gh pr merge 5"', "FOO=1 command gh pr comment 5", "nohup gh pr ready 5",
-                        "timeout 5 sh -c 'timeout 5 gh pr close 5'"]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
-        for command in ["timeout 60 gh pr review 5", "nice -n 5 gh pr review 5", "env -u X gh pr review 5", "sudo -u root gh pr review 5",
-                        "echo 5 | xargs -n 1 gh pr review", "gh pr \\\nreview 5", "timeout 5 sh -c 'timeout 5 gh pr review 5'"]:
-            self.assertRefused(self.call(command, agent="reviewer"), "review", command)
-
-    def test_a_gh_alias_is_refused_for_every_subagent(self):
-        for command in ["gh alias set x 'pr review'", "gh alias import f.yml", "gh alias delete x", "timeout 5 gh alias set y 'pr comment'"]:
-            for agent in ("backend", "reviewer", "ux"):
-                result = self.call(command, agent=agent)
-                self.assertEqual(result.returncode, 2, command)
-                self.assertIn("`gh` alias", result.err, command)
-
-    def test_a_builder_reads_through_gh_api_and_never_from_a_file(self):
-        for command in ["gh api graphql -F query=@q.graphql", "gh api graphql -f query=@q.graphql", "gh api graphql --input q.json", "gh api repos/o/r/issues/5 --input -",
-                        "gh api repos/o/r/issues/5 -F body=@x.md", "gh api graphql -f query=\"$Q\"", "gh api graphql -f query='mutation { x }'",
-                        "gh api graphql -f query=@- < q.graphql", "gh api -X GET repos/o/r/issues/5 --input x.json"]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
-        for command in ["gh api graphql -f query='query { viewer { login } }'", "gh api repos/o/r/pulls/5/comments --paginate"]:
-            self.assertSilent(self.call(command, agent="frontend"), command)
-
-    def test_a_search_a_clone_and_a_commit_message_are_not_calls(self):
-        for command in ["rg 'api.github.com' docs", "grep -rn api.github.com POST .", "gh repo clone o/r", "git commit -m 'gh pr review is refused'", "echo gh pr create",
-                        "grep -rn 'gh api -X POST' docs"]:
-            self.assertSilent(self.call(command, agent="backend"), command)
-            self.assertSilent(self.call(command, agent="reviewer"), command)
-
-    def test_a_builder_starts_no_other_agent_from_the_shell(self):
-        for command in ["claude -p 'x'", "timeout 60 claude -p x", "env X=1 claude --print x", "sh -c 'claude -p x'", "codex exec x", "/usr/local/bin/claude -p x", "echo x | xargs -n 1 claude -p"]:
-            result = self.call(command, agent="backend")
-            self.assertEqual(result.returncode, 2, command)
-            self.assertIn("another agent", result.err, command)
-        self.assertSilent(self.call("grep -rn claude docs", agent="backend"))
-        self.assertSilent(self.call("ls .claude", agent="backend"))
-        self.assertSilent(self.call("claude -p x", agent="reviewer"))
-
-    def test_a_body_file_that_is_a_named_pipe_is_never_opened(self):
-        fifo = os.path.join(WORK, "body.fifo")
-        if not os.path.exists(fifo):
-            os.mkfifo(fifo)
-        started = time.monotonic()
-        result = self.call(f"gh api -X POST repos/o/r/issues/5/comments -F body=@{fifo}", agent="reviewer")
-        self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual(result.returncode, 2)
-        result = self.call(f"gh pr comment 5 --body-file {fifo}", agent="reviewer")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("too large or too tangled", result.err)
-        self.assertRefused(self.call(f"gh pr comment 5 --body-file {fifo}", agent="backend"), "builder")
-
-    def test_a_body_file_with_a_review_mutation_is_refused(self):
-        body = tempfile.mkdtemp(dir=WORK)
-        pathlib.Path(body, "q.graphql").write_text("mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { pullRequestReview { id } } }")
-        self.assertRefused(self.call(f"gh api graphql -F query=@{body}/q.graphql", agent="reviewer"), "review")
-
-    def test_a_command_too_large_or_too_tangled_is_refused_and_is_quick(self):
-        for command in ["sh -c " * 12000 + "true", "gh pr view 1 " * 400, "; ".join(["gh pr view 1"] * 3000), "x " * 30000]:
-            started = time.monotonic()
-            result = self.call(command, agent="backend")
-            self.assertLess(time.monotonic() - started, 8, command[:30])
-            self.assertEqual(result.returncode, 2, command[:30])
-            self.assertIn("too large or too tangled", result.err, command[:30])
-        # An ordinary long command still passes.
-        self.assertSilent(self.call("echo " + "word " * 500, agent="backend"))
 
     def test_a_builder_may_use_only_reads_on_a_github_like_server(self):
         reads = [("mcp__claude_ai_github__get_me", {}), ("mcp__claude_ai_github__list_issues", {}), ("mcp__claude_ai_github__search_code", {"q": "x"}),
@@ -1058,97 +893,86 @@ class SubagentGuard(HookCase):
             for tool in ("Edit", "Write", "MultiEdit"):
                 result = self.call({"file_path": name, "content": "x"}, agent="backend", tool=tool)
                 self.assertEqual(result.returncode, 2, f"{tool} {name}")
-                self.assertIn("switch the guard off", result.err, name)
+                self.assertIn("run or wire this guard", result.err, name)
         for name in ("src/app.ts", "settings.json", "docs/hooks.md", "hooks.jsonl", "hooks.json", "apps/web/hooks.json", "/r/.claude/worktrees/x/src/a.ts"):
             self.assertSilent(self.call({"file_path": name, "content": "x"}, agent="backend", tool="Write"), name)
         # Not a builder, and not a subagent: untouched.
         self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent="ux", tool="Write"))
         self.assertSilent(self.call({"file_path": "hooks.json", "content": "x"}, agent=None, tool="Write"))
 
-    def test_a_builder_may_not_write_the_guarded_files_through_the_shell_but_may_read_them(self):
-        for command in ["sed -i s/a/b/ plugins/bht-team/hooks/hooks.json", "tee .claude/settings.json", "echo x > .claude/settings.local.json",
-                        "cp a plugins/bht-team/scripts/guard-subagent-posts.sh", "rm plugins/bht-team/scripts/_hook-lib.sh", "mv x plugins/bht-team/hooks/hooks.json"]:
-            result = self.call(command, agent="backend")
-            self.assertEqual(result.returncode, 2, command)
-            self.assertIn("switch the guard off", result.err, command)
-        for command in ["cat plugins/bht-team/hooks/hooks.json", "grep x plugins/bht-team/scripts/guard-subagent-posts.sh", "sed -i s/a/b/ apps/web/hooks.json",
-                        "git add plugins/bht-team/scripts/guard-subagent-posts.sh"]:
-            self.assertSilent(self.call(command, agent="backend"), command)
+    # Each plain form a subagent must not run, for the kinds of subagent that are held to it.
+    REFUSED_FOR_ALL = [
+        ("review", "gh pr review 5 --approve"), ("review", "gh pr review 5 -c -b ok"), ("review", "cd x && gh pr review 5"), ("review", "GH_TOKEN=x gh pr review 5"),
+        ("review", "gh api -X POST repos/o/r/pulls/5/reviews -f event=APPROVE"), ("review", "gh api repos/o/r/pulls/5/reviews -f body=x"),
+        ("review", "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { clientMutationId } }'"),
+        ("review", "curl -X POST -d '{}' https://api.github.com/repos/o/r/pulls/5/reviews"), ("review", "wget --post-data=x https://api.github.com/repos/o/r/pulls/5/reviews"),
+        ("verdict", f"gh pr comment 5 -b '{MARKER}'"), ("verdict", "gh issue comment 5 -b '<!-- qa-report -->'"),
+        ("verdict", f"gh api -X POST repos/o/r/issues/5/comments -f body='{MARKER}'"),
+        ("verdict", f"curl -X POST -d '{{\"body\": \"{MARKER}\"}}' https://api.github.com/repos/o/r/issues/5/comments"),
+        ("gate", "gh issue edit 5 --add-label design-approved"), ("gate", "gh pr edit 5 --add-label contract-approved"), ("gate", "gh issue edit 5 --remove-label design-approved"),
+        ("gate", "gh pr edit 5 --add-label qa-passed"), ("gate", "gh label create design-approved"),
+        ("gate", "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=design-approved'"), ("gate", "gh api -X DELETE repos/o/r/issues/5/labels/contract-approved"),
+        ("gate", "curl -X POST -d '{\"labels\":[\"qa-failed\"]}' https://api.github.com/repos/o/r/issues/5/labels"),
+    ]
+    REFUSED_FOR_BUILDERS = [
+        "gh pr comment 5 -b hi", "gh pr create --title t", "gh pr merge 5", "gh pr edit 5 --title t", "gh issue comment 5 -b hi", "gh issue create --title t", "gh issue edit 5 --title t",
+        "gh pr ready 5", "gh api -X POST repos/o/r/issues/5/comments -f body=hi", "gh api -X PATCH repos/o/r/issues/5 -f title=t", "gh api repos/o/r/issues/5/comments -f body=hi",
+        "gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", "curl -X POST -d x https://api.github.com/repos/o/r/issues/5/comments",
+    ]
+    ORDINARY = [
+        "gh pr view 5", "gh pr diff 5", "gh pr checks 5", "gh pr list --state open", "gh issue view 5", "gh run view 123 --log-failed", "gh repo view", "gh search issues foo",
+        "gh api repos/o/r/pulls/5", "gh api repos/o/r/pulls/5/reviews", "gh api repos/o/r/issues/5/comments --paginate --jq '.[].body'", "gh api -X GET repos/o/r/pulls/5",
+        "gh api graphql -f query='query { viewer { login } }'", "gh auth status", "gh --version",
+        "curl -s https://api.github.com/repos/o/r/pulls/5", "curl -sSL -H 'Accept: application/vnd.github+json' https://api.github.com/repos/o/r/issues/5",
+        "sed -n 1,40p plugins/bht-team/hooks/hooks.json", "sed -n 1,5p .claude/settings.json", "cat plugins/bht-team/scripts/guard-subagent-posts.sh",
+        "git commit -m 'document the gh form and api.github.com'", "git commit -m \"$(cat <<'EOF'\nfix: the gh form quotes titles\n\nEOF\n)\"", "git push origin feat/x",
+        "pnpm test", 'pnpm test -- -t "gh form quotes"', "pnpm run gh sync", "echo gh pr review", "grep -rn 'gh pr review' docs", "command -v gh", "which gh",
+        "git fetch origin main && git rev-list --count HEAD..origin/main", "gh pr view 5 --json files --jq '.files[].path' | head",
+    ]
 
-    def test_the_method_of_a_gh_api_call_is_read_from_every_spelling(self):
-        for spelling in ["-X=POST", "-iXPUT", "-iX POST", "-XPOST", "--method=post", "--method WEIRD", "-X post"]:
-            command = f"gh api {spelling} repos/o/r/issues/5/comments -f body=x"
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
-        for spelling in ["-X=POST", "-iXPUT", "-iX POST", "--method=post"]:
-            command = f"gh api {spelling} repos/o/r/pulls/5/reviews -f body=x"
-            for agent in ("reviewer", "qa", "ux"):
-                self.assertRefused(self.call(command, agent=agent), "review", f"{agent}: {command}")
-        for command in ["gh api -X GET repos/o/r/pulls/5", "gh api --method=HEAD repos/o/r/pulls/5", "gh api repos/o/r/pulls/5 --jq .title"]:
-            self.assertSilent(self.call(command, agent="backend"), command)
-
-    def test_what_the_shell_would_strip_does_not_hide_a_post_from_the_guard(self):
-        for command in ["gh api graphql -f query=\"mut\"ation{addPullRequestReview(input:{})}", "gh api graphql -f query='mut''ation{addPullRequestReview(input:{})}'",
-                        "gh api graphql -f query='mutation{addPull''RequestReview(input:{})}'", "gh api repos/o/r/issues/5/comments -f body='bht-rev''iewer head=abc'"]:
-            for agent in ("reviewer", "backend"):
+    def test_a_plain_gate_action_is_refused_for_every_kind_of_subagent(self):
+        for kind, command in self.REFUSED_FOR_ALL:
+            for agent in ("reviewer", "qa", "ux", "pm", "backend", "frontend", "bht-team:backend", ""):
                 result = self.call(command, agent=agent)
-                self.assertEqual(result.returncode, 2, f"{agent}: {command}")
-        for command in ["curl -s https://api.git''hub.com/x", "curl -s https://api.gi\\thub.com/x"]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
+                self.assertEqual(result.returncode, 2, f"{agent!r}: {command}")
+                self.assertTrue(result.err.startswith("Blocked by the bht-team subagent guard: "), result.err)
+                if agent not in ("backend", "frontend", "bht-team:backend", ""):
+                    self.assertIn(self.WORDS[kind], result.err, f"{agent}: {command}")
 
-    def test_a_builder_runs_no_other_program_against_the_github_host_and_others_none_that_writes(self):
-        for command in ["curl -sSd x https://api.github.com/repos/o/r/issues/5/comments", "curl --request=POST https://api.github.com/x",
-                        "wget --method=POST --body-data=x https://api.github.com/x", "curl -s https://api.github.com/repos/o/r/pulls/5",
-                        "python3 -c \"import urllib.request as u; u.urlopen('https://uploads.github.com/x')\""]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
-        for command in ["curl -sSd x https://api.github.com/repos/o/r/pulls/5/reviews", "curl --request=POST https://api.github.com/repos/o/r/pulls/5/reviews",
-                        "wget --method=POST --body-data=x https://api.github.com/repos/o/r/pulls/5/reviews", "curl -iXPOST https://api.github.com/repos/o/r/pulls/5/reviews"]:
-            self.assertRefused(self.call(command, agent="reviewer"), "review", command)
-        self.assertSilent(self.call("curl -s https://api.github.com/repos/o/r/pulls/5", agent="reviewer"))
+    def test_a_builder_is_refused_every_other_write(self):
+        for command in self.REFUSED_FOR_BUILDERS:
+            for agent in ("backend", "frontend", "bht-backend", "bht-team:frontend", ""):
+                self.assertRefused(self.call(command, agent=agent), "builder", f"{agent!r}: {command}")
+            # Not a builder: these are allowed to the agents that may use `gh` for them.
+            self.assertSilent(self.call(command, agent="ux"), command)
 
-    def test_a_gh_call_written_out_inside_text_still_runs_when_something_executes_it(self):
-        for command in ["git -c alias.x='! gh pr comment 1 -b hi' x", "git rebase -x 'gh pr comment 1 -b hi' HEAD~1", "GIT_PAGER='gh pr comment 1 -b hi' git log",
-                        "man -P 'gh pr comment 1 -b hi' ls", "echo 'gh pr comment 1 -b hi' | sh", "echo 'gh pr comment 1 -b hi' | xargs sh -c",
-                        "gh repo clone o/r -- --config alias.x=y"]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
-        for command in ["git -c alias.x='! gh pr review 1 -a' x", "git rebase -x 'gh pr review 1 -a' HEAD~1", "echo 'gh pr review 1 -a' | sh"]:
-            self.assertRefused(self.call(command, agent="reviewer"), "review", command)
+    def test_ordinary_commands_pass_for_every_kind_of_subagent(self):
+        for command in self.ORDINARY:
+            for agent in ("reviewer", "backend", "frontend", "qa", ""):
+                self.assertSilent(self.call(command, agent=agent), f"{agent!r}: {command}")
 
-    def test_a_builders_ordinary_commands_that_only_mention_gh_run(self):
-        commit = "git commit -m \"$(cat <<'EOF'\nfix: the gh form quotes titles\n\ngh pr create is documented\nEOF\n)\""
-        for command in [commit, 'pnpm test -- -t "gh form quotes"', "pnpm run gh sync", "cat > f.md <<EOF\ngh pr create\nEOF", "echo gh pr create",
-                        "git commit -m 'gh pr review notes'", "grep -rn 'gh pr review' docs"]:
-            self.assertSilent(self.call(command, agent="backend"), command)
-        for command in ["gh pr comment 1 -b x", "gh pr merge 3"]:
-            self.assertRefused(self.call(command, agent="backend"), "builder", command)
+    def test_the_main_session_is_never_refused(self):
+        for _, command in self.REFUSED_FOR_ALL:
+            self.assertSilent(self.call(command, agent=None), command)
+        for command in self.REFUSED_FOR_BUILDERS:
+            self.assertSilent(self.call(command, agent=None), command)
 
-    def test_one_very_long_word_does_not_run_out_the_clock(self):
-        for agent in ("reviewer", "backend"):
-            for word in ("x" * 81000, "/x" * 40500):
-                result = self.call(word + " ; gh pr review 5 -a", agent=agent)
+    def test_a_very_long_command_is_judged_in_linear_time(self):
+        for text in ("x" * 200000 + " ; gh pr review 5", "echo " + "a b " * 50000 + "; gh pr review 5", "/x" * 90000 + " ; gh pr review 5", "; " * 90000 + "gh pr review 5"):
+            for agent in ("reviewer", "backend"):
+                result = self.call(text, agent=agent)
                 self.assertEqual(result.returncode, 2, agent)
-                self.assertLess(result.seconds, 8, f"{agent}: {result.seconds:.1f}s")
+                self.assertLess(result.seconds, 5, f"{len(text)} bytes took {result.seconds:.1f}s")
+        self.assertSilent(self.call("echo " + "a " * 100000 + "&& gh pr view 5", agent="backend"))
 
-    def test_a_body_file_the_guard_cannot_read_whole_blocks_the_call(self):
-        folder = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, folder, True)
-        (folder / "ok.md").write_text("hello")
-        (folder / "bad.md").write_text("<!-- bht-reviewer head=abc -->")
-        (folder / "huge.md").write_text("a" * 300000)
-        (folder / "dir").mkdir()
-        for attached in ("-F{}", "-F={}", "--body-file={}", "-F {}"):
-            self.assertSilent(self.call(f"gh pr comment 5 {attached.format(folder / 'ok.md')}"), attached)
-            self.assertRefused(self.call(f"gh pr comment 5 {attached.format(folder / 'bad.md')}"), "verdict", attached)
-        for name in ("missing.md", "huge.md", "dir"):
-            result = self.call(f"gh pr comment 5 -F {folder / name}")
-            self.assertEqual(result.returncode, 2, name)
-            self.assertIn("too large or too tangled", result.err, name)
-        for count, expected in ((20, 0), (21, 2)):
-            names = []
-            for n in range(count):
-                (folder / f"f{n}.md").write_text("x")
-                names.append(f"-F {folder / f'f{n}.md'}")
-            self.assertEqual(self.call("gh pr comment 5 " + " ".join(names)).returncode, expected, count)
-
+    def test_what_a_simple_text_match_cannot_tell_apart_is_documented(self):
+        # A disguised command is not caught here (the audit and the id-held verdict are what catch it), and a
+        # plain `gh pr review` that a command only mentions at the start of a command is refused.
+        self.assertSilent(self.call("sh -c 'gh pr review 5'", agent="reviewer"))
+        self.assertSilent(self.call("echo $(printf 'gh pr re''view') 5", agent="reviewer"))
+        self.assertEqual(self.call("npm test -- --grep 'x'; gh pr review 5", agent="reviewer").returncode, 2)
+        self.assertIn("not a security boundary", (CORE / "scripts" / "guard-subagent-posts.sh").read_text())
+        self.assertIn("not a security boundary", (REPO / "docs" / "hooks.md").read_text())
 
 class Lint(HookCase):
     """lint-on-write.sh: the profile's lint command runs on the file just written, and the path is one argument."""

@@ -45,7 +45,7 @@ class BuildersPostNothing(unittest.TestCase):
         self.assertIn("### The audit after a builder", SKILL)
         audit = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### The draft pull request")]
         for needed in ("read-label-events", "bodyHash", "updatedAt", "never by this computer's clock", "deleted", "Anything else is a finding",
-                       "guardrail", "partial"):
+                       "guard-rail", "partial"):
             self.assertIn(needed, audit, needed)
         self.assertIn("After each builder returns, run the audit below", SKILL)
 
@@ -91,7 +91,7 @@ class BuildersPostNothing(unittest.TestCase):
 
     def test_the_docs_say_guardrail_not_a_wall_and_where_the_key_lives(self):
         for name, text in (("review doc", DOC), ("hooks doc", HOOKS_DOC)):
-            self.assertIn("guardrail", text, name)
+            self.assertIn("not a security boundary", text, name)
         self.assertIn("## A separate identity for the closing review", DOC)
         for needed in ("exactly that login", "where the key of that account lives", "asks you each time", "cloud session"):
             self.assertIn(needed, DOC, needed)
@@ -183,7 +183,7 @@ class BuildersPostNothing(unittest.TestCase):
 
     def test_the_guard_lets_a_builder_run_ordinary_commands_that_only_say_gh(self):
         # The shell test lives in tests/test_hooks.py; here the docs say which words are text and which are calls.
-        for text in ("here-document lines that feed", "the word after `gh` is not a `gh` command", "a `hooks.json` kept in any other folder, such as an app's own"):
+        for text in ("starts with `gh`, `curl` or `wget`", "no here-document or quote parsing", "a commit message, a test name, an `echo` or a `grep`"):
             self.assertIn(text, HOOKS_DOC)
         self.assertIn("changes the hooks themselves", SKILL)
 
