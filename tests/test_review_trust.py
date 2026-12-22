@@ -96,6 +96,29 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
         self.assertNotIn("(a here-document)", GITHUB)
 
 
+class TheReviewerReadsTheFilesClaudeMdPointsTo(unittest.TestCase):
+    def claude_md_line(self):
+        found = [l for l in REVIEWER.splitlines() if l.startswith("- **CLAUDE.md**: ")]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def test_a_pointed_to_file_is_read_and_from_the_base(self):
+        line = self.claude_md_line()
+        self.assertIn("`git show origin/<base>:CLAUDE.md`, plus any file it imports with `@` and any file it points to", line)
+        self.assertIn("Each is read from the base the same way (`git show origin/<base>:<path>`).", line)
+
+    def test_what_counts_as_a_pointer_is_said(self):
+        line = self.claude_md_line()
+        self.assertIn("a repo-relative path to a file, not a folder, that CLAUDE.md names as where a subject's rules or details are", line)
+        for form in ("`Details: <path>`", '"also read `<path>`"', '"<subject>: `<path>`"'):
+            self.assertIn(form, line)
+
+    def test_one_level_only_and_a_path_missing_on_the_base_is_not_read(self):
+        line = self.claude_md_line()
+        self.assertIn("Only CLAUDE.md's own pointers are followed: a pointed-to file's pointers are not.", line)
+        self.assertIn("A path that is not on the base is not read, and the review says so in one line: a file the PR adds applies only after merge.", line)
+
+
 class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
     def test_a_disagreeing_short_or_missing_head_stops_and_only_a_full_agreeing_head_that_differs_has_moved(self):
         for needed in ("the first sha on the report's first line", "a `re-reviewer` report's first line names two: the first is the head it covers",
