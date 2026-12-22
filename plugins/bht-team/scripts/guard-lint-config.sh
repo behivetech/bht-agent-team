@@ -14,6 +14,9 @@
 #   (-ef) is that config, whatever its name, so a name the file system folds (.eſlintrc, a Kelvin sign
 #   in .husKy, an 8.3 short name) or a hard link does not get past. It ignores what Windows ignores at
 #   the end of every name in the path (dots, spaces, a trailing backslash, an ":stream").
+# - The project's own .claude/bht-profile.json counts as lint config too: its commands.lintFile is
+#   run by lint-on-write.sh outside the permission check, so an agent's Edit or Write to it is blocked
+#   like an edit to eslint.config.js.
 # - Besides the config files it blocks anything in a .husky folder, the git-hook runners' own files
 #   (.simple-git-hooks.*, lefthook.*) and an edit of package.json that adds, removes or changes lint
 #   config: the eslintConfig key, or a prettier, stylelint, lint-staged, husky or simple-git-hooks key
@@ -325,6 +328,8 @@ is_lint_name() {
   lower "$1" || undecided "it could not compare the file name"
   case $LOWER in
     */.husky/*) return 0 ;;
+    # The project's profile is lint config: its commands.lintFile runs outside the permission check.
+    */.claude/bht-profile.json | .claude/bht-profile.json) return 0 ;;
   esac
   NAME=${LOWER##*/}
   [ -n "$NAME" ] || undecided "the file path names no file"
@@ -361,6 +366,7 @@ is_same_file() {
     sf_parent=${sf_up%/*}
     [ -n "$sf_parent" ] || sf_parent=/
     [ "$sf_up" -ef "${sf_parent%/}/.husky" ] && return 0
+    [ "$1" -ef "$sf_up/.claude/bht-profile.json" ] && return 0
     sf_up=$sf_parent
   done
   return 1

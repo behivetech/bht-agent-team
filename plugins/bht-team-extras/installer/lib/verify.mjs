@@ -13,38 +13,59 @@ import { AGENTS_DIR, HOOK_RUNNER, IMPORT_LINE, LOG_DIR, NS, PACKAGE_NAME, SKILL_
 
 /**
  * The hooks act only in a repo set up for the team, one with .claude/bht-profile.json, and the repo
- * being verified may not be set up yet. So verify makes two small stand-ins under the log folder, which
- * git ignores, runs the hooks on files inside them, and removes them again. `passing` has a lint
- * command that accepts the file; `failing` has one that refuses it. Both commands are shell built-ins,
- * so the check needs no linter. `passing` also gets a copy of run-hook.sh with no hook script beside
- * it, which is what a broken copy looks like.
+ * being verified may not be set up yet. So verify makes two small stand-ins, runs the hooks on files
+ * inside them, and removes them again. `passing` has a lint command that accepts the file; `failing` has
+ * one that refuses it. Both commands are shell built-ins, so the check needs no linter. `passing` also
+ * gets a copy of run-hook.sh with no hook script beside it, which is what a broken copy looks like.
+ * The lint hook runs a profile's command only when git has it committed and unchanged, so each stand-in is
+ * a one-commit git repo of its own.
+ *
+ * The stand-ins are built in a folder made fresh under the computer's temp folder, never inside the repo
+ * being checked: a path in a repo can be a committed symlink to another repo, and git runs and a recursive
+ * delete there would follow it. Only that folder is removed, and only after it is checked to be the very
+ * folder that was made. Every git call must succeed, or the run stops before the next one: a failed
+ * `git init` must never leave the add and the commit to run in some enclosing repo.
  */
-const SAMPLE = `${LOG_DIR}/verify-sample`;
 const profileWith = (lintFile) => `${JSON.stringify({ version: 2, commands: { lintFile } }, null, 2)}\n`;
 
-const makeSample = (system, root) => {
-  const base = join(root, SAMPLE);
+export const makeSample = (system, root) => {
+  const base = system.makeTempDir("agent-team-verify-");
+  const made = system.realPath(base);
   const passing = join(base, "passing");
   const failing = join(base, "failing");
   const brokenScripts = join(passing, NS, "scripts");
-  const files = [
-    [join(passing, ".claude", "bht-profile.json"), profileWith("test -f {file}")],
-    [join(passing, "src", "index.ts"), "export {};\n"],
-    [join(failing, ".claude", "bht-profile.json"), profileWith("test ! -f {file}")],
-    [join(failing, "src", "index.ts"), "export {};\n"],
-    [join(brokenScripts, "run-hook.sh"), system.read(join(root, HOOK_RUNNER))],
-  ];
-  const dirs = [join(passing, "src"), brokenScripts, join(failing, ".claude"), join(failing, "src")];
-  dirs.forEach((dir) => system.makeDir(dir));
-  files.forEach(([path, text]) => system.write(path, text));
-  // Deepest first, so each folder is empty by the time it is removed.
-  const brokenLogs = join(passing, NS, "logs");
-  const emptied = [brokenScripts, brokenLogs, join(passing, NS), join(passing, ".claude"), join(passing, "src"), passing, join(failing, ".claude"), join(failing, "src"), failing, base];
   const remove = () => {
-    [...files.map(([path]) => path), join(brokenLogs, "hooks.log")].forEach((path) => system.remove(path));
-    emptied.forEach((dir) => system.removeDir(dir));
+    // The folder this run made, and nothing a link or a swapped path could point at instead.
+    if (system.realPath(base) === made && !system.isLink(base)) {
+      system.removeTree(base);
+    }
   };
-  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(brokenLogs, "hooks.log"), remove };
+  try {
+    [join(passing, "src"), brokenScripts, join(failing, ".claude"), join(failing, "src"), join(passing, ".claude")].forEach((dir) => system.makeDir(dir));
+    [
+      [join(passing, ".claude", "bht-profile.json"), profileWith("test -f {file}")],
+      [join(passing, "src", "index.ts"), "export {};\n"],
+      [join(failing, ".claude", "bht-profile.json"), profileWith("test ! -f {file}")],
+      [join(failing, "src", "index.ts"), "export {};\n"],
+      [join(brokenScripts, "run-hook.sh"), system.read(join(root, HOOK_RUNNER))],
+    ].forEach(([path, text]) => system.write(path, text));
+    // The profile is committed, as the lint hook requires of a profile whose command it runs.
+    for (const dir of [passing, failing]) {
+      const git = (...args) => {
+        const result = system.capture("git", ["-C", dir, "-c", "user.name=agent-team verify", "-c", "user.email=verify@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args]);
+        if (result.status !== 0) {
+          throw new Error(`git ${args[0]} failed in the verify sample (${(result.stderr || "no output").trim().split("\n")[0]})`);
+        }
+      };
+      git("init", "-q");
+      git("add", "-f", ".claude/bht-profile.json");
+      git("commit", "-q", "--no-verify", "-m", "sample");
+    }
+  } catch (error) {
+    remove();
+    throw error;
+  }
+  return { passing, failing, brokenRunner: join(brokenScripts, "run-hook.sh"), brokenLog: join(passing, NS, "logs", "hooks.log"), remove };
 };
 
 const toolInput = (event, tool, path) => ({ hook_event_name: event, tool_name: tool, tool_input: { file_path: path } });
@@ -126,7 +147,12 @@ const checkHooks = (system, root) => {
     return results;
   }
   const runner = join(root, HOOK_RUNNER);
-  const sample = makeSample(system, root);
+  let sample;
+  try {
+    sample = makeSample(system, root);
+  } catch (error) {
+    return [...results, { ok: false, text: `Could not set up the hook sample: ${error.message}` }];
+  }
   try {
     const known = samples(sample);
     for (const script of wired) {
@@ -231,7 +257,7 @@ export const verify = async (flags, system) => {
   const root = top.status === 0 ? top.stdout.trim() : null;
   const manifest = root ? readManifest(system, root) : null;
   if (!manifest) {
-    system.error(`agent-team verify: ${root ? "this repo doesn't carry the team yet" : "this folder isn't a git repository"}. Run \`npx ${PACKAGE_NAME} init\` first.\n\n${CONTACT}`);
+    system.error(`agent-team verify: ${root ? "this repo doesn't carry the team yet" : "this folder isn't a git repository"}. Run \`npx ${PACKAGE_NAME}@<version> init\` first.\n\n${CONTACT}`);
     return 1;
   }
   log(`Checking the agent team (${PACKAGE_NAME} ${manifest.version}) in ${root}.\n`);
@@ -250,6 +276,6 @@ export const verify = async (flags, system) => {
     });
     log("");
   }
-  log(failed === 0 ? `All checks passed. Next: .claude/bht/GETTING-STARTED.md.` : `${failed} check${failed > 1 ? "s" : ""} failed. \`npx ${PACKAGE_NAME}@latest init --update\` restores the team's files.\n\n${CONTACT}`);
+  log(failed === 0 ? `All checks passed. Next: .claude/bht/GETTING-STARTED.md.` : `${failed} check${failed > 1 ? "s" : ""} failed. \`npx ${PACKAGE_NAME}@${manifest.version} init --update\` restores the team's files.\n\n${CONTACT}`);
   return failed === 0 ? 0 : 1;
 };

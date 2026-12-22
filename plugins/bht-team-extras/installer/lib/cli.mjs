@@ -9,10 +9,13 @@ import { verify } from "./verify.mjs";
 const HELP = `The BEhive Tech agent team: a team of AI agents for Claude Code that works through GitHub issues.
 
 Usage:
-  npx @behivetech/agent-team init [--dry-run] [--update] [--branch <name>] [--base <name>] [--vendor-anyway] [--yes]
-  npx @behivetech/agent-team verify [--live]
-  npx @behivetech/agent-team@latest update [--yes] [--branch <name>] [--base <name>]
-  npx @behivetech/agent-team --version
+  npx @behivetech/agent-team@<version> init [--dry-run] [--update] [--branch <name>] [--base <name>] [--vendor-anyway] [--yes]
+  npx @behivetech/agent-team@<version> verify [--live]
+  npx @behivetech/agent-team@<version> update [--yes] [--branch <name>] [--base <name>]
+  npx @behivetech/agent-team@<version> --version
+
+Always name the exact version (the newest tag on main, after the provenance check in docs/updating.md), never
+@latest and never no version: npx runs whatever npm serves at that moment, and even --dry-run runs that code.
 
 init      Run inside your repo. Shows every file and line it would add, then, on your yes, copies the
           team into the repo's .claude/ folder (agents, skills, hooks and docs, all under their own
