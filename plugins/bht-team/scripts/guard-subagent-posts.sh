@@ -15,8 +15,10 @@
 #   (design-approved, contract-approved) or a QA label (qa-passed, qa-failed); and the tools that post a review.
 # - For a builder (backend, frontend) it also refuses every `gh` command that writes, every write to the API
 #   and every GitHub tool that is not a read.
-# - The command is matched as text, split at `;`, `&`, `|`, parentheses and backticks. Words that only
-#   mention `gh` (a commit message, a test name, `echo`, `grep`) are not at the start of a command and pass.
+# - The command is matched as text, split at `;`, `&`, `|`, parentheses and backticks, only to find a piece
+#   that starts with `gh`, `curl` or `wget` and its verb. Once such a call writes, the verdict marker and the
+#   gate labels are looked for in the WHOLE command text. Words that only mention `gh` (a commit message,
+#   a test name, `echo`, `grep`) are not at the start of a command and pass.
 # - It fails closed for a subagent when it cannot read the input; for the main session it never blocks.
 #
 # Needs a POSIX shell, awk and tr. Reads stdin; writes nothing but the reason.
@@ -183,12 +185,12 @@ function gh_call(o, l, n, c,    i, g, v, k, m, field, mut, wr, seg) {
     wr = has(seg, "graphql") ? mut : ((m != "" && m != "get" && m != "head") || field)
     if (!wr) return ""
     if (has(seg, "/reviews") || has(seg, "addpullrequestreview") || has(seg, "submitpullrequestreview")) return "review"
-    if ((has(seg, "label")) && gate(seg)) return "gate"
-    if (marker(seg)) return "verdict"
+    if (has(ALL, "label") && gate(ALL)) return "gate"
+    if (marker(ALL)) return "verdict"
     return builder ? "builder" : ""
   }
-  if ((g == "pr" || g == "issue") && (v == "comment" || v == "edit") && marker(seg)) return "verdict"
-  if ((g == "pr" || g == "issue" || g == "label") && (v == "edit" || v == "create" || g == "label") && v != "list" && gate(seg) && (has(seg, "label") || has(seg, " -l "))) return "gate"
+  if ((g == "pr" || g == "issue") && (v == "comment" || v == "edit") && marker(ALL)) return "verdict"
+  if ((g == "pr" || g == "issue" || g == "label") && (v == "edit" || v == "create" || g == "label") && v != "list" && gate(ALL) && (has(ALL, "label") || has(ALL, " -l "))) return "gate"
   if (builder && (g in KNOWN) && !((g ":" v) in READ) && !((g ":*") in READ)) return "builder"
   return ""
 }
@@ -203,8 +205,8 @@ function http_call(o, l, n, c,    k, seg, wr) {
   }
   if (!wr) return ""
   if (has(seg, "/reviews")) return "review"
-  if (has(seg, "label") && gate(seg)) return "gate"
-  if (marker(seg)) return "verdict"
+  if (has(ALL, "label") && gate(ALL)) return "gate"
+  if (marker(ALL)) return "verdict"
   return builder ? "builder" : ""
 }
 
@@ -218,6 +220,7 @@ BEGIN {
 }
 
 {
+  ALL = tolower($0)
   t = $0
   gsub(/[;&|()`]/, "\n", t)
   ns = split(t, S, "\n")

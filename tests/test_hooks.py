@@ -906,7 +906,10 @@ class SubagentGuard(HookCase):
         ("review", "gh api -X POST repos/o/r/pulls/5/reviews -f event=APPROVE"), ("review", "gh api repos/o/r/pulls/5/reviews -f body=x"),
         ("review", "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { clientMutationId } }'"),
         ("review", "curl -X POST -d '{}' https://api.github.com/repos/o/r/pulls/5/reviews"), ("review", "wget --post-data=x https://api.github.com/repos/o/r/pulls/5/reviews"),
-        ("verdict", f"gh pr comment 5 -b '{MARKER}'"), ("verdict", "gh issue comment 5 -b '<!-- qa-report -->'"),
+        ("verdict", f"gh pr comment 5 -b '{MARKER}'"),
+        ("verdict", "gh pr comment 5 --body \"$(cat <<'EOF'\nVerdict\n<!-- bht-reviewer head=abc -->\nEOF\n)\""), ("verdict", "gh pr comment 5 --body \"Review (clean)\n<!-- bht-reviewer head=abc -->\""),
+        ("verdict", "gh pr comment 5 --body \"clean; bht-reviewer head=abc\""), ("verdict", "gh pr comment 5 --body 'a & b' -F x; echo qa-report"),
+        ("gate", "gh pr edit 5 --body \"Notes (a); then\" --add-label design-approved"), ("gate", "gh pr edit 5 --title \"a (b)\" --add-label design-approved"), ("verdict", "gh issue comment 5 -b '<!-- qa-report -->'"),
         ("verdict", f"gh api -X POST repos/o/r/issues/5/comments -f body='{MARKER}'"),
         ("verdict", f"curl -X POST -d '{{\"body\": \"{MARKER}\"}}' https://api.github.com/repos/o/r/issues/5/comments"),
         ("gate", "gh issue edit 5 --add-label design-approved"), ("gate", "gh pr edit 5 --add-label contract-approved"), ("gate", "gh issue edit 5 --remove-label design-approved"),
@@ -927,7 +930,8 @@ class SubagentGuard(HookCase):
         "sed -n 1,40p plugins/bht-team/hooks/hooks.json", "sed -n 1,5p .claude/settings.json", "cat plugins/bht-team/scripts/guard-subagent-posts.sh",
         "git commit -m 'document the gh form and api.github.com'", "git commit -m \"$(cat <<'EOF'\nfix: the gh form quotes titles\n\nEOF\n)\"", "git push origin feat/x",
         "pnpm test", 'pnpm test -- -t "gh form quotes"', "pnpm run gh sync", "echo gh pr review", "grep -rn 'gh pr review' docs", "command -v gh", "which gh",
-        "git fetch origin main && git rev-list --count HEAD..origin/main", "gh pr view 5 --json files --jq '.files[].path' | head",
+        "git fetch origin main && git rev-list --count HEAD..origin/main", "git commit -m 'quote bht-reviewer head= and design-approved in a test'",
+        "gh pr view 5 && git commit -m 'add the design-approved label to the docs (bht-reviewer head=)'", "gh pr diff 5; git commit -m 'qa-report: label qa-passed'", "gh pr view 5 --json files --jq '.files[].path' | head",
     ]
 
     def test_a_plain_gate_action_is_refused_for_every_kind_of_subagent(self):
