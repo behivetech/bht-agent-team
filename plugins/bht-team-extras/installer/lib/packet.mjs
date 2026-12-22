@@ -21,8 +21,8 @@ export const HOOK_FACTS = {
     network: "None",
   },
   "lint-on-write.sh": {
-    does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. It runs the command only from a profile that git has committed and that is unchanged from HEAD, and not when ${PROFILE} or \`.claude\` is a symlink or git is missing (it logs one line and runs nothing). With no profile or no such command it does nothing`,
-    reads: `The path of the file just written (from the hook input), ${PROFILE} and its committed copy (read with local \`git\` commands: \`rev-parse\`, \`hash-object\`, \`cat-file\`)`,
+    does: `Runs the repo's own lint command (\`commands.lintFile\` in ${PROFILE}) on each file right after it is written and hands problems back to the agent. It reads the command from the profile on the base branch as git has it fetched (the remote's default branch, no network call) and runs it only when ${PROFILE} on disk is the same text, so a new or changed command takes effect once it is merged there and fetched; it runs nothing when ${PROFILE} or \`.claude\` is a symlink, git is missing, or there is no fetched base branch (it logs one line and the edit goes through). With no profile or no such command it does nothing`,
+    reads: `The path of the file just written (from the hook input), ${PROFILE} and its copy on the base branch (read with local \`git\` commands: \`symbolic-ref\`, \`rev-parse\`, \`cat-file\`)`,
     writes: `${LOG}. Runs the command the profile names, from the repo's root folder, with the file's path as one argument; the hook itself changes no files`,
     network: "None of its own (the repo's lint command runs locally)",
   },
