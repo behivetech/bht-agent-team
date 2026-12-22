@@ -302,9 +302,10 @@ class SelfTest(unittest.TestCase):
 
     def test_the_short_flag_rule_is_for_the_clients_that_read_a_file_with_it_and_not_for_every_program(self):
         for shell in self.shells():
-            for line in ("git branch -d {name}", "git branch -D {name}", "jira delete -d {ref}", "docker image ls -F {x}"):
+            for line in ("git branch -d {name}", "git branch -D {name}", "git tag -d {name}", "jira delete -d {ref}"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
-            for line in ("gh api -F {text}", "curl -d {text} https://x.example/a", "curl -sF {text} https://x.example/a", "glab api -F {text}", "curl -T {path} https://x.example/a"):
+            for line in ("gh api -F {text}", "curl -d {text} https://x.example/a", "curl -sF {text} https://x.example/a", "glab api -F {text}", "curl -T {path} https://x.example/a", "gh api -d {x}", "curl -d {x} https://x.example/a",
+                         "hub api repos/{owner}/{repo}/issues -F {body}", "hub api -F {x}", "tea api -F {x}", "git commit -F {msg}", "jira x -T {p}", "jira x -K {p}", "git branch -sd {name}"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
             for line in ("gh api -F body=@{path}", "gh api --field {x}", "git push --data {x}"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))

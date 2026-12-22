@@ -37157,12 +37157,13 @@ async function prAlerts(pr2, kinds = ALERT_KINDS, repo2) {
 var LOGIN = /^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/;
 var PLAIN_BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 async function profileOn(slug, branch) {
+  const ref = `refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
   try {
-    const profile = await github("GET", `repos/${slug}/contents/.claude/bht-profile.json?ref=${encodeURIComponent(branch)}`, { accept: "application/vnd.github.raw+json" });
-    return profile && typeof profile === "object" ? profile : null;
+    const profile = await github("GET", `repos/${slug}/contents/.claude/bht-profile.json?ref=${ref}`, { accept: "application/vnd.github.raw+json" });
+    return profile && typeof profile === "object" && !Array.isArray(profile) ? profile : "invalid";
   } catch (error62) {
     if (/returned 404/.test(String(error62))) {
-      return null;
+      return "missing";
     }
     throw error62;
   }
@@ -37173,13 +37174,24 @@ async function reviewLoginOf(slug) {
   if (!base) {
     throw new Error("GitHub gave no default branch, so the profile's reviewLogin could not be read.");
   }
-  let profile = await profileOn(slug, base);
+  const first = await profileOn(slug, base);
+  if (first === "invalid") {
+    throw new Error("The profile on the default branch is not a JSON object, so reviewLogin could not be read.");
+  }
+  let profile = first === "missing" ? null : first;
   const named = profile?.branches?.base;
   if (typeof named === "string" && named !== base) {
     if (!PLAIN_BRANCH.test(named) || named.includes("..") || named.includes("/.")) {
       throw new Error("branches.base in the profile is not a plain branch name, so reviewLogin could not be read.");
     }
-    profile = await profileOn(slug, named);
+    const second = await profileOn(slug, named);
+    if (second === "missing" || second === "invalid") {
+      if (profile?.reviewLogin !== void 0 && profile.reviewLogin !== null) {
+        throw new Error(`The profile on ${named}, the base branch the default branch's profile names, is ${second}, so reviewLogin could not be read.`);
+      }
+      return null;
+    }
+    profile = second;
   }
   const login = profile?.reviewLogin;
   if (login === void 0 || login === null) {

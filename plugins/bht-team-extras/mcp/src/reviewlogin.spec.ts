@@ -100,7 +100,7 @@ describe("pr_context: whose marker counts", () => {
     const calls = api(routes([review("my-app[bot]", "NONE", 3)], { version: 2 }, { "repos/acme/widgets/contents/.claude/bht-profile.json": { version: 2 } }));
     expect(await seen()).toEqual([]);
     const profileCalls = calls.filter((c) => c.startsWith(PROFILE));
-    expect(profileCalls).toEqual([`${PROFILE}?ref=main`]);
+    expect(profileCalls).toEqual([`${PROFILE}?ref=refs/heads/main`]);
     expect(calls.some((c) => c.includes("pull/7/head") || c.includes("ref=x"))).toBe(false);
   });
 
@@ -110,6 +110,46 @@ describe("pr_context: whose marker counts", () => {
     expect(calls.filter((c) => c.startsWith(PROFILE)).length).toBe(2);
     api(routes([], { branches: { base: "a/../b" } }));
     await expect(prContext(7)).rejects.toThrow(/plain branch name/);
+  });
+
+  it("reads each profile by refs/heads/<branch>, so a tag of the same name cannot stand in", async () => {
+    const calls = api(routes([], { branches: { base: "release/v2" } }));
+    await prContext(7);
+    const refs = calls.filter((c) => c.startsWith(PROFILE)).map((c) => c.split("?ref=")[1]);
+    expect(refs).toEqual(["refs/heads/main", "refs/heads/release/v2"]);
+  });
+
+  it("fails closed on the second read: a named base branch with no profile, or a body that is no object, when the default branch names a login", async () => {
+    const withLogin = { branches: { base: "develop" }, reviewLogin: "my-app[bot]" };
+    /** Each branch answers its own profile: a status number is an error, anything else is the body. */
+    const byBranch = (develop: unknown, main: unknown = withLogin) => {
+      api(routes([], main));
+      vi.mocked(fetch).mockImplementation(async (url) => {
+        const path = String(url).replace("https://api.github.com/", "");
+        const answer = path.includes("ref=refs/heads/develop") ? develop : path.includes("ref=refs/heads/main") ? main : undefined;
+        if (answer === undefined) return new Response(JSON.stringify(path === "repos/acme/widgets" ? { default_branch: "main" } : path.includes("/pulls/7/reviews") || path.includes("/files") ? [] : path.includes("/status") ? { state: "success", statuses: [] } : path.includes("check-runs") ? { check_runs: [] } : PULL));
+        return typeof answer === "number" ? new Response("{}", { status: answer }) : new Response(JSON.stringify(answer));
+      });
+    };
+    byBranch(404);
+    await expect(prContext(7)).rejects.toThrow(/missing, so reviewLogin could not be read/);
+    for (const body of [[1, 2], "text", true]) {
+      byBranch(body);
+      await expect(prContext(7)).rejects.toThrow(/invalid, so reviewLogin could not be read/);
+    }
+    // Neither profile sets one: the key is not set, as before.
+    byBranch(404, { branches: { base: "develop" } });
+    expect((await prContext(7)).reviewLogin).toBeNull();
+    byBranch([1], { branches: { base: "develop" } });
+    expect((await prContext(7)).reviewLogin).toBeNull();
+    // The named branch's own profile is the one that counts.
+    byBranch({ reviewLogin: "other[bot]" });
+    expect((await prContext(7)).reviewLogin).toBe("other[bot]");
+  });
+
+  it("fails when the default branch's profile body is no JSON object", async () => {
+    api(routes([], [1, 2]));
+    await expect(prContext(7)).rejects.toThrow(/not a JSON object/);
   });
 
   it("fails, rather than counting more authors, when the profile cannot be read or the login is no login", async () => {
