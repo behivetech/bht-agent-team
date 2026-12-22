@@ -279,6 +279,36 @@ class SelfTest(unittest.TestCase):
             for line in ("gh api repos/{owner}/{repo}/issues/{number}", "git --git-dir=a.b status", "glab issue view {ref}", "curl https://x.example/a/b.c"):
                 self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
 
+    def refusal(self, line, shell="bash"):
+        """The error output of `strict` on one Command line."""
+        import subprocess
+        run = subprocess.run([shell, "-c", self.functions() + "\nstrict"], input=self.adapter("1. Command: " + line).encode(), capture_output=True)
+        return run.returncode, run.stderr.decode()
+
+    def test_a_strict_refusal_names_the_word_it_refused(self):
+        for shell in self.shells():
+            for line, word in (("jira view ../x", "'../x'"), ("glab api -F {text}", "'-F'"), ("gh api --field {b}", "'--field'"), ("make test", "'make'"), ("jira view $x", "'$x'")):
+                code, err = self.refusal(line, shell)
+                self.assertEqual(code, 1, (shell, line))
+                self.assertIn(word, err, (shell, line))
+            code, err = self.checks_err("strict", "- Access: `jira`\n\n## read-issue\n\n   indented\n", shell)
+            self.assertEqual(code, 1)
+            self.assertIn("'indented'", err)
+
+    def checks_err(self, call, text, shell="bash"):
+        import subprocess
+        run = subprocess.run([shell, "-c", self.functions() + "\n" + call], input=text.encode(), capture_output=True)
+        return run.returncode, run.stderr.decode()
+
+    def test_the_short_flag_rule_is_for_the_clients_that_read_a_file_with_it_and_not_for_every_program(self):
+        for shell in self.shells():
+            for line in ("git branch -d {name}", "git branch -D {name}", "jira delete -d {ref}", "docker image ls -F {x}"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 0, (shell, line))
+            for line in ("gh api -F {text}", "curl -d {text} https://x.example/a", "curl -sF {text} https://x.example/a", "glab api -F {text}", "curl -T {path} https://x.example/a"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
+            for line in ("gh api -F body=@{path}", "gh api --field {x}", "git push --data {x}"):
+                self.assertEqual(self.checks("strict", self.adapter("1. Command: " + line), shell)[0], 1, (shell, line))
+
     def test_a_bare_double_dash_is_a_word_and_a_value_that_starts_with_a_dash_or_an_at_is_refused_by_arg(self):
         for shell in self.shells():
             for line in ("jira view -- {ref}", "jira view --plain -- {ref}", "gh api -f a=b -- repos/{owner}/{repo}"):

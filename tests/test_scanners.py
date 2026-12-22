@@ -217,6 +217,9 @@ class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
         self.assertIn("/language:javascript-typescript", notes)
         self.assertIn("(200 open alerts, 50 locations of one alert) or at a cap, for the two lists GitHub itself stops at (250 commits of a pull request, 3000 files)", notes)
         self.assertIn("CodeQL analysis of this head that may be incomplete", STANDARDS)
+        for needle in ("`java` and `kotlin` under `/language:java-kotlin`", "`c` and `cpp` under `/language:c-cpp`", "so is a head with more than 300 check runs",
+                       "a job such as analyze-bundle does not count", "**A limit that stays:** with an advanced setup that has a language matrix"):
+            self.assertIn(needle, notes)
 
     def test_the_server_readme_lists_the_tool_and_the_closed_path(self):
         readme = (EXTRAS / "README.md").read_text()

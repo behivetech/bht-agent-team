@@ -1146,7 +1146,8 @@ class Lint(HookCase):
     def test_a_git_older_than_2_38_runs_nothing_and_names_the_version_needed(self):
         repo = self.repo()
         real = shutil.which("git")
-        for version, runs in (("2.37.0", False), ("1.9.1", False), ("junk", False), ("2.99999999999999999999.0", False)):
+        for version, runs in (("2.37.0", False), ("1.9.1", False), ("junk", False), ("2.99999999999999999999.0", False),
+                                  ("100.1.0", False), ("999.0.0", False), ("2.1000.0", False)):
             shim = make_bin("lint-git-" + version, shutil.which("sh"), shutil.which("awk"), drop=("git",),
                             extra={"git": f'#!/bin/sh\nfor a in "$@"; do [ "$a" = --version ] && {{ echo "git version {version}"; exit 0; }}; done\nexec "{real}" "$@"\n'})
             r = self.lint(repo, repo.file("src/a.ts"), bin_dir=shim)
@@ -1209,6 +1210,61 @@ class Lint(HookCase):
         r = run("lint-on-write.sh", payload, project=project, env=env)
         self.assertOneLine(r, "lint-on-write")
         self.assertFalse(os.path.exists(rec + ".count"))
+
+    def mutated(self, old, new):
+        """A copy of the hook scripts in which one line of lint-on-write.sh is replaced, so one guard can be tried without the other."""
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="bht-mutant-", dir=WORK))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for item in SCRIPTS.iterdir():
+            if item.is_file():
+                shutil.copy(item, folder / item.name)
+        text = (folder / "lint-on-write.sh").read_text()
+        self.assertEqual(text.count(old), 1, old)
+        (folder / "lint-on-write.sh").write_text(text.replace(old, new))
+        return folder
+
+    def planted_run(self, scripts):
+        project, rec = self.embedded()
+        target = project / "src" / "a.ts"
+        target.write_text("x\n")
+        r = run("lint-on-write.sh", event("Write", {"file_path": str(target)}, name="PostToolUse"), project=project, env={"REC": rec}, scripts=scripts)
+        return r, os.path.exists(rec + ".count")
+
+    def test_the_bare_repository_flag_and_the_git_folder_check_each_refuse_a_planted_repository_on_their_own(self):
+        flag = "-c safe.bareRepository=explicit "
+        check = 'give_up "the git folder $GITDIR is inside the project folder and is not its .git"'
+        # Without the flag the git folder check refuses it, and without the check the flag does.
+        for label, scripts in (("flag removed", self.mutated(flag, "")), ("check removed", self.mutated(check, ":"))):
+            r, ran = self.planted_run(scripts)
+            self.assertOneLine(r, "lint-on-write", label)
+            self.assertFalse(ran, label)
+        # With both removed the planted repository is taken for the repo and its command runs: the two tests above are not vacuous.
+        both = self.mutated(flag, "")
+        text = (both / "lint-on-write.sh").read_text()
+        self.assertEqual(text.count(check), 1)
+        (both / "lint-on-write.sh").write_text(text.replace(check, ":"))
+        r, ran = self.planted_run(both)
+        self.assertTrue(ran, "with neither guard the planted repository is trusted: " + r.err)
+
+    def test_config_handed_in_through_the_environment_cannot_make_git_trust_a_repository_it_would_refuse(self):
+        """The `unset` of GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS: safe.directory is honoured from the environment's config (it
+        is command-line scope), and no -c of the hook outranks it. GIT_TEST_ASSUME_DIFFERENT_OWNER makes git see every repo as
+        another user's, so only a safe.directory from outside lets the hook through."""
+        repo = self.repo()
+        target = repo.file("src/a.ts")
+        owner = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        r = self.lint(repo, target, env=owner)
+        self.assertOneLine(r, "lint-on-write", "a repo of another owner is refused")
+        self.assertEqual(self.recorded(repo), (None, None))
+        for label, extra in (("GIT_CONFIG_COUNT", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}),
+                             ("GIT_CONFIG_PARAMETERS", {"GIT_CONFIG_PARAMETERS": "'safe.directory=*'"})):
+            r = self.lint(repo, target, env={**owner, **extra})
+            self.assertOneLine(r, "lint-on-write", label)
+            self.assertEqual(self.recorded(repo), (None, None), label)
+        # Without the line the same environment lets the repo through, so the test is not vacuous.
+        unguarded = self.mutated("unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT", ":")
+        r = self.lint(repo, target, env={**owner, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}, scripts=unguarded)
+        self.assertEqual(self.recorded(repo)[0], "1", r.err)
 
     def test_a_linked_worktree_and_a_project_below_the_repo_top_still_work(self):
         repo = self.repo()

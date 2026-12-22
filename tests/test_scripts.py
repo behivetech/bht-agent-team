@@ -1523,7 +1523,7 @@ class Leftovers(unittest.TestCase):
         for part in ["**Replaced but not removed.**", "**Still described the old way.**", "**Outside setup.**",
                      "**Deferrals.**", "**Redundant tests.**", "**The statement.**"]:
             self.assertIn(part, check, part)
-        self.assertIn("git grep -n -F -f names.txt <head>", check)
+        self.assertIn('git grep -n -F -f names.txt "<head>"', check)
         self.assertIn("names the leftover and where it is", check)
         self.assertNotIn("should-fix", check)
 

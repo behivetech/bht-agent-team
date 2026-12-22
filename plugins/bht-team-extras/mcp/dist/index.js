@@ -36956,6 +36956,7 @@ var MAX_COMMITS = 250;
 var MAX_OPEN_SECRET_ALERTS = 200;
 var MAX_LOCATIONS = 50;
 var MAX_FILES = 3e3;
+var MAX_CHECK_RUNS = 300;
 var PARALLEL = 5;
 var MANIFEST = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|Pipfile(\.lock)?|poetry\.lock|pyproject\.toml|uv\.lock|go\.mod|go\.sum|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|gradle\.lockfile|packages\.lock\.json|mix\.(exs|lock)|[^/]+\.csproj)$/;
 var Unreadable = class extends Error {
@@ -37008,17 +37009,26 @@ async function dependencyAlerts(slug, pr2, pull) {
 }
 var RULE_LEVEL = { error: "high", warning: "medium", note: "low" };
 var INCOMPLETE = "analysis of this head may be incomplete";
-var categoryOf = (language) => `/language:${language === "javascript" || language === "typescript" ? "javascript-typescript" : language}`;
+var COMBINED = {
+  javascript: "javascript-typescript",
+  typescript: "javascript-typescript",
+  java: "java-kotlin",
+  kotlin: "java-kotlin",
+  c: "c-cpp",
+  cpp: "c-cpp"
+};
+var categoryOf = (language) => `/language:${COMBINED[language] ?? language}`;
+var isCodeQlRun = (run) => run.app?.slug === "github-advanced-security" || /codeql|code.?scanning/i.test(run.name) || /^analy[sz]e(?: \(.*\))?$/i.test(run.name);
 async function covered(slug, head, ours) {
   const setup = await github("GET", `repos/${slug}/code-scanning/default-setup`).catch(() => null);
   if (setup === null) {
     return false;
   }
-  const runs = await githubList(`repos/${slug}/commits/${head}/check-runs`, 300).catch(() => null);
+  const runs = await wholeList(`repos/${slug}/commits/${head}/check-runs`, MAX_CHECK_RUNS, "check runs").catch(() => null);
   if (runs === null) {
     return false;
   }
-  const pending = runs.some((r) => (r.app?.slug === "github-advanced-security" || /codeql|code.?scanning|analy[sz]e/i.test(r.name)) && r.status !== "completed");
+  const pending = runs.some((r) => isCodeQlRun(r) && r.status !== "completed");
   if (pending) {
     return false;
   }

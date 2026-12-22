@@ -215,6 +215,45 @@ describe("prAlerts: dependency and code alerts", () => {
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
   });
 
+  it("reads each language pair that CodeQL analyses together as one category, the way it does JavaScript and TypeScript", async () => {
+    const setup = (languages: string[]) => ({ "repos/acme/widgets/code-scanning/default-setup": { state: "configured", languages } });
+    const read = { status: "read", truncated: false, alerts: [] };
+    withAnalyses([codeql(HEAD, "java-kotlin")], setup(["java", "kotlin"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(read);
+    withAnalyses([codeql(HEAD, "java-kotlin")], setup(["java"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(read);
+    withAnalyses([codeql(HEAD, "c-cpp")], setup(["c", "cpp"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(read);
+    withAnalyses([codeql(HEAD, "c-cpp")], setup(["cpp"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(read);
+    // A pair is still one analysis: a second language with none is incomplete.
+    withAnalyses([codeql(HEAD, "java-kotlin")], setup(["java", "kotlin", "c", "cpp"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+    withAnalyses([codeql(HEAD, "kotlin")], setup(["kotlin"]));
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+  });
+
+  it("is unreadable, not cut, when the head has more check runs than the list is read to", async () => {
+    const runs = Array.from({ length: 300 }, (_, i) => ({ name: `job-${i}`, status: "completed", app: { slug: "github-actions" } }));
+    // The 301st run is a pending CodeQL one: a list cut at 300 would never see it.
+    withAnalyses(BOTH, { [`repos/acme/widgets/commits/${HEAD}/check-runs`]: { check_runs: [...runs, { name: "Analyze (python)", status: "queued", app: { slug: "github-actions" } }] } });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+    withAnalyses(BOTH, { [`repos/acme/widgets/commits/${HEAD}/check-runs`]: { check_runs: [...runs, { name: "job-300", status: "completed", app: { slug: "github-actions" } }] } });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
+  });
+
+  it("does not wait for a pending check that only has analyze in its name, and waits for the CodeQL job names", async () => {
+    const pending = (name: string) => ({ [`repos/acme/widgets/commits/${HEAD}/check-runs`]: { check_runs: [{ name, status: "in_progress", app: { slug: "github-actions" } }] } });
+    for (const name of ["analyze-bundle", "Analyze bundle size", "analyzer"]) {
+      withAnalyses(BOTH, pending(name));
+      expect((await prAlerts(7, ["code"])).kinds.code, name).toMatchObject({ status: "read" });
+    }
+    for (const name of ["Analyze", "Analyze (javascript-typescript)", "analyse (python)", "CodeQL", "Code scanning results", "Run CodeQL"]) {
+      withAnalyses(BOTH, pending(name));
+      expect((await prAlerts(7, ["code"])).kinds.code, name).toEqual(INCOMPLETE);
+    }
+  });
+
   it("with an advanced setup, reads once an analysis exists and no code scanning run is pending", async () => {
     withAnalyses([codeql(HEAD, "python")], { "repos/acme/widgets/code-scanning/default-setup": { state: "not-configured", languages: [] } });
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "read", truncated: false, alerts: [] });
