@@ -60,7 +60,7 @@ The step is optional, and the question is about the future: who designs a featur
 Then ask: `agent`, `supplied` or `none`?
 
 - **`none`:** there is no design gate. Planning never marks an issue as needing design.
-- **`agent`:** ask for the Figma file's link and record it as `design.file`. Without a link yet, record `by: agent` alone: the `ux` agent asks for the file before it designs. The account, the connector and the file are in setup-guides `figma.md`; offer to walk them through it once the profile is written.
+- **`agent`:** ask for the Figma file's link and record it as `design.file`. When the repo has more than one product, each with its own Figma file, ask for each file's link and what it covers (issue labels, folders as globs relative to the repo root, or both; labels are matched first), and record the list as `design.files` instead of `design.file`; never both. Warn, and ask again, when two entries share a label (case aside) or an identical glob: no issue could then pick one of them. Without a link yet, record `by: agent` alone: the `ux` agent asks for the file before it designs. The account, the connector and the file are in setup-guides `figma.md`; offer to walk them through it once the profile is written.
 - **`supplied`:** nothing more to ask.
 
 ## Second opinion

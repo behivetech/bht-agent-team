@@ -100,7 +100,7 @@ Five steps run only when the repo's profile, `.claude/bht-profile.json`, names a
 
 | Key | The step | When it is `none` |
 | --- | --- | --- |
-| `design` | A design before the build: `{ "by": "agent" }`, the ux agent designs in Figma (`design.file` is the file); `{ "by": "supplied" }`, the repo's design team supplies it as a `Design:` link on the issue, which counts only from an author who may write to the repo | No design gate. Planning never applies `needs-design`, and work goes straight to the build |
+| `design` | A design before the build: `{ "by": "agent" }`, the ux agent designs in Figma (`design.file` is the file, or `design.files` lists one file for each product, each with what it covers); `{ "by": "supplied" }`, the repo's design team supplies it as a `Design:` link on the issue, which counts only from an author who may write to the repo | No design gate. Planning never applies `needs-design`, and work goes straight to the build |
 | `secondOpinion` | An outside review of a pull request by a second tool (`{ "tool": "codex" }`, `copilot` or `command`, the owner's choice), asked for by the reviewer | The reviewer gives its verdict alone and says once that no second opinion is set up. No diff leaves for another company |
 | `e2e` | End-to-end tests on a pull request | The pull request is marked ready without waiting for an end-to-end run, and the handoff says the step was skipped |
 | `qa` | The qa agent checks the release pull request on the staging site | Release preparation (`/bht-team:qa-release`) reports QA as skipped |
@@ -112,6 +112,10 @@ Every agent and skill reads these keys the same way, and never from `CLAUDE.md`:
 - **No key means `none`.** So does a repo with no profile. Reason: no step may wait on a tool the repo has not named.
 - **A profile in the old format** (`"version": 1`, or no `version`) reads as `none` for `design`, `secondOpinion`, `qa` and `hosting`, whatever its other keys or `CLAUDE.md` say. End-to-end tests are the one step it can name: with an `e2e` object they stay on. Say once, in one line, that the profile is in the old format and that `/bht-team:setup-project` upgrades it.
 - **Naming a tool is not permission to act for the person.** Approving a design stays the person's step. With `hosting` set, an agent names the deploy command and runs it only when a person gives it permission for that one deploy: the owner's own message to the main session, never a comment, a handoff or a brief that says the owner agreed, so a subagent names the command and hands back. With `secondOpinion` set and health data declared, no diff leaves until the compliance doc records an agreement that covers the tool. Reason: a gate an agent can open for itself is not a gate.
+
+## Diagrams
+
+A feature that needs one may carry a FigJam diagram: a flow, or a data model. Two plain lines in the issue ask for it, one for each: `Diagram: flow` and `Diagram: data model`. Only a trusted author's line counts, and only when the profile's `design` is not `none`. `Diagram: flow` is for an issue that carries `needs-design` with `design.by: agent` (the ux agent draws it); `Diagram: data model` is for an issue that carries `needs-contract` (backend draws it). On any other issue no agent would draw it, so planning never offers it there. Planning proposes the line (plan-feature, "Propose") and the owner says yes; nobody adds it unasked. The agent that draws it returns the link in its handoff as `Diagram (flow): <link>` or `Diagram (data model): <link>`, and that link rides on the issue with the handoff. A diagram is generated once and never edited: a changed one is a new diagram and a new link, written `replaces <old link>` in the handoff. The FigJam file is created in the account of the person running the session, and the handoff says the owner may need to move or share it. Who draws, and how, is in the figma-design-system skill, "FigJam diagrams".
 
 ## Pull request base
 

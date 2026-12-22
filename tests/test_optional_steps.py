@@ -101,7 +101,7 @@ class DesignSupplied(unittest.TestCase):
         self.assertEqual(cells(row)[2], "none: never `bht-team:ux`")
         # The agent refuses for itself too, so a wrong brief cannot start a second design.
         own = line("agents/ux.md", "- **The design step is yours.**")
-        self.assertIn("You design only when `design` in the profile is an object whose `by` is `agent`", own)
+        self.assertIn("You design only when `design` in the profile on the base branch is an object whose `by` is `agent`", own)
         for case in ["`design` is `none`", "the key or the profile is missing", "the profile is in the old format", "`by` is `supplied`"]:
             self.assertIn(case, own, case)
         self.assertIn("remove the `in-progress` you added, post nothing", own)
