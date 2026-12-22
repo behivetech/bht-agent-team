@@ -978,6 +978,88 @@ class SubagentGuard(HookCase):
         self.assertIn("not a security boundary", (CORE / "scripts" / "guard-subagent-posts.sh").read_text())
         self.assertIn("not a security boundary", (REPO / "docs" / "hooks.md").read_text())
 
+
+class SubagentGuardTracker(HookCase):
+    """guard-subagent-posts.sh on a repo whose tracker is an adapter: the adapter's hosts and token variable are read from the base branch."""
+    ADAPTER = "# Tracker adapter: pm\n\n- Access: the pm API at https://pm.example.com/api/v1\n- Credentials: the environment variable PM_TOKEN\n\n## read-issue\n\n1. Command: GET https://pm.example.com/api/v1/items/{ref}\n"
+
+    def repo(self, tracker="pm", adapter=True, **profile):
+        repo = Repo(self, {"version": 2, "tracker": tracker, **profile})
+        if adapter:
+            repo.file(".claude/bht-adapters/tracker-pm.md", self.ADAPTER)
+        repo.git("init", "-q")
+        repo.git("add", "-f", ".")
+        repo.git("commit", "-q", "-m", "x")
+        repo.set_base()
+        return repo
+
+    def call(self, repo, command, agent="backend"):
+        extra = {} if agent is None else {"agent_id": "a1", "agent_type": agent}
+        return run("guard-subagent-posts.sh", event("Bash", {"command": command}, cwd=str(repo.root), **extra), project=repo.root)
+
+    def assertTracker(self, result, msg=None):
+        self.assertEqual(result.returncode, 2, f"{msg}: {result.err}")
+        self.assertIn("writes nothing to the team's tracker", result.err, msg)
+
+    def test_a_builder_writes_nothing_to_the_adapters_host(self):
+        repo = self.repo()
+        for command in ("curl -X POST https://pm.example.com/api/v1/items -d '{}'", "curl -sS -d x https://pm.example.com/api/v1/items/GAL-1/comments",
+                        "wget --post-data=x https://pm.example.com/api/v1/items", "PM=1 curl --request PATCH https://pm.example.com/api/v1/items/GAL-1"):
+            self.assertTracker(self.call(repo, command), command)
+        self.assertSilent(self.call(repo, "curl -sS https://pm.example.com/api/v1/items/GAL-1"))
+        self.assertSilent(self.call(repo, "curl -X POST https://other.example.org/x -d y"))
+
+    def test_any_subagent_is_refused_a_gate_or_a_verdict_there(self):
+        repo = self.repo()
+        gate = self.call(repo, "curl -X POST https://pm.example.com/api/v1/items/bulk-update -d '{\"add_labels\":[\"design-approved\"]}'", agent="ux")
+        self.assertEqual(gate.returncode, 2)
+        self.assertIn("never adds or removes a gate label", gate.err)
+        verdict = self.call(repo, "curl -X POST https://pm.example.com/api/v1/items/GAL-1/comments -d 'qa-report'", agent="qa")
+        self.assertEqual(verdict.returncode, 2)
+        self.assertIn("carries a verdict marker", verdict.err)
+        self.assertSilent(self.call(repo, "curl -X POST https://pm.example.com/api/v1/items/GAL-1/comments -d 'hello'", agent="ux"))
+
+    def test_a_subagent_does_not_read_the_token_variable(self):
+        repo = self.repo()
+        for command in ("echo $PM_TOKEN", "curl -H \"Authorization: Bearer ${PM_TOKEN}\" https://pm.example.com/api/v1/projects"):
+            for agent in ("backend", "reviewer"):
+                result = self.call(repo, command, agent=agent)
+                self.assertEqual(result.returncode, 2, command)
+                self.assertIn("token variable", result.err)
+        self.assertSilent(self.call(repo, "echo $PM_TOKEN", agent=None))
+
+    def test_the_main_session_is_never_touched(self):
+        repo = self.repo()
+        self.assertSilent(self.call(repo, "curl -X POST https://pm.example.com/api/v1/items -d x", agent=None))
+
+    def test_an_unreadable_adapter_falls_back_to_no_write_to_any_other_host_for_a_builder(self):
+        repo = self.repo(adapter=False)
+        self.assertTracker(self.call(repo, "curl -X POST https://anything.example.net/x -d y"))
+        self.assertSilent(self.call(repo, "curl -X POST http://localhost:3000/x -d y"))
+        self.assertSilent(self.call(repo, "curl https://anything.example.net/x"))
+        self.assertSilent(self.call(repo, "curl -X POST https://anything.example.net/x -d y", agent="reviewer"))
+
+    def test_a_repo_on_github_or_with_no_repo_behind_it_is_as_before(self):
+        repo = self.repo(tracker="github", adapter=False)
+        self.assertSilent(self.call(repo, "curl -X POST https://anything.example.net/x -d y"))
+        self.assertSilent(self.call(repo, "echo $PM_TOKEN"))
+        self.assertRefusedBuilder(self.call(repo, "curl -X POST https://api.github.com/repos/o/r/issues -d y"))
+        self.assertSilent(run("guard-subagent-posts.sh", event("Bash", {"command": "curl -X POST https://anything.example.net/x -d y"}, cwd=WORK, agent_id="a", agent_type="backend")))
+
+    def assertRefusedBuilder(self, result):
+        self.assertEqual(result.returncode, 2, result.err)
+        self.assertIn("posts nothing on GitHub in any mode", result.err)
+
+    def test_a_profile_that_names_another_base_branch_reads_the_adapter_there(self):
+        repo = self.repo(adapter=False, branches={"base": "dev"})
+        repo.git("checkout", "-q", "-b", "dev")
+        repo.file(".claude/bht-adapters/tracker-pm.md", self.ADAPTER)
+        repo.git("add", "-f", ".")
+        repo.git("commit", "-q", "-m", "adapter")
+        repo.set_base("dev", head=False)
+        self.assertTracker(self.call(repo, "curl -X POST https://pm.example.com/api/v1/items -d x"))
+        self.assertSilent(self.call(repo, "curl -X POST https://anything.example.net/x -d y"))
+
 class Lint(HookCase):
     """lint-on-write.sh: the profile's lint command runs on the file just written, and the path is one argument."""
     RECORD = 'printf "%s" "$#" >"$REC.count"\nprintf "%s" "$1" >"$REC.arg"\npwd >"$REC.cwd"\ncat >"$REC.stdin"\n'

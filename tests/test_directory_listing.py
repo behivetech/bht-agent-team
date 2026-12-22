@@ -276,7 +276,8 @@ class ThePrivacyStatementListsEveryCall(unittest.TestCase):
             # The lint hook asks local git (never a remote) for the base branch's profile: read-only
             # subcommands on the project folder, and the check that git is there. Nothing else of git is allowed.
             code = code.replace('bht_git() { GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_ROOT" "$@"; }', "")
-            code = re.sub(r'bht_git (rev-parse|cat-file|symbolic-ref|show-ref|for-each-ref|config|--version) ', "", code)
+            code = re.sub(r'bht_git (rev-parse|cat-file|symbolic-ref|show-ref|for-each-ref|config|show|--version) ', "", code)
+            code = code.replace('bht_git() { GIT_NO_LAZY_FETCH=1 git --no-replace-objects -c safe.bareRepository=explicit -C "$BHT_PROJECT" "$@"; }', "")  # the guard's own, same read-only form
             code = code.replace("command -v git ", "")
             code = re.sub(r'give_up "[^"]*"', "give_up", code)  # the one-line reasons are text, not calls
             self.assertIsNone(call.search(code), path.name)

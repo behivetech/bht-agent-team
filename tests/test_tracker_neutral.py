@@ -67,8 +67,9 @@ class TrackerNeutral(unittest.TestCase):
         self.assertIn("On GitHub the closing line closes the issue and this row never applies", body)
 
     def test_the_hook_gap_is_stated_where_the_audit_is(self):
-        self.assertIn("this audit is the only check on it", text("skills", "work-issue", "SKILL.md"))
-        self.assertIn("not refused as it happens", (CORE.parents[1] / "docs" / "hooks.md").read_text())
+        self.assertIn("this audit is the only check", text("skills", "work-issue", "SKILL.md"))
+        self.assertIn("A tracker that is not GitHub.", (CORE.parents[1] / "docs" / "hooks.md").read_text())
+
 
 
 if __name__ == "__main__":

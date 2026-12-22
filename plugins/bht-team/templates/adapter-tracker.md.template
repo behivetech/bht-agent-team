@@ -19,6 +19,7 @@ Required. If this tool cannot do it, make `Not supported.` the first line of thi
 1. Command: <the exact command or tool call, with a placeholder for each input; its program is the tool's own client named on the Access line, then arguments of the allowed form (`adapters.md`, What a command may run); for a connector or an API, a tool call such as `name(...)` or `name key=value ...`, or an HTTP method and an `https://` URL>
 2. Result: <where each field of the result is found in the answer, and how a list is read to its end; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
 3. Failures: <how each failure that `tracker.md` lists for this operation looks in this tool's answers; name a program only alone in backticks, never followed by words, and never write the word command before a colon>
+
 Also: <how a pull request is told from an issue, if this tracker shares its numbering with pull requests; otherwise say that a pull request's number answers "not found">
 
 ## list-issues
