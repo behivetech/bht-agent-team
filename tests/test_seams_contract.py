@@ -214,7 +214,7 @@ class Operations(unittest.TestCase):
         self.assertIn("a status or a phase the tracker does not know", part(detail("list-issues"), "Fails when"))
         for name in ("set-status", "list-issues", "create-issue", "label-pull-request"):
             forms = cells()[name]
-            for form, check in (("gh", "{repo}/labels/<name>`"), ("connector", "`get_label`"), ("server", "<repo>/labels/<name>`")):
+            for form, check in (("gh", '{repo}/labels/<name>"`'), ("connector", "`get_label`"), ("server", "<repo>/labels/<name>`")):
                 if not forms[form].startswith(CANNOT):
                     self.assertIn(check, forms[form], f"{name}, {form}: the name is not checked first")
 
@@ -299,7 +299,7 @@ class GitHub(unittest.TestCase):
     @unittest.skipUnless(SERVER.exists(), "the server has moved out of this repo")
     def test_the_server_has_the_tools_this_contract_was_written_against(self):
         written_against = ["repo_profile", "pr_context", "pr_diff", "post_review", "issue_read", "issue_list", "issue_comment",
-                           "issue_labels", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
+                           "issue_labels", "pr_alerts", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
         self.assertEqual(sorted(server_tools()), sorted(written_against),
                          "the server's tools changed: bring the server column and 'What each form cannot do' up to date")
 
@@ -362,7 +362,7 @@ class GitHub(unittest.TestCase):
         diff = cells()["read-diff"]
         for form in ("gh", "server"):
             self.assertIn("must answer `ahead` or `identical`", diff[form], form)
-        self.assertIn("`git merge-base --is-ancestor <since> FETCH_HEAD` must succeed", diff["connector"])
+        self.assertIn('`git merge-base --is-ancestor "<since>" FETCH_HEAD` must succeed', diff["connector"])
 
     def test_the_owner_and_the_issue_types_are_read_inside_the_implementation(self):
         notes = GH_TRACKER
@@ -373,6 +373,69 @@ class GitHub(unittest.TestCase):
     def test_a_head_filter_names_its_owner(self):
         for form in FORMS:
             self.assertIn("<owner>:<branch>", cells()["list-pull-requests"][form], form)
+
+    def test_no_value_from_the_host_is_pasted_bare_or_in_single_quotes_into_a_shell_command(self):
+        """Every `gh`, `git` and `bash` command of the seams files: a placeholder is the repo's own number, or it is one the
+        rule of `github.md` lists as checked and it is in double quotes. `<title>` and any placeholder not listed fail."""
+        checked = {"name", "names", "type", "login", "base", "head", "since", "branch", "name or pattern", "gate", "expected head", "base sha", "head sha",
+                   "owner", "repo", "number", "item id", "project id", "field id", "option id"}
+        own = {"page", "number", "child", "parent", "that id", "draft", "file", "16 hex", "new number"}
+        files = (GH_TRACKER, GH_CODE_HOST, GITHUB, ADAPTERS)
+        spans = [span for text in files for span in named(text) if re.match(r"(gh|git|bash|printf) ", span)]
+        self.assertGreater(len(spans), 40)
+        for span in spans:
+            self.assertNotIn("'<", span, span)
+            for quoted in re.findall(r'"([^"]*)"', span):
+                for p in re.findall(r"<([^<>]+)>", quoted):
+                    self.assertIn(p, checked, f"{p} is not a checked placeholder: {span}")
+            outside = re.sub(r"<<'BODY_<16 hex>'", "", re.sub(r'"[^"]*"', "", span))
+            self.assertEqual([p for p in re.findall(r"<([^<>]+)>", outside) if p not in own], [], span)
+            self.assertNotIn("<title>", span, span)
+
+    def test_the_same_holds_in_the_agent_and_skill_lines_that_name_a_branch_or_an_old_name(self):
+        for name in ("agents/reviewer.md", "agents/re-reviewer.md", "agents/security-reviewer.md", "agents/backend.md",
+                     "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/setup-project/repo-setup.md"):
+            text = (ROOT / name).read_text()
+            for span in named(text):
+                if not re.match(r"(gh|git) ", span):
+                    continue
+                self.assertNotIn("<old name>", span, f"{name}: {span}")
+                self.assertNotRegex(span, r"(?<![\"/])<(?:branch|base)>", f"{name}: {span}")
+                self.assertNotIn("origin/<branch>", re.sub(r'"origin/<branch>"', "", span), f"{name}: {span}")
+                self.assertNotIn("<title>", span, f"{name}: {span}")
+        reviewer = (ROOT / "agents/reviewer.md").read_text()
+        self.assertIn("`git grep -n -F -f names.txt <head>`", reviewer)
+
+    def test_the_pattern_check_says_how_it_is_made_and_what_it_refuses(self):
+        for label, text in (("github.md", GITHUB), ("adapters.md", ADAPTERS)):
+            for needed in ("never by passing the value to a command", "a value that holds a line break fails",
+                           "matches the whole string", "`\\A…\\z`", "no `..`" if label == "adapters.md" else "must hold no `..`", "`/.`"):
+                self.assertIn(needed, text, f"{label}: {needed}")
+        for name in ("skills/seams/adapter-guide.md", "templates/adapter-tracker.md.template", "templates/adapter-code-host.md.template"):
+            text = (ROOT / name).read_text()
+            self.assertIn("never by passing the value to a command", text, name)
+            self.assertIn("a value that holds a line break fails", text, name)
+        for scratch in ("`title.txt`, `query.txt`, `names.txt`, `body.md` and `pr.md`", "`mktemp -d`", "outside the working tree"):
+            self.assertIn(scratch, GITHUB, scratch)
+        pattern = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9._/,-]*\Z")
+        refused = lambda v: not pattern.match(v) or ".." in v or "/." in v or "\n" in v
+        for bad in ("feat/x$(id)", "-oops", ".hidden", "..", "a/../b", "main...x", "a/./b", "main\n$(id)", "a b", ""):
+            self.assertTrue(refused(bad), repr(bad))
+        for good in ("fix/115-ok", "v1.2.3", "needs-design,epic", "release/2026_1"):
+            self.assertFalse(refused(good), good)
+
+    def test_a_title_goes_in_a_file_and_the_text_says_how_each_value_is_checked(self):
+        for name, cell in (("create-issue", cells()["create-issue"]["gh"]), ("update-issue", cells()["update-issue"]["gh"]),
+                           ("set-phase", cells()["set-phase"]["gh"]), ("open-pull-request", cells()["open-pull-request"]["gh"]),
+                           ("update-pull-request", cells()["update-pull-request"]["gh"])):
+            self.assertIn("-F title=@title.txt", cell, name)
+        self.assertIn("-F title=@title.txt", GH_TRACKER[GH_TRACKER.index("repos/behivetech/bht-agent-team/issues"):])
+        for needed in ("never in the command line", "`\\A[A-Za-z0-9_][A-Za-z0-9._/,-]*\\z`", "refused, not repaired",
+                       "a branch name the agent did not make itself", "`gh api` can read only one field from standard input per call", "its file does not end with a line break", "`printf '%s' \"$(cat title.txt)\" > title.txt`"):
+            self.assertIn(needed, GITHUB, needed)
+        self.assertIn("is checked against `\\A[A-Za-z0-9_][A-Za-z0-9._/,-]*\\z`", ADAPTERS)
+        for name in ("adapter-guide.md", "../../templates/adapter-tracker.md.template", "../../templates/adapter-code-host.md.template"):
+            self.assertIn("checked against a plain pattern", (SKILL / name).read_text(), name)
 
 
 class Rules(unittest.TestCase):
@@ -510,11 +573,11 @@ class Rules(unittest.TestCase):
             else:
                 self.assertEqual(raw, [], f"{name}: a raw label write in the gh column")
         for name in ("set-status", "label-pull-request"):
-            self.assertIn(script + " N --remove <name> --add <name>", cells()[name]["gh"], name)
+            self.assertIn(script + ' N --remove "<name>" --add "<name>"', cells()[name]["gh"], name)
         # set-status refuses the gate in the command the agent is told to run: the script does, and its refusal is pinned in test_scripts.py.
         self.assertIn("it refuses a gate status in either direction before it changes anything", cells()["set-status"]["gh"])
         create = cells()["create-issue"]["gh"]
-        check, post, apply = create.index("--check --add <name>"), create.index("-X POST repos/{owner}/{repo}/issues -f title="), create.index("<new number> --add <name>")
+        check, post, apply = create.index('--check --add "<name>"'), create.index("-X POST repos/{owner}/{repo}/issues -F title="), create.index('<new number> --add "<name>"')
         self.assertLess(check, post, "create-issue must refuse a gate before the issue is created")
         self.assertLess(post, apply)
         self.assertIn("(no `labels[]` field", create)

@@ -16,6 +16,7 @@ Reason it goes one operation at a time: each operation has its own failures and 
    | Code host | `${CLAUDE_PLUGIN_ROOT}/templates/adapter-code-host.md.template` | `.claude/bht-adapters/code-host-<name>.md` |
 
 4. Fill the opening facts, then `Setup`. `Contract` stays as the template has it. `Tested` is filled last.
+5. Write every line of the file by the one line rule in `adapters.md` (What a command may run): a program is named only alone in backticks (`glab`), never followed by a space and words, in `Setup`, `Result:` and `Failures:` as much as anywhere, and a sign-in is told in words ("sign in to the GitLab host"). Never write the word command before a colon anywhere on a line, a URL's colon included: say "client" or "CLI". The exact command to run goes on the `N. Command:` line only. A connector or an API adapter writes each `Command` as a tool call (`jira_get_issue({"key": "{ref}"})` or `jira_get_issue key={ref}`) or as an HTTP method and an `https://` URL (`GET https://{host}/rest/{ref}`), with none of `;` `&` `|` `$` `<` `>`, a backtick or a backslash in a tool call, even inside a quoted string; its first word is never a program on the owner's `PATH`.
 
 ## The operations, in the order of the file
 
@@ -24,7 +25,8 @@ The template has one section per operation, in the order of this table, which is
 1. Read its entry in the contract file (its inputs, result, failures and what "not supported" means).
 2. Read the same operation's row in the GitHub reference. It shows the level of detail a section needs: the exact call, the field of the answer, the end of a list.
 3. Write the section's items for the owner's tool. A command runs only a program installed outside the repo that the `Access` line names (`adapters.md`, What a command may run). Where the tool has no way to do it, make `Not supported.` the first line and give the reason. Do not invent a call that nearly does it.
-4. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones (for a connector or an API adapter it calls nothing, and its result covers the written text only).
+4. Keep a title or other free text out of the command line (a file the tool reads, or its own parameter), and say in the section that a branch name read from the host is checked against a plain pattern first, on the text the author holds and never by passing the value to a command, and a value that holds a line break fails (`adapters.md`, What a command may run).
+5. Try a read at once with the real tool. Do not try a write on a real issue or pull request: the self-test does that on scratch ones (for a connector or an API adapter it calls nothing, and its result covers the written text only).
 
 The last column is the one thing a tool other than GitHub most often does differently. Settle it in the section.
 
@@ -59,6 +61,7 @@ Contract file `code-host.md`, GitHub's row in `github-code-host.md`.
 | `read-pull-request` | Files, commits, reviews and comments, each to the last page. |
 | `read-diff` | The whole diff and the diff since a commit. |
 | `read-checks` | Each check's state mapped to the contract's words; never a combined state. |
+| `read-security-alerts` | Where the host keeps each kind of alert, and that the command asks for named fields only, so a secret's value is never in the answer. Or `Not supported.` |
 | `post-review` | A review that only comments. The refusal of an approving one. |
 | `comment-on-pull-request` | The whole body, from a file where the tool takes one. |
 | `update-pull-request` | Title, body and base. |

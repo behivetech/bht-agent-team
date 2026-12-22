@@ -1,6 +1,6 @@
 ---
 name: setup-guides
-description: Hand-held guides for every step only the repo owner can do - GitHub sign-in, scopes, secrets and the project token; environment variables and where each copy goes; the Claude Code cloud environment; installing Claude Code locally; Claude in Chrome; Clerk; Neon; Figma; the release train's branches and rulesets; Vercel hosting; npm publishing; updating to a newer release; the QA agent; the second-opinion tool and its Docker container. Each guide is written for a reader who may not be technical. Load it whenever an agent, setup-project or the installer needs the owner to create an account, a token, a secret, a variable or a setting, and open only the guide that step needs.
+description: Hand-held guides for every step only the repo owner can do - GitHub sign-in, scopes, secrets and the project token; environment variables and where each copy goes; the Claude Code cloud environment; installing Claude Code locally; Claude in Chrome; Clerk; Neon; Figma; the release train's branches and rulesets; Vercel hosting; npm publishing; updating to a newer release; the QA agent; the second-opinion tool and its Docker container; the free security scanners. Each guide is written for a reader who may not be technical. Load it whenever an agent, setup-project or the installer needs the owner to create an account, a token, a secret, a variable or a setting, and open only the guide that step needs.
 ---
 
 # Setup guides
@@ -40,6 +40,7 @@ To see which of these a repo still needs, run `/bht-team:welcome`: its setup scr
 | Host the app on Vercel with no automatic builds or pull request checks: the account, `vercel link`, `vercel.json`, PR comments off, deploy scripts and the optional dispatch-only Deploy workflow, `vercel env` | [guides/vercel.md](guides/vercel.md) |
 | Set up the QA agent: release branches, the staging address, a dedicated QA account, the QA notes, the QA labels, cloud variables and allowed hosts | [guides/qa-agent.md](guides/qa-agent.md) |
 | Choose the second-opinion tool (none, Codex, Copilot or a command), run Codex in a Docker container that sees only the export, build its image | [guides/second-opinion.md](guides/second-opinion.md) |
+| Choose and turn on the free security scanners the reviewers read (Dependabot alerts, secret scanning, CodeQL on a public repo; gitleaks and Semgrep on a private one; zizmor for workflow files), and name them in the profile | [guides/scanners.md](guides/scanners.md) |
 | Update the agent team to a newer release, including a repo's own copy and its setup | [guides/updating.md](guides/updating.md) |
 
 A new guide goes in `guides/` in the same format; add it to this table.

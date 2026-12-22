@@ -79,7 +79,7 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
             self.assertIn(phrase, self.text, phrase)
 
     def test_the_downgrade_rule_has_a_base_when_the_base_recorded_no_commit(self):
-        for phrase in ("**No downgrade:**", "`git merge-base --is-ancestor <base> <new>` succeeds", "records `null`",
+        for phrase in ("**No downgrade:**", '`git merge-base --is-ancestor "<base>" "<new>"` succeeds', "records `null`",
                        "the commit of the base manifest's own `v<version>` tag on main", "when neither exists, say so",
                        "treat a `version` older than the base manifest's as must-fix"):
             self.assertIn(phrase, self.text, phrase)
