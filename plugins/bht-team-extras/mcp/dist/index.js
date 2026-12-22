@@ -36952,7 +36952,19 @@ async function githubGet(path, repo2) {
 // src/tools/alerts.ts
 var ALERT_KINDS = ["dependency", "secret", "code"];
 var MAX_ALERTS = 100;
+var MAX_COMMITS = 250;
+var MAX_OPEN_SECRET_ALERTS = 200;
+var MAX_LOCATIONS = 50;
+var MAX_FILES = 3e3;
+var PARALLEL = 5;
+var MANIFEST = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|Pipfile(\.lock)?|poetry\.lock|pyproject\.toml|uv\.lock|go\.mod|go\.sum|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|gradle\.lockfile|packages\.lock\.json|mix\.(exs|lock)|[^/]+\.csproj)$/;
+var Unreadable = class extends Error {
+};
+var unreadableBecause = (reason) => ({ status: "unreadable", reason });
 function unreadable(error62) {
+  if (error62 instanceof Unreadable) {
+    return unreadableBecause(error62.message);
+  }
   const status = /returned (\d{3})/.exec(String(error62))?.[1];
   const reasons = {
     "401": "not signed in to GitHub",
@@ -36960,10 +36972,25 @@ function unreadable(error62) {
     "404": "not turned on for this repository, or no access",
     "422": "GitHub refused the request"
   };
-  return { status: "unreadable", reason: status && reasons[status] || "GitHub could not be reached" };
+  return unreadableBecause(status && reasons[status] || "GitHub could not be reached");
 }
-async function dependencyAlerts(slug, pull) {
-  const changes = await github("GET", `repos/${slug}/dependency-graph/compare/${pull.base.sha}...${pull.head.sha}`);
+async function wholeList(path, cap, what) {
+  const list = await githubList(path, cap + 1);
+  if (list.length > cap) {
+    throw new Unreadable(`more than ${cap} ${what}, so a list of this pull request's alerts could be missing one`);
+  }
+  return list;
+}
+async function dependencyAlerts(slug, pr2, pull) {
+  const [changes, files] = await Promise.all([
+    github("GET", `repos/${slug}/dependency-graph/compare/${pull.base.sha}...${pull.head.sha}`),
+    wholeList(`repos/${slug}/pulls/${pr2}/files`, MAX_FILES, "changed files")
+  ]);
+  const covered = new Set(changes.map((c) => c.manifest));
+  const missing = files.map((f) => f.filename).filter((name) => MANIFEST.test(name) && !covered.has(name));
+  if (missing.length > 0) {
+    throw new Unreadable(`the dependency graph has no entry for the changed ${missing[0]}`);
+  }
   const added = changes.filter((c) => c.change_type === "added" && (c.vulnerabilities?.length ?? 0) > 0);
   const alerts = added.flatMap(
     (c) => (c.vulnerabilities ?? []).map((v) => ({
@@ -36979,45 +37006,85 @@ async function dependencyAlerts(slug, pull) {
   );
   return { status: "read", alerts: alerts.slice(0, MAX_ALERTS), truncated: alerts.length > MAX_ALERTS };
 }
-async function codeAlerts(slug, pr2) {
-  const list = await githubList(`repos/${slug}/code-scanning/alerts?state=open&ref=refs/pull/${pr2}/merge`, MAX_ALERTS + 1);
-  const alerts = list.slice(0, MAX_ALERTS).map((a) => ({
-    rule: a.rule?.id ?? null,
-    severity: a.rule?.security_severity_level ?? a.rule?.severity ?? "unknown",
-    tool: a.tool?.name ?? null,
-    path: a.most_recent_instance?.location?.path ?? null,
-    line: a.most_recent_instance?.location?.start_line ?? null,
-    state: a.state,
-    url: a.html_url
-  }));
-  return { status: "read", alerts, truncated: list.length > MAX_ALERTS };
+var RULE_LEVEL = { error: "high", warning: "medium", note: "low" };
+async function codeAlerts(slug, pr2, pull) {
+  const candidates = [
+    [`refs/pull/${pr2}/head`, pull.head.sha],
+    [`refs/pull/${pr2}/merge`, pull.merge_commit_sha]
+  ];
+  for (const [ref, sha] of candidates) {
+    const analyses = await githubList(`repos/${slug}/code-scanning/analyses?ref=${ref}`, 100);
+    const ours = analyses.filter((a) => a.commit_sha === sha && sha);
+    if (ours.length === 0) {
+      continue;
+    }
+    if (ours.some((a) => a.error)) {
+      return unreadableBecause("the analysis of this head failed");
+    }
+    const list = await githubList(`repos/${slug}/code-scanning/alerts?state=open&ref=${ref}`, MAX_ALERTS + 1);
+    const alerts = list.slice(0, MAX_ALERTS).map((a) => ({
+      rule: a.rule?.id ?? null,
+      severity: a.rule?.security_severity_level ?? RULE_LEVEL[a.rule?.severity ?? ""] ?? "unknown",
+      tool: a.tool?.name ?? null,
+      path: a.most_recent_instance?.location?.path ?? null,
+      line: a.most_recent_instance?.location?.start_line ?? null,
+      state: a.state,
+      url: a.html_url
+    }));
+    return { status: "read", alerts, truncated: list.length > MAX_ALERTS };
+  }
+  return unreadableBecause("no analysis of this head");
 }
+async function inBatches(items, work) {
+  const out = [];
+  for (let i = 0; i < items.length; i += PARALLEL) {
+    out.push(...await Promise.all(items.slice(i, i + PARALLEL).map(work)));
+  }
+  return out;
+}
+var idAt = (url2) => /\/(\d+)$/.exec(url2 ?? "")?.[1] ?? null;
 async function secretAlerts(slug, pr2) {
   const [commits, open2] = await Promise.all([
-    githubList(`repos/${slug}/pulls/${pr2}/commits`, 250),
-    githubList(`repos/${slug}/secret-scanning/alerts?state=open`, 500)
+    wholeList(`repos/${slug}/pulls/${pr2}/commits`, MAX_COMMITS, "commits"),
+    wholeList(`repos/${slug}/secret-scanning/alerts?state=open&hide_secret=true`, MAX_OPEN_SECRET_ALERTS, "open secret alerts")
   ]);
   const shas = new Set(commits.map((c) => c.sha));
-  const found = [];
-  const values = [];
-  for (const alert of open2) {
-    if (alert.secret) {
-      values.push(alert.secret);
-    }
-    const locations = await githubList(`repos/${slug}/secret-scanning/alerts/${alert.number}/locations`, 50);
+  const values = open2.flatMap((a) => a.secret ? [a.secret] : []);
+  let comments;
+  let reviewComments;
+  const idsOf = async (path) => new Set((await wholeList(path, 2e3, "comments")).map((c) => String(c.id)));
+  const perAlert = await inBatches(open2, async (alert) => {
+    const locations = await wholeList(`repos/${slug}/secret-scanning/alerts/${alert.number}/locations`, MAX_LOCATIONS, "locations of one alert");
+    const hits = [];
     for (const l of locations) {
-      if (l.type === "commit" && l.details?.commit_sha && shas.has(l.details.commit_sha)) {
-        found.push({
+      const d = l.details ?? {};
+      let where = null;
+      if (l.type === "commit" && d.commit_sha && shas.has(d.commit_sha)) {
+        where = "commit";
+      } else if (l.type === "pull_request_title" && d.pull_request_title_url?.endsWith(`/pulls/${pr2}`) || l.type === "pull_request_body" && d.pull_request_body_url?.endsWith(`/pulls/${pr2}`)) {
+        where = l.type;
+      } else if (l.type === "pull_request_comment" && idAt(d.pull_request_comment_url)) {
+        comments ??= await idsOf(`repos/${slug}/issues/${pr2}/comments`);
+        where = comments.has(idAt(d.pull_request_comment_url) ?? "") ? l.type : null;
+      } else if (l.type === "pull_request_review_comment" && idAt(d.pull_request_review_comment_url)) {
+        reviewComments ??= await idsOf(`repos/${slug}/pulls/${pr2}/comments`);
+        where = reviewComments.has(idAt(d.pull_request_review_comment_url) ?? "") ? l.type : null;
+      }
+      if (where) {
+        hits.push({
           type: alert.secret_type_display_name ?? alert.secret_type ?? "unknown",
-          path: l.details.path ?? null,
-          line: l.details.start_line ?? null,
-          commit: l.details.commit_sha,
+          location: where,
+          path: where === "commit" ? d.path ?? null : null,
+          line: where === "commit" ? d.start_line ?? null : null,
+          commit: where === "commit" ? d.commit_sha : null,
           state: alert.state,
           url: alert.html_url
         });
       }
     }
-  }
+    return hits;
+  });
+  const found = perAlert.flat();
   const alerts = withoutValues(found.slice(0, MAX_ALERTS), values);
   return { status: "read", alerts, truncated: found.length > MAX_ALERTS };
 }
@@ -37032,9 +37099,9 @@ async function prAlerts(pr2, kinds = ALERT_KINDS, repo2) {
   const slug = repoSlug(repo2);
   const pull = await github("GET", `repos/${slug}/pulls/${pr2}`);
   const readers = {
-    dependency: () => dependencyAlerts(slug, pull),
+    dependency: () => dependencyAlerts(slug, pr2, pull),
     secret: () => secretAlerts(slug, pr2),
-    code: () => codeAlerts(slug, pr2)
+    code: () => codeAlerts(slug, pr2, pull)
   };
   const result = {};
   for (const kind of [...new Set(kinds)]) {

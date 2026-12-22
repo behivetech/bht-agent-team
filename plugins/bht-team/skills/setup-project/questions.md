@@ -128,8 +128,8 @@ Say what it is: a scanner checks one kind of thing better than a reader can, and
 
 Ask whether the repo is public or private on GitHub (a repo on another host is neither: only the CI scanners apply), then offer the row that fits, from setup-guides `scanners.md`:
 
-- **Public:** Dependabot alerts, secret scanning with push protection, CodeQL. Free on a public repo.
-- **Private:** secret scanning and CodeQL code scanning are paid add-ons there. Dependabot alerts are free. gitleaks and Semgrep are the free stand-ins, run in CI.
+- **Public:** Dependabot alerts, secret scanning with push protection, CodeQL. Free on a public repo, as GitHub's pricing page lists it; the owner confirms there.
+- **Private:** secret scanning and CodeQL code scanning are paid add-ons there. Dependabot alerts are free as GitHub lists it, but the reviewers read the dependency comparison through an endpoint that may need a paid plan on a private repo; where it does not answer, they say so in one line and do the check by hand. gitleaks and Semgrep are the free stand-ins, run in CI.
 - **Workflow files:** zizmor. With CodeQL beside it, only for a repo that publishes through a workflow, because the publish workflow is where its risk sits; otherwise one of the two.
 - **A scanner with a free limit** runs on each release by hand, not on each pull request.
 

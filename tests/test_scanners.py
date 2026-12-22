@@ -94,13 +94,13 @@ class ASecretScanner(unittest.TestCase):
         for text in (REVIEWER, SECURITY_REVIEWER):
             self.assertIn("A secret", text)
             self.assertIn("never by value", text)
-        self.assertIn("a secret alert is always must-fix", REVIEWER)
+        self.assertIn("A secret alert is always must-fix", REVIEWER)
         self.assertIn("A secret alert is always must-fix", STANDARDS)
 
     def test_the_contract_says_never_the_value(self):
         text = (SEAMS / "code-host.md").read_text()
         self.assertIn("**Never the secret's value, and no field that holds part of it.**", text)
-        self.assertIn("`type` (what kind of secret), `path`, `line`, `commit`, `state` and `url`", text)
+        self.assertIn("`type` (what kind of secret), `location` (`commit`, or which part of the pull request's text), `path`, `line`, `commit` (the last three only for a commit), `state` and `url`", text)
 
     def test_every_form_keeps_the_value_out_before_a_session_sees_it(self):
         row = next(line for line in (SEAMS / "github-code-host.md").read_text().splitlines() if line.startswith(f"| `{OPERATION}`"))
@@ -154,6 +154,64 @@ class AnUnreadableScanner(unittest.TestCase):
             self.assertIn("never whether it is done", text)
 
 
+class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
+    """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings"."""
+
+    CONDITIONS = ["any file under `.github/workflows/`", "`.gitleaks.toml`, `.gitleaksignore`, `.semgrep.yml`, `.semgrep/`, `.semgrepignore`, zizmor's `zizmor.yml`, `.github/codeql/`, `.github/secret_scanning.yml`",
+                  "`gitleaks:allow`, `nosemgrep`, `zizmor: ignore`", "a check run (`source` `run`) whose name is exactly `gitleaks`, `semgrep` or `zizmor`",
+                  "not a commit status, and not a name that merely contains the word", "do that check by hand, and flag the change"]
+
+    def test_the_same_conditions_are_in_the_reviewer_the_security_reviewer_and_the_standards(self):
+        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):
+            for phrase in self.CONDITIONS:
+                self.assertIn(phrase, text, (name, phrase))
+
+    def test_only_passed_means_no_finding_and_every_other_state_cannot_be_read(self):
+        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):
+            self.assertRegex(text, r"(?i)only `passed` on this head means", name)
+            for state in ("`skipped`", "`queued`", "`running`", "`cancelled`", "`neutral`"):
+                self.assertIn(state, text, (name, state))
+            self.assertIn("does not run on a draft", text, name)
+            self.assertIn("done by hand", text, name)
+
+    def test_the_profile_the_schema_and_the_guide_say_so_too(self):
+        description = SCHEMA["properties"]["scanners"]["description"]
+        for text in (description, PROFILE_GUIDE):
+            self.assertIn("only `passed` on the head means no finding", text)
+            self.assertIn("only when the diff changes no workflow file, none of the scanner's", text)
+        self.assertIn("does not run while the pull request is a draft", GUIDE)
+        self.assertIn("Name the jobs exactly `gitleaks`, `semgrep` and `zizmor`", GUIDE)
+
+    def test_checks_say_where_they_came_from(self):
+        self.assertIn("`source` (`run` for a check a workflow job or an app reports, `status` for a commit status", (SEAMS / "code-host.md").read_text())
+
+    def test_a_kind_is_read_only_when_the_answer_covers_this_head(self):
+        text = (SEAMS / "code-host.md").read_text()
+        self.assertIn("**A kind is `read` only when the answer covers this head.**", text)
+        self.assertIn("no analysis of this head", text)
+        self.assertIn("When the diff changes a manifest or a lockfile and the comparison has no entry for it, the kind is `unreadable`.", text)
+        notes = (SEAMS / "github-code-host.md").read_text()
+        self.assertIn("refs/pull/N/head", notes)
+        self.assertNotIn("code-scanning/alerts?state=open&ref=refs/pull/N/merge", notes)
+        self.assertIn("hide_secret=true", notes)
+
+    def test_the_private_repo_dependency_read_and_the_pricing_are_worded_as_things_to_confirm(self):
+        for text in (GUIDE, QUESTIONS, SETUP):
+            self.assertIn("pricing page", text)
+        self.assertIn("may answer only on a paid plan", GUIDE)
+        self.assertIn("redact", GUIDE)
+        self.assertIn("readable by anyone", GUIDE)
+        self.assertIn("Only an alert the diff adds is a finding", STANDARDS)
+        self.assertIn("error is high, warning medium, note low", STANDARDS)
+        self.assertIn("listed under Pre-existing", REVIEWER)
+        self.assertIn("no workflow changed", REVIEWER)
+
+    def test_the_server_readme_lists_the_tool_and_the_closed_path(self):
+        readme = (EXTRAS / "README.md").read_text()
+        self.assertIn("| `pr_alerts` |", readme)
+        self.assertIn("refuses any secret-scanning path", readme)
+
+
 class APullRequestThatRemovesAScanner(unittest.TestCase):
     """Given a pull request that removes a scanner from the profile, the base's scanners still apply and the change is flagged."""
 
@@ -205,7 +263,7 @@ class SetupOffersTheFreeScanners(unittest.TestCase):
     def test_the_profile_guide_lists_each_scanner_with_its_free_and_paid_side(self):
         keys = re.findall(r"^\| `scanners(?:\.\w+)?` \|", under(PROFILE_GUIDE, "### Optional steps", "### Components"), re.M)
         self.assertEqual(len(keys), 5)
-        self.assertIn("free on a public repo, paid on a private one", PROFILE_GUIDE)
+        self.assertIn("free on a public repo and paid on a private one, as GitHub's pricing page lists it: the owner confirms", PROFILE_GUIDE)
 
 
 class OneTableInTheSecurityStandards(unittest.TestCase):

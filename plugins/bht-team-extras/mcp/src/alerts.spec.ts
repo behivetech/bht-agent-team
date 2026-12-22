@@ -43,7 +43,8 @@ function api(routes: Record<string, unknown>) {
   return calls;
 }
 
-const PULL = { base: { sha: BASE }, head: { sha: HEAD } };
+const MERGE = "e".repeat(40);
+const PULL = { base: { sha: BASE }, head: { sha: HEAD }, merge_commit_sha: MERGE };
 
 describe("prAlerts: secret alerts", () => {
   const routes = {
@@ -63,7 +64,7 @@ describe("prAlerts: secret alerts", () => {
     expect(result.kinds.secret).toEqual({
       status: "read",
       truncated: false,
-      alerts: [{ type: "GitHub Personal Access Token", path: "src/config.ts", line: 12, commit: COMMIT, state: "open", url: "https://github.com/acme/widgets/security/secret-scanning/1" }],
+      alerts: [{ type: "GitHub Personal Access Token", location: "commit", path: "src/config.ts", line: 12, commit: COMMIT, state: "open", url: "https://github.com/acme/widgets/security/secret-scanning/1" }],
     });
     expect(JSON.stringify(result)).not.toContain(FAKE_SECRET);
     expect(JSON.stringify(result)).not.toContain("elsewhere-value");
@@ -74,6 +75,36 @@ describe("prAlerts: secret alerts", () => {
     const alerts = (await prAlerts(7, ["secret"])).kinds.secret;
     expect(alerts).toMatchObject({ status: "read" });
     expect(JSON.stringify(alerts)).not.toContain("old.txt");
+  });
+
+  it("asks GitHub to hide the value, and is unreadable, not short, past a cap", async () => {
+    const calls = api({
+      ...routes,
+      "repos/acme/widgets/secret-scanning/alerts": Array.from({ length: 501 }, (_, i) => ({ number: i + 1, state: "open", html_url: "u", secret_type: "t" })),
+    });
+    const result = await prAlerts(7, ["secret"]);
+    expect(result.kinds.secret).toMatchObject({ status: "unreadable" });
+    expect(calls.find((c) => c.includes("secret-scanning/alerts?"))).toContain("hide_secret=true");
+    api({ ...routes, "repos/acme/widgets/pulls/7/commits": Array.from({ length: 251 }, (_, i) => ({ sha: String(i) })) });
+    expect((await prAlerts(7, ["secret"])).kinds.secret).toMatchObject({ status: "unreadable", reason: expect.stringContaining("commits") });
+    api({ ...routes, "repos/acme/widgets/secret-scanning/alerts/1/locations": Array.from({ length: 51 }, () => ({ type: "commit", details: { commit_sha: COMMIT } })) });
+    expect((await prAlerts(7, ["secret"])).kinds.secret).toMatchObject({ status: "unreadable", reason: expect.stringContaining("locations") });
+  });
+
+  it("reports a secret in this pull request's own title, body and comments by type and location", async () => {
+    api({
+      ...routes,
+      "repos/acme/widgets/issues/7/comments": [{ id: 55 }],
+      "repos/acme/widgets/secret-scanning/alerts/1/locations": [
+        { type: "pull_request_title", details: { pull_request_title_url: "https://api.github.com/repos/acme/widgets/pulls/7" } },
+        { type: "pull_request_body", details: { pull_request_body_url: "https://api.github.com/repos/acme/widgets/pulls/8" } },
+        { type: "pull_request_comment", details: { pull_request_comment_url: "https://api.github.com/repos/acme/widgets/issues/comments/55" } },
+        { type: "pull_request_comment", details: { pull_request_comment_url: "https://api.github.com/repos/acme/widgets/issues/comments/99" } },
+      ],
+    });
+    const secret = (await prAlerts(7, ["secret"])).kinds.secret as { alerts: { location: string }[] };
+    expect(secret.alerts.map((a) => a.location)).toEqual(["pull_request_title", "pull_request_comment"]);
+    expect(JSON.stringify(secret)).not.toContain(FAKE_SECRET);
   });
 
   it("fails and returns nothing if a value ever reaches the list", () => {
@@ -93,6 +124,7 @@ describe("prAlerts: dependency and code alerts", () => {
   it("reports only the vulnerable packages the diff adds", async () => {
     const calls = api({
       "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/pulls/7/files": [{ filename: "package-lock.json" }, { filename: "README.md" }],
       [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: [
         { change_type: "added", manifest: "package-lock.json", ecosystem: "npm", name: "left-pad", version: "1.0.0", vulnerabilities: [{ severity: "high", advisory_ghsa_id: "GHSA-aaaa-bbbb-cccc", advisory_summary: "Bad", advisory_url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc" }] },
         { change_type: "added", manifest: "package-lock.json", ecosystem: "npm", name: "fine", version: "2.0.0", vulnerabilities: [] },
@@ -112,18 +144,75 @@ describe("prAlerts: dependency and code alerts", () => {
   it("reads open code alerts on the pull request's merge ref", async () => {
     const calls = api({
       "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD, ref: "refs/pull/7/head" }],
       "repos/acme/widgets/code-scanning/alerts": [
         { number: 3, state: "open", html_url: "https://github.com/acme/widgets/security/code-scanning/3", rule: { id: "js/xss", severity: "error", security_severity_level: "high" }, tool: { name: "CodeQL" }, most_recent_instance: { location: { path: "src/a.ts", start_line: 9 } } },
       ],
     });
     const result = await prAlerts(7, ["code"]);
     expect(result.kinds.code).toEqual({ status: "read", truncated: false, alerts: [{ rule: "js/xss", severity: "high", tool: "CodeQL", path: "src/a.ts", line: 9, state: "open", url: "https://github.com/acme/widgets/security/code-scanning/3" }] });
-    expect(calls.find((c) => c.includes("code-scanning"))).toContain("ref=refs/pull/7/merge");
-    expect(calls.find((c) => c.includes("code-scanning"))).toContain("state=open");
+    const alertCall = calls.find((c) => c.includes("code-scanning/alerts")) ?? "";
+    expect(alertCall).toContain("ref=refs/pull/7/head");
+    expect(alertCall).toContain("state=open");
+  });
+
+  it("falls back to the merge ref when only it has an analysis of the merge commit", async () => {
+    const calls = api({
+      "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: MERGE, ref: "refs/pull/7/merge" }],
+      "repos/acme/widgets/code-scanning/alerts": [],
+    });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "read", truncated: false, alerts: [] });
+    expect(calls.filter((c) => c.includes("code-scanning/analyses"))[0]).toContain("refs/pull/7/head");
+  });
+
+  it("is unreadable, not empty, when no analysis covers this head (GitHub answers [] for such a ref)", async () => {
+    api({
+      "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: "f".repeat(40), ref: "refs/pull/7/head" }],
+      "repos/acme/widgets/code-scanning/alerts": [],
+    });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "unreadable", reason: "no analysis of this head" });
+  });
+
+  it("is unreadable when the analysis of this head failed", async () => {
+    api({ "repos/acme/widgets/pulls/7": PULL, "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD, error: "boom" }] });
+    expect((await prAlerts(7, ["code"])).kinds.code).toEqual({ status: "unreadable", reason: "the analysis of this head failed" });
+  });
+
+  it("maps a rule's own level when no security severity is given", async () => {
+    api({
+      "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/code-scanning/analyses": [{ commit_sha: HEAD }],
+      "repos/acme/widgets/code-scanning/alerts": [
+        { number: 1, state: "open", html_url: "u", rule: { id: "a", severity: "error" } },
+        { number: 2, state: "open", html_url: "u", rule: { id: "b", severity: "warning" } },
+        { number: 3, state: "open", html_url: "u", rule: { id: "c", severity: "note" } },
+      ],
+    });
+    const code = (await prAlerts(7, ["code"])).kinds.code as { alerts: { severity: string }[] };
+    expect(code.alerts.map((a) => a.severity)).toEqual(["high", "medium", "low"]);
+  });
+
+  it("is unreadable when a changed manifest has no entry in the dependency graph's answer", async () => {
+    api({
+      "repos/acme/widgets/pulls/7": PULL,
+      "repos/acme/widgets/pulls/7/files": [{ filename: "web/pnpm-lock.yaml" }],
+      [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: [],
+    });
+    expect((await prAlerts(7, ["dependency"])).kinds.dependency).toEqual({
+      status: "unreadable",
+      reason: "the dependency graph has no entry for the changed web/pnpm-lock.yaml",
+    });
+  });
+
+  it("answers no alerts when the diff changes no manifest and the graph has nothing", async () => {
+    api({ "repos/acme/widgets/pulls/7": PULL, "repos/acme/widgets/pulls/7/files": [{ filename: "src/a.ts" }], [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: [] });
+    expect((await prAlerts(7, ["dependency"])).kinds.dependency).toEqual({ status: "read", truncated: false, alerts: [] });
   });
 
   it("answers `unreadable`, with a reason, for a kind that is off or refused, and never as no alerts", async () => {
-    api({ "repos/acme/widgets/pulls/7": PULL, "repos/acme/widgets/code-scanning/alerts": 403, [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: 404 });
+    api({ "repos/acme/widgets/pulls/7": PULL, "repos/acme/widgets/code-scanning/analyses": 403, [`repos/acme/widgets/dependency-graph/compare/${BASE}...${HEAD}`]: 404, "repos/acme/widgets/pulls/7/files": [] });
     const result = await prAlerts(7, ["code", "dependency"]);
     expect(result.kinds.code).toEqual({ status: "unreadable", reason: "no permission to read these alerts" });
     expect(result.kinds.dependency).toEqual({ status: "unreadable", reason: "not turned on for this repository, or no access" });
