@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/behivetech/bht-agent-team/plugins/bht-team/templates/design-theme.schema.json",
+  "title": "A theme export, version 1",
+  "description": "The file a repo commits so the ux agent can write its Figma variables: the seed colours, and the two collections built from them. The component registry's theme builder produces it for a person to download; a person can make the same shape with their own tool. The repo's profile names its path in `design.theme`. Every semantic alias must name a primitive of the same file: the schema cannot check that, so the ux agent does before it writes anything.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "seeds", "collections"],
+  "properties": {
+    "version": { "const": 1, "description": "The version of this shape. A file of any other version is not read." },
+    "seeds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary"],
+      "description": "The choices the collections were built from, kept so the file can be rebuilt. The ux agent does not use them to make colours: the collections are the output.",
+      "properties": {
+        "primary": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The primary seed colour as a six-digit hex." },
+        "secondary": { "anyOf": [{ "const": null, "description": "No secondary seed." }, { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The secondary seed colour." }], "description": "The secondary seed colour, or null." },
+        "tertiary": { "anyOf": [{ "const": null, "description": "No tertiary seed." }, { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The tertiary seed colour." }], "description": "The tertiary seed colour, or null." },
+        "neutral": { "anyOf": [{ "const": null, "description": "No neutral seed." }, { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The neutral seed colour." }], "description": "The neutral seed colour, or null." },
+        "scheme": { "type": "string", "minLength": 1, "description": "The colour scheme the builder used, for example `tonalspot`." },
+        "contrast": { "type": "string", "minLength": 1, "description": "The contrast level the builder used, for example `standard`." },
+        "overrides": { "anyOf": [{ "const": null, "description": "No overrides." }, { "type": "object", "description": "Colours set by hand over the built ones, as the builder wrote them." }], "description": "Hand-set colours over the built ones, or null." }
+      }
+    },
+    "collections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primitives", "semantic"],
+      "description": "The two Figma variable collections.",
+      "properties": {
+        "primitives": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["modes", "variables"],
+          "description": "Every raw colour, in one mode.",
+          "properties": {
+            "modes": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "const": "value", "description": "The one mode of the primitives." }, "description": "The primitives have one mode, `value`." },
+            "variables": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The primitive variables.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "type", "values"],
+                "description": "One primitive variable.",
+                "properties": {
+                  "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$", "description": "The variable's name, with `/` for groups, for example `palette/primary/40`." },
+                  "type": { "const": "COLOR", "description": "Version 1 holds colours only." },
+                  "values": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value"],
+                    "description": "The value in the one mode.",
+                    "properties": { "value": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", "description": "A hex colour, with an optional alpha pair." } }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "semantic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["modes", "variables"],
+          "description": "The roles the code tokens name, one mode per scheme.",
+          "properties": {
+            "modes": { "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true, "items": { "enum": ["light", "dark"], "description": "A scheme." }, "description": "One mode per scheme: `light` and `dark`." },
+            "variables": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The semantic variables.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "type", "values"],
+                "description": "One semantic variable.",
+                "properties": {
+                  "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$", "description": "The variable's name, as the code token is named, for example `md-sys-color-primary`." },
+                  "type": { "const": "COLOR", "description": "Version 1 holds colours only." },
+                  "values": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["light", "dark"],
+                    "description": "The value in each scheme: an alias to a primitive, or a hex colour.",
+                    "properties": {
+                      "light": {
+                        "oneOf": [
+                          { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", "description": "A hex colour." },
+                          { "type": "object", "additionalProperties": false, "required": ["alias"], "description": "An alias to a primitive.", "properties": { "alias": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$", "description": "The name of a primitive variable of this file." } } }
+                        ],
+                        "description": "The value in the light mode."
+                      },
+                      "dark": {
+                        "oneOf": [
+                          { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", "description": "A hex colour." },
+                          { "type": "object", "additionalProperties": false, "required": ["alias"], "description": "An alias to a primitive.", "properties": { "alias": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$", "description": "The name of a primitive variable of this file." } } }
+                        ],
+                        "description": "The value in the dark mode."
+                      }
+                    }
+                  },
+                  "codeSyntax": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "How the token is written in code, per platform, set as the variable's code syntax.",
+                    "properties": {
+                      "WEB": { "type": "string", "minLength": 1, "description": "The web syntax, for example `var(--md-sys-color-primary)`." },
+                      "ANDROID": { "type": "string", "minLength": 1, "description": "The Android syntax." },
+                      "iOS": { "type": "string", "minLength": 1, "description": "The iOS syntax." }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

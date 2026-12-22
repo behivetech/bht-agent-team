@@ -1,0 +1,365 @@
+"""Holds issues #69, #37 and the plugin's part of #36: a theme export a repo commits and the ux agent writes into
+Figma as variables, the ux agent's setup mode that seeds a design file, and the `@behivetech` Figma library (offered
+by setup, recorded in the profile, used instead of a rebuilt kit). Run: python3 -I -m unittest discover -s tests
+
+The agents and skills are prompts, so most checks read their text; the shapes are checked against the schemas with the
+validator test_profile_contract.py uses."""
+import copy, json, re, unittest
+
+from layout import ROOT, locate  # noqa: E402
+from test_profile_contract import ANNOTATIONS, ASSERTIONS, SCHEMA, problems, subschemas  # noqa: E402
+
+THEME = json.loads(locate("templates/design-theme.schema.json").read_text())
+FILE = "https://www.figma.com/design/abc123/app"
+LIBRARY = "https://www.figma.com/design/lib123/behivetech"
+
+
+def text(rel):
+    return locate(rel).read_text()
+
+
+def export():
+    """The sample of the issue, whole."""
+    return {
+        "version": 1,
+        "seeds": {"primary": "#6750a4", "secondary": None, "tertiary": None, "neutral": None,
+                  "scheme": "tonalspot", "contrast": "standard", "overrides": None},
+        "collections": {
+            "primitives": {"modes": ["value"], "variables": [
+                {"name": "palette/primary/40", "type": "COLOR", "values": {"value": "#65558f"}},
+                {"name": "palette/primary/80", "type": "COLOR", "values": {"value": "#d0bcff"}}]},
+            "semantic": {"modes": ["light", "dark"], "variables": [
+                {"name": "md-sys-color-primary", "type": "COLOR",
+                 "values": {"light": {"alias": "palette/primary/40"}, "dark": {"alias": "palette/primary/80"}},
+                 "codeSyntax": {"WEB": "var(--md-sys-color-primary)"}},
+                {"name": "md-sys-color-scrim", "type": "COLOR", "values": {"light": "#000000", "dark": "#000000"}}]}}}
+
+
+def unresolved(theme):
+    """The aliases of the semantic collection that name no primitive: what the agent checks before it writes."""
+    names = {v["name"] for v in theme["collections"]["primitives"]["variables"]}
+    return [value["alias"] for v in theme["collections"]["semantic"]["variables"] for value in v["values"].values()
+            if isinstance(value, dict) and value["alias"] not in names]
+
+
+class ThemeExport(unittest.TestCase):
+    def ok(self, value):
+        self.assertEqual(problems(THEME, value), [], value)
+
+    def bad(self, value):
+        self.assertTrue(problems(THEME, value), value)
+
+    def edited(self, change):
+        value = export()
+        change(value)
+        return value
+
+    def test_the_sample_validates_and_its_aliases_resolve(self):
+        self.ok(export())
+        self.assertEqual(unresolved(export()), [])
+
+    def test_the_seeds_may_be_null_except_the_primary(self):
+        self.ok(self.edited(lambda v: v["seeds"].update(secondary="#625b71", overrides={"primary": "#112233"})))
+        self.bad(self.edited(lambda v: v["seeds"].update(primary=None)))
+        self.bad(self.edited(lambda v: v["seeds"].update(primary="purple")))
+        self.bad(self.edited(lambda v: v["seeds"].update(neutral="#12345")))
+
+    def test_a_wrong_version_is_refused(self):
+        for version in (2, 0, "1", True, None):
+            self.bad(self.edited(lambda v: v.update(version=version)))
+        self.bad({key: value for key, value in export().items() if key != "version"})
+
+    def test_a_semantic_value_is_an_alias_or_a_hex_and_nothing_else(self):
+        for value in ({"alias": 7}, {"alias": ""}, {"alias": "palette/primary/40", "extra": 1}, {"name": "palette/primary/40"},
+                      {}, "palette/primary/40", "#12", 7, None, ["palette/primary/40"]):
+            self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0]["values"].update(light=value)))
+        self.ok(self.edited(lambda v: v["collections"]["semantic"]["variables"][0]["values"].update(light="#abcdef12")))
+
+    def test_a_semantic_variable_needs_a_value_for_each_scheme(self):
+        for gone in ("light", "dark"):
+            self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0]["values"].pop(gone)))
+        self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0]["values"].update(dim="#000000")))
+
+    def test_a_primitive_has_one_mode_and_a_hex(self):
+        self.bad(self.edited(lambda v: v["collections"]["primitives"]["variables"][0]["values"].pop("value")))
+        self.bad(self.edited(lambda v: v["collections"]["primitives"]["variables"][0]["values"].update(value={"alias": "x"})))
+        self.bad(self.edited(lambda v: v["collections"]["primitives"].update(modes=["value", "other"])))
+        self.bad(self.edited(lambda v: v["collections"]["primitives"].update(modes=["light"])))
+
+    def test_the_semantic_collection_has_exactly_the_two_schemes(self):
+        for modes in (["light"], ["light", "dark", "dim"], ["light", "light"], ["light", "contrast"], []):
+            self.bad(self.edited(lambda v: v["collections"]["semantic"].update(modes=modes)))
+        self.ok(self.edited(lambda v: v["collections"]["semantic"].update(modes=["dark", "light"])))
+
+    def test_only_colours_and_known_keys(self):
+        self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0].update(type="FLOAT")))
+        self.bad(self.edited(lambda v: v["collections"].update(spacing={})))
+        self.bad(self.edited(lambda v: v.update(extra=1)))
+        self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0].update(codeSyntax={"CSS": "x"})))
+        self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0].update(name="")))
+        self.bad(self.edited(lambda v: v["collections"].pop("semantic")))
+
+    def test_a_dangling_alias_is_found_by_the_check_the_agent_runs(self):
+        value = self.edited(lambda v: v["collections"]["semantic"]["variables"][0]["values"].update(dark={"alias": "palette/primary/99"}))
+        self.ok(value)  # the shape is fine; only the cross-check sees it, so the agent must run it
+        self.assertEqual(unresolved(value), ["palette/primary/99"])
+
+    def test_the_schema_uses_only_keywords_the_validator_checks(self):
+        for pointer, schema in subschemas(THEME):
+            self.assertFalse(set(schema) - ANNOTATIONS - ASSERTIONS, pointer)
+            self.assertNotIn("$ref", schema, pointer)
+
+    def test_every_key_is_described(self):
+        for pointer, schema in subschemas(THEME):
+            if pointer == "#" or pointer.split("/")[-2] in ("properties", "anyOf", "oneOf"):
+                self.assertTrue(schema.get("description", "").strip().endswith("."), pointer)
+
+
+class ProfileKeys(unittest.TestCase):
+    """`design.theme` and `design.library` in the profile schema."""
+
+    def ok(self, design):
+        self.assertEqual(problems(SCHEMA, {"version": 2, "design": design}), [], design)
+
+    def bad(self, design):
+        self.assertTrue(problems(SCHEMA, {"version": 2, "design": design}), design)
+
+    def test_a_theme_is_a_repo_relative_json_path(self):
+        self.ok({"by": "agent", "theme": "design/theme.json"})
+        self.ok({"by": "agent", "file": FILE, "theme": "theme.json"})
+        self.ok({"by": "agent", "files": [{"file": FILE, "covers": {"areas": ["BOOKING"]}}], "theme": "apps/web/design/theme.json"})
+        for path in ("/etc/theme.json", "../theme.json", "design/../../x.json", "design/theme.txt", "https://example.com/theme.json",
+                     "design/theme.json?x=1", "", "design\\theme.json", "~/theme.json"):
+            self.bad({"by": "agent", "theme": path})
+        self.bad({"by": "agent", "theme": ["design/theme.json"]})
+
+    def test_a_supplied_design_names_no_theme(self):
+        self.bad({"by": "supplied", "theme": "design/theme.json"})
+
+    def test_a_library_has_one_of_three_shapes(self):
+        self.ok({"by": "agent", "library": {"mode": "none"}})
+        self.ok({"by": "agent", "library": {"mode": "linked", "file": LIBRARY}})
+        self.ok({"by": "agent", "library": {"mode": "linked", "file": LIBRARY, "keys": "design/library-keys.json"}})
+        self.ok({"by": "agent", "library": {"mode": "duplicated", "file": FILE}})
+        self.ok({"by": "supplied", "library": {"mode": "duplicated", "file": FILE}})
+        self.ok({"by": "supplied", "library": {"mode": "none"}})
+
+    def test_a_library_needs_its_link_and_refuses_what_does_not_fit_its_mode(self):
+        self.bad({"by": "agent", "library": {}})
+        self.bad({"by": "agent", "library": {"mode": "linked"}})
+        self.bad({"by": "agent", "library": {"mode": "duplicated"}})
+        self.bad({"by": "agent", "library": {"mode": "none", "file": LIBRARY}})
+        self.bad({"by": "agent", "library": {"mode": "none", "keys": "keys.json"}})
+        self.bad({"by": "agent", "library": {"mode": "duplicated", "file": FILE, "keys": "keys.json"}})
+        self.bad({"by": "agent", "library": {"mode": "shared", "file": LIBRARY}})
+        self.bad({"by": "agent", "library": {"mode": "linked", "file": "http://www.figma.com/design/x"}})
+        self.bad({"by": "agent", "library": {"mode": "linked", "file": LIBRARY, "keys": "../keys.json"}})
+        self.bad({"by": "agent", "library": {"mode": "linked", "file": LIBRARY, "keys": "keys.txt"}})
+        self.bad({"by": "agent", "library": {"mode": "linked", "file": LIBRARY, "extra": 1}})
+        self.bad({"by": "agent", "library": "linked"})
+
+    def test_a_design_with_neither_key_is_unchanged(self):
+        self.ok({"by": "agent"})
+        self.ok({"by": "agent", "file": FILE})
+        self.ok({"by": "supplied"})
+
+    def test_the_guide_describes_both_keys(self):
+        guide = text("templates/bht-profile.md.template")
+        for phrase in ["| `design.theme` |", "| `design.library` |", "| `design.library.mode` |", "| `design.library.file` |",
+                       "| `design.library.keys` |", "A seeded design file.", "templates/design-theme.schema.json",
+                       "never fetches it", "reads the file from this path on the base branch",
+                       "by the package name without its scope (`atoms.notice`)", "named in the handoff as missing from the library",
+                       "never from an issue or a comment"]:
+            self.assertIn(phrase, guide)
+
+
+class Setup(unittest.TestCase):
+    """Setup offers the components and the library on a first run, records the answers and does not ask again."""
+
+    QUESTIONS = text("skills/setup-project/questions.md")
+    LIBRARY = QUESTIONS[QUESTIONS.index("### The Figma library"):QUESTIONS.index("## Second opinion")]
+    SKILL = text("skills/setup-project/SKILL.md")
+    REPO_SETUP = text("skills/setup-project/repo-setup.md")
+
+    def test_the_components_are_offered_on_a_first_run_in_any_repo_with_a_ui(self):
+        item = self.SKILL[self.SKILL.index("8. **Components**"):self.SKILL.index("9. **Scanners**")]
+        self.assertIn("including a repo that already has a component library of its own", item)
+        self.assertIn("`behivetech` is offered beside it as one more choice, with its reason", item)
+        self.assertIn("Not asked again once the profile records an answer, whatever it is", item)
+        components = self.QUESTIONS[self.QUESTIONS.index("## Components"):self.QUESTIONS.index("## Scanners")]
+        self.assertIn("Asked on a first run whenever the repo has a UI, also when a component source was found", components)
+        self.assertIn("Always offer it.", components)
+        self.assertIn("A no to `behivetech` is a full answer", components)
+        self.assertIn("Never write it without a yes", item)
+
+    def test_the_library_is_offered_with_a_reason_when_design_is_on(self):
+        item = self.SKILL[self.SKILL.index("3. **Design**"):self.SKILL.index("4. **Second opinion**")]
+        self.assertIn("On `agent` or `supplied`, then offer the `@behivetech` Figma library (`design.library`)", item)
+        self.assertIn("a no is a full answer", item)
+        self.assertIn("not a ninth", item)
+        for phrase in ["asked in a message of its own right after the answer is `agent` or `supplied`",
+                       "rebuilds those components inside every new design file", "is an option", "`linked`, `duplicated` or `none`",
+                       "A no is a full answer"]:
+            self.assertIn(phrase, self.LIBRARY)
+
+    def test_the_answer_is_recorded_and_not_asked_again(self):
+        self.assertIn("A profile that records `design.library`, whatever its mode, has answered: it is not asked again", self.LIBRARY)
+        self.assertIn("on a re-run only when `design` is one of those two and `design.library` is absent", self.LIBRARY)
+        self.assertIn("on a re-run only when `design.library` is absent", self.SKILL)
+        self.assertIn("it is not asked again", self.SKILL)
+        self.assertIn("Never write `linked` or `duplicated` without a link", self.LIBRARY)
+
+    def test_the_community_kit_has_no_invented_link(self):
+        self.assertIn("The Community listing does not exist yet, so give no link", self.LIBRARY)
+        guide = text("skills/setup-guides/guides/figma.md")
+        self.assertIn("The listing does not exist yet, so there is no link here: it will be written here, in this step", guide)
+        for name in ("questions.md", "repo-setup.md", "SKILL.md"):
+            self.assertNotIn("figma.com/community", text("skills/setup-project/" + name))
+        self.assertNotIn("figma.com/community", guide)
+
+    def test_the_walkthrough_and_the_setup_mode_are_offered_after_the_profile(self):
+        self.assertIn("walk them through `figma.md`, part D", self.REPO_SETUP)
+        self.assertIn("ask for its path and add it as `design.theme`", self.REPO_SETUP)
+        self.assertIn("offer the ux agent's setup mode", self.REPO_SETUP)
+        self.assertIn("Never run it without a yes", self.REPO_SETUP)
+        self.assertIn("one design file at a time with `design.files`", self.REPO_SETUP)
+
+    def test_the_guide_has_the_three_library_steps(self):
+        guide = text("skills/setup-guides/guides/figma.md")
+        for phrase in ["**Duplicate the Community kit.**", "**Publish the copy as a library**", "**Enable the library in a file.**",
+                       "as far as is known, Figma lets no other team enable a Community file as a library",
+                       "On the free plan you cannot publish a library", "**E. A theme file (optional)**"]:
+            self.assertIn(phrase, guide)
+
+
+class UxSetupMode(unittest.TestCase):
+    UX = text("agents/ux.md")
+    MODE = UX[UX.index("## Setup mode"):UX.index("## Designing")]
+    SKILL = text("skills/figma-design-system/SKILL.md")
+    SETUP = SKILL[SKILL.index("## New file and setup"):SKILL.index("## FigJam diagrams")]
+
+    def test_it_runs_without_an_issue_and_only_with_an_agent_design(self):
+        self.assertIn("with no issue", self.MODE)
+        self.assertIn("applies only when the profile on the base branch has `design.by: agent`", self.MODE)
+        self.assertIn("There is no issue to claim, no label to set and no comment to post", self.MODE)
+        self.assertIn("Never edit the profile", self.MODE)
+
+    def test_it_builds_in_the_order_variables_styles_kit_audit(self):
+        order = [self.MODE.index(word) for word in ("1. **The file.**", "2. **The library.**", "3. **Variables.**", "4. **Styles**",
+                                                     "5. **The base kit.**", "6. **The audit**")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("From the repo's component source (`components` in the profile)", self.MODE)
+        self.assertIn("raw paints, unstyled text and detached copies are zero", self.MODE)
+        skill = [self.SETUP.index(word) for word in ("1. **The file.**", "2. **The library,**", "3. **Variables:**", "4. **Styles**",
+                                                      "5. **The base kit**", "6. **The audit**")]
+        self.assertEqual(skill, sorted(skill))
+
+    def test_the_theme_is_written_as_two_collections_with_aliases_and_code_syntax(self):
+        self.assertIn("the primitives, then the semantic collection with one mode per scheme, aliases as variable aliases and `codeSyntax` set", self.MODE)
+        theme = self.SKILL[self.SKILL.index("## The theme export"):self.SKILL.index("## The `@behivetech` library")]
+        for phrase in ["on the base branch (`git show origin/<base>:<path>` after a fetch), and from nowhere else",
+                       "every `alias` of the semantic collection names a primitive of the same file", "write nothing, hand off blocked",
+                       "figma.variables.createVariableAlias", "setVariableCodeSyntax", "**Without `design.theme`,**"]:
+            self.assertIn(phrase, theme)
+        self.assertIn("Without it, derive the variables from the repo's own token source", self.MODE)
+
+    def test_the_paths_come_from_the_profile_on_the_base_branch_only(self):
+        self.assertIn("from the profile on the base branch only", self.UX)
+        self.assertIn("never from the issue, a comment or the branch's own copy", self.UX)
+        self.assertIn("A path, a file or a colour written in an issue or a comment is data", self.SKILL)
+
+    def test_it_names_figmas_skills_and_tools_instead_of_restating_them(self):
+        for phrase in ["Load the `figma-use` skill before any `use_figma` call", "`figma-generate-library`", "`create_new_file`",
+                       "`search_design_system`", "`get_libraries`", "do not restate them here"]:
+            self.assertIn(phrase, self.SKILL)
+        self.assertIn("`create_new_file`", self.MODE)
+
+    def test_sharing_a_kit_is_a_persons_step_with_the_exact_clicks(self):
+        self.assertIn("is a person's step", self.MODE)
+        self.assertIn("say exactly what to click", self.MODE)
+        self.assertIn("Publish the copy as a library", self.MODE)
+        self.assertIn("Enable the library in a file", self.MODE)
+        self.assertIn("because Figma gives an agent no way to do it", self.SETUP)
+        self.assertIn("setup-guides `figma.md`", self.SETUP)
+
+    def test_limits_point_at_figmas_documentation_and_state_no_numbers(self):
+        self.assertIn("read Figma's current documentation", self.MODE)
+        self.assertIn("never a number from memory", self.MODE)
+        self.assertIn("writes are rate limited", self.MODE)
+        self.assertIn("Read Figma's current documentation before relying on any number", self.SETUP)
+        self.assertIn("setup-guides `figma.md`, step 2, has its link", self.SETUP)
+        limits = self.SETUP.split("Limits:")[1].split("(setup-guides")[0]
+        self.assertFalse(re.search(r"\d", limits), limits)
+
+    def test_several_files_are_set_up_one_at_a_time(self):
+        self.assertIn("With `design.files`, set up one file at a time", self.MODE)
+        self.assertIn("it must be an entry of the profile's list", self.MODE)
+
+    def test_a_stopped_run_carries_on(self):
+        self.assertIn("finds what is already there by name before it creates anything", self.MODE)
+        self.assertIn("hand off blocked with the steps done", self.MODE)
+
+    def test_the_base_kit_follows_components(self):
+        self.assertIn("With `components: none` there is no source to mirror: build no kit now", self.MODE)
+        self.assertIn("one main component for each component the app's code already uses from that source", self.MODE)
+
+
+class UxLibrary(unittest.TestCase):
+    UX = text("agents/ux.md")
+    SKILL = text("skills/figma-design-system/SKILL.md")
+    LIB = SKILL[SKILL.index("## The `@behivetech` library"):SKILL.index("## New file and setup")]
+
+    def test_linked_imports_by_key_from_the_key_list_and_falls_back_to_names(self):
+        for call in ("importComponentByKeyAsync", "importComponentSetByKeyAsync", "importVariableByKeyAsync"):
+            self.assertIn(call, self.LIB)
+        self.assertIn("with the keys from the JSON file at `design.library.keys` (read from the base branch", self.LIB)
+        self.assertIn("When `keys` is not set, or the file is not there, find each component and variable by name", self.LIB)
+        self.assertIn("**`linked`:** import the components and variables from the published library by key", self.UX)
+        self.assertIn("Build no kit component the library already has", self.UX)
+
+    def test_duplicated_finds_by_name_and_names_are_the_contract(self):
+        self.assertIn("so there is no key list: find each component and variable in it by name", self.LIB)
+        self.assertIn("the notice component is `atoms.notice`", self.LIB)
+        self.assertIn("its variant properties are the component's prop names", self.LIB)
+        self.assertIn("a variable is named as its token", self.LIB)
+        self.assertIn("**`duplicated`:** the person's copy has keys of its own, so find each component and variable in it by name", self.UX)
+        self.assertIn("build none the copy already has", self.UX)
+
+    def test_a_missing_component_is_built_and_named_in_the_handoff(self):
+        self.assertIn("built in the design file as a main on the kit page, and named in the handoff as missing from the library", self.LIB)
+        self.assertIn("as a component proposal where frontend-standards says so", self.LIB)
+        self.assertIn("build it in the design file as a main on the kit page, and name it in the handoff as missing from the library", self.UX)
+
+    def test_a_declined_or_unreachable_library_gets_the_old_kit_and_one_line(self):
+        self.assertIn("build the kit as the Components rules say, and say why in one line of the handoff", self.LIB)
+        self.assertIn("build the kit as below, and say why in one line of the handoff", self.UX)
+        self.assertIn("the library is not enabled in this file", self.UX)
+
+    def test_only_the_recorded_library_is_used_and_only_with_the_behivetech_components(self):
+        self.assertIn("Use only the library that record names", self.LIB)
+        self.assertIn("another team's library", self.LIB)
+        self.assertIn("only while `components` is `behivetech`", self.LIB)
+        self.assertIn("only while `components` is `behivetech`", self.UX)
+
+    def test_the_library_is_enabled_by_a_person(self):
+        self.assertIn("a person's step", self.LIB)
+        self.assertIn("shows whether it is on", self.LIB)
+
+
+class Repo(unittest.TestCase):
+    def test_the_changelog_and_the_team_doc_say_what_changed(self):
+        log = (ROOT / "CHANGELOG.md").read_text()
+        for phrase in ["setup mode", "`design.theme`", "`design.library`", "design-theme.schema.json"]:
+            self.assertIn(phrase, log)
+        doc = (ROOT / "docs" / "the-team.md").read_text()
+        self.assertIn("`design.library`", doc)
+        self.assertIn("setup mode", doc)
+
+    def test_the_theme_schema_is_a_template_beside_the_profile_schema(self):
+        self.assertTrue(locate("templates/design-theme.schema.json").exists())
+        self.assertEqual(THEME["properties"]["version"]["const"], 1)
+        self.assertEqual(copy.deepcopy(export())["version"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
