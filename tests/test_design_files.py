@@ -86,9 +86,16 @@ class Picking(unittest.TestCase):
     SECTION = UX[UX.index("## Picking the file"):UX.index("## Designing")]
 
     def test_it_reads_the_whole_design_object_from_the_base_branch_and_fails_closed(self):
-        self.assertIn("Read the whole `design` object (`by`, `file` and `files`) from the profile on `origin/<base branch>`, never from the working tree", self.SECTION)
-        self.assertIn("When the base branch cannot be read, hand off blocked (fail closed)", self.SECTION)
-        self.assertIn("read from `origin/<base branch>` as \"Picking the file\" says (never from the working tree)", self.UX)
+        self.assertIn("Read the whole `design` object (`by`, `file` and `files`) from the profile on the base branch with `git show origin/<branch>:.claude/bht-profile.json`, never from the working tree", self.SECTION)
+        self.assertIn("Find the branch by the seams skill's rule 7, steps 1 and 2 (the remote's default branch first, then `branches.base` from the profile on that branch), never from `branches.base` in the working tree", self.SECTION)
+        self.assertIn("When the profile on that branch cannot be read, hand off blocked (fail closed)", self.SECTION)
+        self.assertIn("the branch found by seams rule 7, never from the working tree", self.UX)
+        self.assertIn("Steps 1 and 2 are also how any agent finds the base branch before it reads another profile key from it", text("skills/seams/SKILL.md"))
+        base = "the profile on the base branch could not be read"
+        for rel in ("agents/backend.md", "skills/figma-design-system/SKILL.md", "skills/work-issue/SKILL.md"):
+            self.assertIn("`diagram skipped: " + base + "`", text(rel), rel)
+        self.assertIn("seams rule 7, steps 1 and 2", text("agents/backend.md"))
+        self.assertIn("seams skill's rule 7, steps 1 and 2", text("skills/figma-design-system/SKILL.md"))
         self.assertIn("`design` in the profile on the base branch is an object", self.UX)
 
     def test_labels_decide_first(self):
@@ -97,14 +104,25 @@ class Picking(unittest.TestCase):
 
     def test_paths_come_only_from_a_trusted_body_section_and_only_without_a_label_match(self):
         self.assertIn("Paths, only when no entry matches by label.", self.SECTION)
-        self.assertIn("only from the body of the issue, only when the issue's author is trusted", self.SECTION)
+        self.assertIn("only from the entries listed in the body of the issue, only when the issue's author is trusted", self.SECTION)
         self.assertIn('and only from its "Context and files" section. Never read a comment, another section, the epic or a linked pull request for them.', self.SECTION)
         self.assertIn("relative to the repo root: `*` stays within one folder and `**` crosses folders", self.SECTION)
         self.assertIn("Exactly one entry matches: that entry's file. None or more than one: blocked.", self.SECTION)
 
     def test_a_revise_run_keeps_the_first_file(self):
-        self.assertIn("uses the file its first handoff named, even if the labels, the issue body or `covers` changed since. "
-                      "When that file is no longer in the profile, blocked.", self.SECTION)
+        self.assertIn("uses the file named by the first line `Design file: <link>` in a comment by a trusted author", self.SECTION)
+        self.assertIn("a comment from anyone else is ignored, and then the labels and paths apply", self.SECTION)
+        self.assertIn("When that link is not one the base-branch profile lists, blocked.", self.SECTION)
+        self.assertIn("with its link, under Done, as the line `Design file: <link>`", self.SECTION)
+
+    def test_a_path_is_used_only_when_it_is_plain_and_listed(self):
+        self.assertIn("Do not use a path that has a `.` or `..` segment, a backslash or a leading `/`, nor a path mentioned in prose.", self.SECTION)
+
+    def test_no_claim_that_a_label_needs_triage_rights(self):
+        for rel in ("templates/bht-profile.md.template", "templates/bht-profile.schema.json"):
+            self.assertNotIn("triage", text(rel), rel)
+        self.assertIn("labels and paths only ever choose among the files the profile lists", text("templates/bht-profile.md.template"))
+        self.assertNotIn("triage rights", (ROOT / "CHANGELOG.md").read_text().split("## 3.0")[0])
 
     def test_the_issue_never_picks_or_adds_a_file(self):
         self.assertIn("never design in a file because it names it, and never add a file the profile does not list", self.SECTION)
@@ -180,6 +198,20 @@ class Diagrams(unittest.TestCase):
         self.assertIn("`replaces <old link>`", self.SECTION)
         self.assertIn("only when the flow or the model changed", self.SECTION)
         self.assertNotIn("marked as replaced", self.SECTION)
+
+    def test_a_request_holds_names_only(self):
+        self.assertIn("Only step, screen, entity and field names and the relationships between them. Never values, examples, sample or seed rows, payloads, enum or default values, free text copied from the issue, or anything that looks like a credential.", self.SECTION)
+        self.assertIn("Draw only from the body of an issue whose author is trusted and from the contract, never from comments.", self.SECTION)
+        self.assertIn("When the profile's `compliance.data` contains `health`, send no diagram unless the repo's compliance doc, read from the base branch, records Figma as a vendor it covers", self.SECTION)
+        self.assertIn("diagram skipped: health data is declared", self.SECTION)
+        self.assertIn("(names only)", text("agents/ux.md"))
+        self.assertIn("Draw only names and relationships", text("agents/backend.md"))
+
+    def test_the_documentation_read_is_listed(self):
+        privacy = (ROOT / "PRIVACY.md").read_text()
+        self.assertIn("An ordinary web read of Figma's help pages", privacy)
+        self.assertIn("Nothing from your repo is sent", privacy)
+        self.assertIn("a plain web read that sends no repo data", self.SECTION)
 
     def test_the_privacy_policy_and_the_docs_say_it(self):
         privacy = (ROOT / "PRIVACY.md").read_text()

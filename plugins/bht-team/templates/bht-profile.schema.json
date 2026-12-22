@@ -101,7 +101,7 @@
                     "description": "What this file is for. The ux agent picks the entry whose `labels` contain one of the issue's labels; only when no entry matches by label, the entry whose `paths` match the paths in the issue body's \"Context and files\" section. Exactly one entry must match.",
                     "anyOf": [{ "required": ["labels"], "description": "Covers by label." }, { "required": ["paths"], "description": "Covers by path." }],
                     "properties": {
-                      "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Issue labels, for example `booking`. An issue carrying one of them is covered (exact match, case-insensitive). A label is set only by people with triage rights." },
+                      "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Issue labels, for example `booking`. An issue carrying one of them is covered (exact match, case-insensitive). A label can also come from an issue template or an automation, so it only ever chooses among the files listed here." },
                       "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Globs relative to the repo root, for example `apps/booking/**`: `*` stays within one folder and `**` crosses folders. Used only when no entry matches by label." }
                     }
                   }
