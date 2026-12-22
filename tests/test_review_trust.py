@@ -247,7 +247,7 @@ class TrustedMeansWriteAccessOrHigher(unittest.TestCase):
         self.assertIn("collaborators/${encodeURIComponent(login)}/permission", trust)
         self.assertIn("catch {", trust)
         pulls = (EXTRAS / "mcp" / "src" / "tools" / "pull-requests.ts").read_text()
-        self.assertIn("reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews)))", pulls)
+        self.assertIn("reviewerMarkers(reviews, await writeAccessLogins(slug, markerAuthors(reviews, reviewLogin)), reviewLogin)", pulls)
 
     def test_the_owner_is_told_who_counts_and_that_the_connector_trusts_the_owner_alone(self):
         for needed in ("someone who can write to the repository", "a member or a collaborator with write access or higher",

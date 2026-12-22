@@ -67,7 +67,7 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 - **Inputs:** `pullRequest`, optional `since` (a commit).
 - **Result:** the diff as text. An empty diff is a result. When the host cuts a long diff short the result says where, and the caller reads the rest per file with git.
 - **Fails when:** `since` is not an ancestor of the head. The implementation checks that before it diffs. Reason: after a force-push a host compares from the merge base without saying so, and the reviewer would read a diff that is not "what changed since".
-- **Not supported:** the caller stops and names the operation. An implementation without `since` is not missing the operation: the caller takes that part with `git diff <since>..<head>`, after the same ancestor check.
+- **Not supported:** the caller stops and names the operation. An implementation without `since` is not missing the operation: the caller takes that part with `git diff "<since>..<head>"`, after the same ancestor check.
 
 ## `read-checks`
 

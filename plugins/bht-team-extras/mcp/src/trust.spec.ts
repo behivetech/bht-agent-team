@@ -81,6 +81,12 @@ describe("pr_context counts a marker only from a trusted author", () => {
         const answer = answers[login];
         return answer === undefined ? json({ message: "Not Found" }, 404) : json(answer);
       }
+      if (path.includes("/contents/.claude/bht-profile.json")) {
+        return json({ message: "Not Found" }, 404);
+      }
+      if (path === "repos/o/r") {
+        return json({ default_branch: "main" });
+      }
       if (path.includes("/pulls/7/reviews")) {
         return json(reviews);
       }

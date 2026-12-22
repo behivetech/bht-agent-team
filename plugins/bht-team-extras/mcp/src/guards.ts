@@ -58,11 +58,15 @@ export interface ReviewerMarker {
  * sha counts; and only from the owner, or from a member or collaborator whose login is in `writers`
  * (the logins found to have write access, lower case). A missing association, an outsider, or a
  * member whose permission could not be read is not trusted, so nobody from outside can forge one.
+ * When `reviewLogin` names an account (the profile's key, read from the base branch), the rule is
+ * stricter: only a review whose author is exactly that login counts (GitHub logins compare without
+ * regard to case), and a trusted author's marker does not, because the closing review is then posted
+ * as that account (a bot account is never trusted, so the named login stands in for the check).
  */
-export function reviewerMarkers(items: MarkerSource[], writers: ReadonlySet<string> = new Set()): ReviewerMarker[] {
+export function reviewerMarkers(items: MarkerSource[], writers: ReadonlySet<string> = new Set(), reviewLogin: string | null = null): ReviewerMarker[] {
   const markers: ReviewerMarker[] = [];
   for (const item of items) {
-    if (!isTrusted(item, writers) || isUnsubmittedReview(item)) {
+    if (!countsAsAuthor(item, writers, reviewLogin) || isUnsubmittedReview(item)) {
       continue;
     }
     const [, head, codex] = markerOf(item) ?? [];
@@ -85,6 +89,10 @@ const markerOf = (item: MarkerSource): RegExpExecArray | null => MARKER.exec(las
 
 const loginOf = (item: MarkerSource): string => item.user?.login?.toLowerCase() ?? "";
 
+/** Whether a review's author may write a verdict: exactly the named `reviewLogin` when there is one, else a trusted author. */
+const countsAsAuthor = (item: MarkerSource, writers: ReadonlySet<string>, reviewLogin: string | null): boolean =>
+  reviewLogin ? loginOf(item) === reviewLogin.toLowerCase() : isTrusted(item, writers);
+
 /** The owner is trusted with no lookup; a member or collaborator only when the login is in `writers`; anyone else is not. */
 export const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boolean =>
   item.author_association === "OWNER" ||
@@ -92,9 +100,13 @@ export const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boo
 
 /**
  * The logins whose write access decides a marker: members and collaborators of a posted review
- * that ends in a marker. Looking up only these keeps the calls to the few that matter.
+ * that ends in a marker. Looking up only these keeps the calls to the few that matter. With a
+ * `reviewLogin` no lookup decides anything, so there are none.
  */
-export function markerAuthors(items: MarkerSource[]): string[] {
+export function markerAuthors(items: MarkerSource[], reviewLogin: string | null = null): string[] {
+  if (reviewLogin) {
+    return [];
+  }
   const logins = items
     .filter((i) => i.author_association && NEEDS_LOOKUP.has(i.author_association) && !isUnsubmittedReview(i) && markerOf(i) && loginOf(i))
     .map(loginOf);

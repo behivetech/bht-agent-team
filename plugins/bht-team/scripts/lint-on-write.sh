@@ -113,8 +113,8 @@ command -v git >/dev/null 2>&1 || give_up "git is not available to check that .c
 # Git's own redirecting variables are not the hook's to honour: where the repo is, which objects it reads,
 # which replace refs apply, and config handed in through the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
-# The next line is defence in depth that no test pins: the flags below outrank what it clears (-c beats the environment's
-# config, --no-replace-objects beats the replace variables), and no observable config key was found that it alone protects.
+# The next line clears what the flags below do not outrank: config handed in through the environment still reaches
+# settings no -c of ours sets (safe.directory, for one), so a test tries it with the line taken out.
 unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 # Every git call here ignores refs/replace/* (`git replace` can make a profile's blob or the base branch's commit read as
 # something else while the working tree looks clean), refuses a bare repository found by looking at the folder itself
@@ -142,7 +142,7 @@ fi
 # The repository must be the project's own: a folder inside the project that looks like a bare repository (HEAD, objects,
 # refs committed on a branch) is never the repo. Its git folder is the project's .git, or lies outside the project folder
 # (a project below the repo's top, a linked worktree's folder under the main repo's .git). This overlaps with
-# safe.bareRepository=explicit on purpose, and no test pins either one alone.
+# safe.bareRepository=explicit on purpose; the tests try each one with the other taken out.
 GITDIR=$(bht_git rev-parse --absolute-git-dir 2>/dev/null) ||
   give_up "this folder is not in a git repository, so the base branch could not be read"
 PHYS=$(CDPATH='' cd -P -- "$BHT_ROOT" 2>/dev/null && pwd -P) || give_up "could not resolve the project folder"

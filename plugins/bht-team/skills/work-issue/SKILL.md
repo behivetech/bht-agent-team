@@ -167,7 +167,7 @@ The same pattern whatever moved the head or asked for a change: the owner's comm
 
 1. The builder that owns the files fixes everything asked in one batch, verifies locally, pushes once and returns. It posts nothing, and you run the audit after it ("The audit after a builder").
 2. **Is a second review worth it?** The verdict posted at ready stands unless one holds:
-   - **CI failed and the fix is more than trivial.** A trivial fix changes no behaviour: formatting, a lint autofix, a typo, a snapshot or lockfile refresh, a test-only correction of a few lines. Read `git diff <reviewed head>..<head>`, decide, and say which in your report. The same test applies to an e2e fix.
+   - **CI failed and the fix is more than trivial.** A trivial fix changes no behaviour: formatting, a lint autofix, a typo, a snapshot or lockfile refresh, a test-only correction of a few lines. Read `git diff "<reviewed head>..<head>"`, decide, and say which in your report. The same test applies to an e2e fix.
    - **The owner asked for changes** in a PR comment or review from a trusted author, and the builder has pushed them.
    - **The PR is high-risk** (the tier list in "The review step"): one pass on the final head however small the change, once, after CI is green and fixes are in, not after every push.
    - A must-fix confirmed from the second opinion is a review finding, so its fix is reviewed.

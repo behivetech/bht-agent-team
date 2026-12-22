@@ -88,6 +88,10 @@ class BuildersPostNothing(unittest.TestCase):
         self.assertFalse(pattern.match("two words"))
         self.assertFalse(pattern.match("a/b"))
         self.assertIn("`reviewLogin`", (CORE / "templates" / "bht-profile.md.template").read_text())
+        # The login is compared without regard to case, as GitHub compares logins, in the schema, the review doc and the guide.
+        self.assertIn("without regard to case", prop["description"])
+        self.assertIn("compared without regard to case as GitHub compares logins", DOC)
+        self.assertNotIn("compared as it is", DOC)
 
     def test_the_docs_say_guardrail_not_a_wall_and_where_the_key_lives(self):
         for name, text in (("review doc", DOC), ("hooks doc", HOOKS_DOC)):

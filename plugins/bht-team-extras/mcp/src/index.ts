@@ -45,7 +45,7 @@ server.registerTool(
   {
     title: "Pull request context",
     description:
-      "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). Read-only, GitHub REST.",
+      "Everything a review starts from, in one call: base branch, head sha, draft state, labels, linked issues, body, changed files, CI checks on the head, and the reviewer's earlier markers (lastReviewedHead, codexRan, codexRequestedHead). A marker counts from a trusted author (write access) or, when the profile on the repo's base branch names a reviewLogin, only from that exact login (reviewLogin in the answer; none else counts, a trusted author included). Read-only, GitHub REST.",
     inputSchema: { pr, repo },
   },
   async (args) => json(await prContext(args.pr, args.repo)),
