@@ -191,6 +191,13 @@ class Diagrams(unittest.TestCase):
     def test_work_issue_reports_a_line_it_could_not_route(self):
         self.assertIn("is reported once as `diagram skipped: <reason>`", text("skills/work-issue/SKILL.md"))
 
+    def test_work_issue_routes_a_diagram_from_the_base_branch_profile(self):
+        self.assertIn(
+            "For this routing, read `design` from the profile on the base branch, found by seams rule 7, "
+            "steps 1 and 2, never from the working tree",
+            text("skills/work-issue/SKILL.md"),
+        )
+
     def test_where_it_is_created_and_how_a_new_one_replaces_an_old_one(self):
         self.assertIn("in the account of the person running the session", self.SECTION)
         self.assertIn("the owner may need to move or share it", self.SECTION)

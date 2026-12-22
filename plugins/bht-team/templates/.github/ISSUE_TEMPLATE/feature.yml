@@ -69,7 +69,7 @@ body:
       description: Which approvals this needs before build. Add the matching label too.
       options:
         - label: "needs-design: UI work that needs a design first (only in a repo with a design step)"
-        - label: "needs-contract: schema, API or auth change, backend opens a contract PR first"
+        - label: "needs-contract: schema, API or auth change, backend drafts a contract that the main session opens as a PR first"
   - type: textarea
     id: blockers
     attributes:

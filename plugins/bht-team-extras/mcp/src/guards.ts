@@ -85,7 +85,8 @@ const markerOf = (item: MarkerSource): RegExpExecArray | null => MARKER.exec(las
 
 const loginOf = (item: MarkerSource): string => item.user?.login?.toLowerCase() ?? "";
 
-const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boolean =>
+/** The owner is trusted with no lookup; a member or collaborator only when the login is in `writers`; anyone else is not. */
+export const isTrusted = (item: MarkerSource, writers: ReadonlySet<string>): boolean =>
   item.author_association === "OWNER" ||
   Boolean(item.author_association && NEEDS_LOOKUP.has(item.author_association) && writers.has(loginOf(item)));
 

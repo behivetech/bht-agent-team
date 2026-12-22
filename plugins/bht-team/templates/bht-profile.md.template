@@ -50,6 +50,7 @@ Three values say that the optional extras plugin is installed: `github: server`,
 | `tracker` | `github`, or the name of an adapter the team wrote (`jira`, `linear`). Never `none` | every skill and agent that reads or writes an issue | `github`: it is built in and needs no adapter |
 | `codeHost` | `github`, or the name of an adapter the team wrote (`gitlab`). Never `none` | every agent that touches a branch, a pull request or a review | `github`: it is built in and needs no adapter |
 | `github` | `gh` (the command line tool), `connector` (a GitHub connector in the session) or `server` (the extras plugin's server) | the GitHub reference of each seam, when `tracker` or `codeHost` is `github` | `gh`: it is the access a session on a computer most often has already |
+| `reviewLogin` | The login of a separate GitHub account (a GitHub App or machine user) that posts the closing review, for example `your-review-app[bot]`. Leave it out for none | `/work-issue`, when it checks who posted the verdict | Not set: a verdict counts only as the review the main session posted. Only as strong as where the key lives; see `skills/setup-guides/guides/review-identity.md` |
 
 A board is not a profile key. The repo's `CLAUDE.md` names it under `## Projects`, and planning goes on without one.
 
