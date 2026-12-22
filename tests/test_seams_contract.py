@@ -299,7 +299,7 @@ class GitHub(unittest.TestCase):
     @unittest.skipUnless(SERVER.exists(), "the server has moved out of this repo")
     def test_the_server_has_the_tools_this_contract_was_written_against(self):
         written_against = ["repo_profile", "pr_context", "pr_diff", "post_review", "issue_read", "issue_list", "issue_comment",
-                           "issue_labels", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
+                           "issue_labels", "pr_alerts", "project_add_item", "project_set_field", "github_get", "codex_budget", "codex_review"]
         self.assertEqual(sorted(server_tools()), sorted(written_against),
                          "the server's tools changed: bring the server column and 'What each form cannot do' up to date")
 
@@ -377,7 +377,7 @@ class GitHub(unittest.TestCase):
     def test_no_value_from_the_host_is_pasted_bare_or_in_single_quotes_into_a_shell_command(self):
         """Every `gh`, `git` and `bash` command of the seams files: a placeholder is the repo's own number, or it is one the
         rule of `github.md` lists as checked and it is in double quotes. `<title>` and any placeholder not listed fail."""
-        checked = {"name", "names", "type", "login", "base", "head", "since", "branch", "name or pattern", "gate", "expected head",
+        checked = {"name", "names", "type", "login", "base", "head", "since", "branch", "name or pattern", "gate", "expected head", "base sha", "head sha",
                    "owner", "repo", "number", "item id", "project id", "field id", "option id"}
         own = {"page", "number", "child", "parent", "that id", "draft", "file", "16 hex", "new number"}
         files = (GH_TRACKER, GH_CODE_HOST, GITHUB, ADAPTERS)

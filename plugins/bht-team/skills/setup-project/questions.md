@@ -119,3 +119,18 @@ Say what the setting does: design, build and review reuse from this one source b
 - **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component package or base package.
 
 Record the answer they give, whichever it is, and say that it can change later by running setup again. A no to `behivetech` is a full answer: no agent installs one of its components afterwards. The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of the house style, not components, so this answer does not decide them; the house style question does.
+
+## Scanners
+
+Records `scanners`: `none`, or an object with one scanner for each check the person names: `dependencies` (`dependabot`), `secrets` (`secret-scanning` or `gitleaks`), `code` (`codeql` or `semgrep`), `workflows` (`zizmor`). Optional: ask it last, offer, never push.
+
+Say what it is: a scanner checks one kind of thing better than a reader can, and where the profile names one the reviewers read its results for each pull request in place of doing that check by hand. They report a secret by place and type and never by value. Where a result cannot be read, they say so in one line and do the check by hand: a tool changes who does a check, never whether it is done. Nothing is turned on by naming it.
+
+Ask whether the repo is public or private on GitHub (a repo on another host is neither: only the CI scanners apply), then offer the row that fits, from setup-guides `scanners.md`:
+
+- **Public:** Dependabot alerts, secret scanning with push protection, CodeQL. Free on a public repo, as GitHub's pricing page lists it; the owner confirms there.
+- **Private:** secret scanning and CodeQL code scanning are paid add-ons there. Dependabot alerts are free as GitHub lists it, but the reviewers read the dependency comparison through an endpoint that may need a paid plan on a private repo; where it does not answer, they say so in one line and do the check by hand. gitleaks and Semgrep are the free stand-ins, run in CI.
+- **Workflow files:** zizmor. With CodeQL beside it, only for a repo that publishes through a workflow, because the publish workflow is where its risk sits; otherwise one of the two.
+- **A scanner with a free limit** runs on each release by hand, not on each pull request.
+
+Walk the owner through turning each one on with the guide, after the profile is written. Record the scanners that are on, or that they say they will turn on now. `none` is a full answer, and the owner can name one later by running setup again.

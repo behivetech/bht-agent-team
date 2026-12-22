@@ -60,6 +60,7 @@ Contract file `code-host.md`, GitHub's row in `github-code-host.md`.
 | `read-pull-request` | Files, commits, reviews and comments, each to the last page. |
 | `read-diff` | The whole diff and the diff since a commit. |
 | `read-checks` | Each check's state mapped to the contract's words; never a combined state. |
+| `read-security-alerts` | Where the host keeps each kind of alert, and that the command asks for named fields only, so a secret's value is never in the answer. Or `Not supported.` |
 | `post-review` | A review that only comments. The refusal of an approving one. |
 | `comment-on-pull-request` | The whole body, from a file where the tool takes one. |
 | `update-pull-request` | Title, body and base. |
