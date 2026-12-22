@@ -437,14 +437,14 @@ class Guide(unittest.TestCase):
     def test_each_setup_question_has_its_key_its_options_and_its_default(self):
         asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", section("3. Ask what you could not read", SETUP), re.M)
         self.assertEqual([name for name, _, _ in asked],
-                         ["Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "House style", "Components"])
+                         ["Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "House style", "Components", "Scanners"])
         for name, filled, rest in asked:
             self.assertTrue(set(named(filled)) <= set(keys()), name)
             self.assertLess(rest.index("Options:"), rest.index("Default:"), name)
             self.assertIn("because", rest[rest.index("Default:"):], name)
         # Each question that needs explaining has its text, under the same name, in the file beside the skill.
         explained = re.findall(r"^## (.+)$", QUESTIONS, re.M)
-        self.assertEqual(explained, ["A new repo's stack", "Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "Components"])
+        self.assertEqual(explained, ["A new repo's stack", "Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "Components", "Scanners"])
 
     def test_the_guide_keeps_the_keys_and_the_setup_skill_holds_the_conversation(self):
         headings = re.findall(r"^## (.+)$", GUIDE, re.M)
