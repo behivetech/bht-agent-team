@@ -299,13 +299,38 @@ function wholeword(s, w,    at, rest, off, before, after) {
   return 0
 }
 
-# Does the whole command read the tracker token: its variable as a word, or its file by name.
+# s holds w as a path component: it follows a slash or a tilde, and no name character follows it.
+function pathpart(s, w,    at, rest, off, before, after) {
+  off = 0
+  rest = s
+  while ((at = index(rest, w)) > 0) {
+    before = (off + at > 1) ? substr(s, off + at - 1, 1) : ""
+    after = substr(s, off + at + length(w), 1)
+    if ((before == "/" || before == "~") && after !~ /[a-z0-9_.-]/) return 1
+    off += at
+    rest = substr(rest, at + 1)
+  }
+  return 0
+}
+
+# Does the whole command read the tracker token: its variable as a word, its file as a path, a glob in the credentials
+# folder, the process environment, or an interpreter one-liner that reads the environment without naming the variable.
 function token_read(s,    n, i, v) {
   n = split(tvars, v, " ")
   for (i = 1; i <= n; i++) if (v[i] != "" && wholeword(s, v[i])) return 1
   n = split(tfiles, v, " ")
-  for (i = 1; i <= n; i++) if (v[i] != "" && has(s, v[i])) return 1
-  return has(s, "/environ")
+  for (i = 1; i <= n; i++) if (v[i] != "" && pathpart(s, v[i])) return 1
+  n = split(s, v, " ")
+  for (i = 1; i <= n; i++) if (has(v[i], ".config/bht") && v[i] ~ /[*?[]/) return 1
+  return has(s, "/proc/") && pathpart(s, "environ")
+}
+function interp_env(w, seg,    i, n, a) {
+  if (!(w in INTERP)) return 0
+  n = split(seg, a, " ")
+  for (i = 2; i <= n; i++) if (a[i] ~ /^-[a-z]*[ceEpr]$/ || a[i] == "--eval" || a[i] == "--print") break
+  if (i > n) return 0
+  seg = ALL
+  return has(seg, "os.environ") || has(seg, "process.env") || has(seg, "getenv") || has(seg, "env[") || has(seg, "env{") || has(seg, "environ")
 }
 
 # The hosts named by every word of seg that holds a scheme, one per word, blank separated; "?" stands for a host that cannot
@@ -407,11 +432,12 @@ function http_call(o, l, n, c,    k, seg, wr, isgh, tr, uh, w) {
 }
 
 # A local git command that moves a remote-tracking ref: the base branch the guard reads from would be forged.
-function ref_write(l, n, c, seg,    i, v) {
+function ref_write(l, n, c, seg,    i, v, k, rsub) {
   i = c + 1
   while (i <= n && substr(l[i], 1, 1) == "-") { if (l[i] == "-c" || l[i] == "-C" || l[i] == "--git-dir" || l[i] == "--work-tree") i++; i++ }
   v = (i <= n) ? l[i] : ""
-  if (v == "remote") return has(seg, "set-head") || has(seg, "set-branches")
+  if (v == "remote") { rsub = (i + 1 <= n) ? l[i + 1] : ""; return !(rsub == "" || rsub == "-v" || rsub == "--verbose" || rsub == "show" || rsub == "get-url" || rsub == "update") }
+  if (v == "config") { if (!has(seg, "remote.")) return 0; for (k = i + 1; k <= n; k++) if (l[k] == "--get" || l[k] == "--get-all" || l[k] == "--list" || l[k] == "-l" || l[k] == "--get-regexp") return 0; return 1 }
   if (v == "symbolic-ref" || v == "update-ref" || v == "fetch" || v == "pull" || v == "push" || v == "replace") return has(seg, "refs/remotes") || has(seg, "refs/replace") || v == "replace"
   return 0
 }
@@ -433,6 +459,8 @@ BEGIN {
   for (i = 1; i <= n; i++) WRAP[P[i]] = 1
   n = split("printenv compgen declare typeset export set", P, " ")
   for (i = 1; i <= n; i++) DUMP[P[i]] = 1
+  n = split("py" "thon py" "thon2 py" "thon3 no" "de no" "dejs deno bun ruby perl php", P, " ")
+  for (i = 1; i <= n; i++) INTERP[P[i]] = 1
 }
 
 {
@@ -462,7 +490,7 @@ BEGIN {
     kind = ""
     if (w == "g" "h") kind = "gh"
     else if (w == "cu" "rl" || w == "wg" "et") kind = "http"
-    else if (tact == 1 && (isgit || (w in DUMP))) kind = "act"
+    else if (tact == 1 && (isgit || (w in DUMP) || (w in INTERP))) kind = "act"
     else if (tact == 1 && (has(e, "refs/remotes") || has(e, "packed-refs") || has(e, "refs/replace"))) kind = "act"
     if (kind == "") continue
     if (++hits > 500) { print (builder ? "builder" : "review"); exit }
@@ -491,6 +519,7 @@ BEGIN {
       r = ""
       if (isgit && ref_write(l, n, c, L)) r = "refs"
       else if (w in DUMP && env_dump(l, n, c, w)) r = "token"
+      else if (w in INTERP && interp_env(w, substr(L, 1))) r = "token"
       else if (!isgit && !(w in DUMP) && (has(tolower(L), "refs/remotes") || has(tolower(L), "packed-refs") || has(tolower(L), "refs/replace"))) r = "refs"
     }
     if (r != "") { print r; exit }

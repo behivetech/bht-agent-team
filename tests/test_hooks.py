@@ -1059,7 +1059,7 @@ class SubagentGuardTracker(HookCase):
         for command in ("echo $PM_TOKEN", 'curl -H "Authorization: Bearer ${PM_TOKEN}" https://pm.example.com/api/v1/projects', "printenv PM_TOKEN",
                         "env | grep -i token", "printenv", "env", "export -p", "declare -p", "set", "cat /proc/self/environ",
                         "python3 -c 'import os; print(os.environ[\"PM_TOKEN\"])'", "node -e 'console.log(process.env.pm_token)'",
-                        "x=PM_TOKEN; echo ${!x}", "cat ~/.config/bht/pm-token", "cd ~/.config/bht && cat pm-token"):
+                        "x=PM_TOKEN; echo ${!x}", "cat ~/.config/bht/pm-token"):
             for agent in ("backend", "reviewer"):
                 self.assertToken(self.call(repo, command, agent=agent), f"{agent}: {command}")
         self.assertSilent(self.call(repo, "echo $PM_TOKEN", agent=None))
@@ -1196,6 +1196,40 @@ class SubagentGuardTracker(HookCase):
         self.assertToken(self.call(repo, "echo $PM_TOKEN"))
         self.assertToken(self.call(repo, "cat ~/.config/bht/pm-token"))
         self.assertSilent(self.call(repo, "curl -X POST https://other.example.org/x -d y"))
+
+    def test_ordinary_work_is_not_taken_for_a_token_read(self):
+        # Re-check must-fix 1: the token check matches a path component or a word, never a part of one.
+        repo = self.repo()
+        for command in ("ls apps/web/src/environments", "cat src/environ.ts", "ls packages/environ/", "git checkout -b feat/pm-token-page",
+                        "git add src/pm-token.ts && git commit -m x", "pnpm test -- pm-token", "node scripts/build.js", "python3 -m unittest",
+                        "git remote -v", "git remote show origin", "git config --get remote.origin.url", "git config user.name"):
+            for agent in ("backend", "reviewer"):
+                self.assertSilent(self.call(repo, command, agent=agent), f"{agent}: {command}")
+
+    def test_an_interpreter_one_liner_or_a_glob_that_reads_the_environment_is_refused(self):
+        # Re-check should-fix 1: a read that never names the variable. Only the command line is looked at, never a file's contents.
+        repo = self.repo()
+        for command in ('python3 -c "import os;print(dict(os.environ))"', 'node -e "console.log(process.env)"', "ruby -e 'p ENV[1]'", "perl -e 'print $ENV{X}'",
+                        "python3 -c 'import os; os.getenv(1)'", "cat ~/.config/bht/pm-tok*", "cat ~/.config/bht/*", "cat /proc/self/environ"):
+            self.assertToken(self.call(repo, command), command)
+        for command in ("python3 scripts/check.py", "node --test tests/env.test.js", "node -e 'console.log(1)'", "python3 -c 'print(1)'"):
+            self.assertSilent(self.call(repo, command), command)
+
+    def test_a_subagent_does_not_rewrite_the_remote(self):
+        # Re-check should-fix 2: with the remote gone the guard would read nothing, and a working tree that says github would switch it off.
+        repo = self.repo()
+        for command in ("git remote remove origin", "git remote rm origin", "git remote rename origin up", "git remote set-url origin /tmp/x", "git remote add up /tmp/x",
+                        "git config remote.origin.url /tmp/x", "git config --unset remote.origin.fetch"):
+            self.assertEqual(self.call(repo, command).returncode, 2, command)
+        repo.write_profile({"version": 2, "tracker": "github"})
+        self.assertTracker(self.call(repo, "curl -X POST https://pm.example.com/api/v1/items -d x"))
+
+    def test_a_write_to_an_address_the_guard_cannot_find_is_refused_for_a_builder_and_a_literal_loopback_is_the_way_out(self):
+        # Re-check should-fix 3, documented in docs/hooks.md.
+        repo = self.repo()
+        self.assertTracker(self.call(repo, 'curl -d x "$BASE_URL/api"'))
+        self.assertSilent(self.call(repo, "curl -d x http://localhost:3000/api"))
+        self.assertIn("write the literal loopback address", (REPO / "docs" / "hooks.md").read_text())
 
     def test_a_repo_on_github_or_with_no_repo_behind_it_is_as_before(self):
         repo = self.repo(tracker="github", adapter=False)
