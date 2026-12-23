@@ -199,7 +199,7 @@ class OnlyATrustedAuthorsCommentIsActedOn(unittest.TestCase):
 
     def test_the_trust_sentence_comes_before_the_list_it_governs(self):
         sentence = SKILL.index("Anyone can post on a public repository")
-        self.assertLess(SKILL.index("Blocked by #n` issue's state."), sentence)
+        self.assertLess(SKILL.index("Blocked by <issue>` issue's state."), sentence)
         self.assertLess(sentence, SKILL.index("Then decide:"))
 
 

@@ -2,6 +2,18 @@
 
 The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Each is one message: explain the choice first, in plain words for someone who may not be technical, then end with the question and its default. This file has the explanation for each question and what each answer records in the profile. Nothing is written until the person has seen the whole profile and said yes; what an answer sets in motion afterwards is in `repo-setup.md`.
 
+### Tracker
+
+Records `tracker`. Asked once, on a first run, and never when the profile already records one: a repo whose profile says `"tracker": "github"` keeps working as it is. Pull requests stay on GitHub whatever is chosen (`codeHost` is read from the remote).
+
+Say what it is: the tracker is where the team's issues live, and every agent reads them as work to do. Then offer, in this order:
+
+- **`pm` (recommended).** BEhive Tech's own project-management app, on either brand: https://pm.owlvana.com or https://pm.eventronaut.com (the one the organization signed up on). Issues are private to the organization's members, so a stranger cannot put text in front of an agent. Pm access is per organization and, as of now, open to invited organizations only: do not promise sign-up. On a yes, ask for the brand, the project key and the name of the token variable (`PM_TOKEN` unless they want another); copy `${CLAUDE_PLUGIN_ROOT}/templates/adapter-tracker-pm.md.template` to `.claude/bht-adapters/tracker-pm.md` and fill its three placeholders (the done status is `Done`; where the project names it otherwise, change it in the `Closing line` and the Closing paragraph), `<host>` (the brand's address without `https://`), `<KEY>` and `<TOKEN_VARIABLE>`, plus `Tested` and the Writers paragraph (write `none` unless the owner names the pm user ids whose comments the team may act on); add the file to the list for section 8; then walk them through setup-guides `pm.md` (the project, the token, where it lives, the check). The file takes effect when it is on the base branch (seams, rule 7). Then, once the token works (the check in the guide) and they say yes, make the label call yourself, from the file you just wrote: read the project, and create only the status labels it lacks, as the Statuses paragraph of the adapter's `Setup` says. Nothing else is written to pm by setup. This is the only step that makes the call, so say what it did in one line.
+- **`github`.** GitHub Issues, fully supported. Show this warning with it, in these words: "On a public repository anyone on the internet can open an issue or comment, and the team's commands read issues as work to do, so a stranger's text can end up steering an agent or starting work. That is why BEhive Tech moved its own work off GitHub Issues. Safer options are pm or another private tracker, or keeping GitHub but tracking the issues in a separate private repository; the check that only a trusted author's comments count stays as the last guard, not the only one." A private repository carries less of this risk, and the warning says so when the repo is private.
+- **Another tracker through an adapter** (Jira, Linear, anything with an API). Offer the seams skill's `adapter-guide.md` to write the file now, and say that the team keeps working on GitHub until it is merged.
+
+Ask: pm, GitHub Issues or another tracker? Default: GitHub Issues in an existing repo, because its issues are already there, and pm in a new repo.
+
 ## A new repo's stack
 
 Not one of the eight: a suggestion, made only when the repo has no app yet (no `package.json`, or one with no dependencies). A repo that already has an app keeps its stack: say nothing about switching.

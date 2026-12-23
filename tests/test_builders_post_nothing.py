@@ -31,7 +31,7 @@ class BuildersPostNothing(unittest.TestCase):
     def test_the_contract_mode_returns_the_pull_request_for_the_main_session_to_open(self):
         text = (CORE / "agents" / "backend.md").read_text()
         self.assertIn("PR_BODY.md", text)
-        self.assertIn("Refs #<issue>", text)
+        self.assertIn("Refs <issue>", text)
 
     def test_reviewer_and_qa_post_no_review_and_return_text(self):
         head, body = frontmatter("reviewer")

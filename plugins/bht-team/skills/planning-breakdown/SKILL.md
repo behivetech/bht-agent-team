@@ -25,7 +25,7 @@ Rules:
 - **Small Feature, big Feature.** A small Feature takes Tasks directly. A Feature too big for that is split into Stories, and each Story gets Tasks if it needs them. Never put both Stories and loose Tasks under one Feature: if some Tasks fit no Story, either make a Story for them or the Feature was small after all.
 - **The Story is the PR.** An agent builds one Story as one PR: the Story carries the full issue-spec body and the gate labels (`needs-design`, `needs-contract`, `ready`), and `/work-issue` runs on the Story.
 - **A small Feature is the PR.** A Feature with Tasks directly under it and no Stories is built the same way: it is one PR, with the full body and the gate labels.
-- **Tasks chunk a large PR.** A normal Story needs no Tasks. When a Story (or small Feature) is large, Tasks break its one PR into smaller chunks: each Task is one commit, or a short run of commits, in that PR, so the work can be built, reviewed and resumed piece by piece. A Task carries no gate labels and is never run on its own. The builder works the Tasks in order, commits each with its number (`feat(#123): ...`), and the parent's PR closes them all with one `Closes #n` line per Task. A step too small to track at all is a checklist line in the parent's body instead.
+- **Tasks chunk a large PR.** A normal Story needs no Tasks. When a Story (or small Feature) is large, Tasks break its one PR into smaller chunks: each Task is one commit, or a short run of commits, in that PR, so the work can be built, reviewed and resumed piece by piece. A Task carries no gate labels and is never run on its own. The builder works the Tasks in order, commits each with its number (`feat(<issue>): ...`, such as `feat(#123): ...` on GitHub or `feat(PROJ-123): ...`), and the parent's PR closes them all with one closing line per Task (seams, rule 12). A step too small to track at all is a checklist line in the parent's body instead.
 - **Containers.** An Epic, and a Feature with Stories, are never built directly; they are done when their children are closed.
 - **The follow-up of a review** (work-issue, `follow-up-issue.md`) is a Story: it is one PR and carries `ready`. It sits under the Feature of the issue it came from, or, when that issue is a Feature or has no parent, under the Epic or under nothing. That is the one Story allowed directly under an Epic or with no parent, because it holds what one review deferred and belongs to no single Feature's plan.
 - **Bugs** are their own type. A bug sits under the Feature or Story it breaks when there is one, or stands alone.
@@ -37,7 +37,7 @@ The four types work in any tracker; only the way an issue carries its type diffe
 
 - **An organization repo** carries the type as a GitHub issue type. Issue types are an organization setting.
 - **A personal repo** has no issue types, so the title starts with the type and a colon (`Epic: `, `Feature: `, `Story: `, `Task: ` or `Bug: `), such as `Feature: Scan-to-count sessions` or `Story: A member can start a count session at a place`. Sub-issues work the same, so the tree is the same. A tracker with no types at all does the same.
-- Either way, Epics also carry the `epic` label.
+- Either way, Epics also carry the `epic` label, where the tracker has that name. A tracker without it (`set-status` would fail on an unknown name) is not given one: the type, or the title's prefix, says it is an Epic, and the caller says once that the `epic` label is skipped.
 
 ### Wording
 
@@ -51,7 +51,7 @@ The four types work in any tracker; only the way an issue carries its type diffe
 - **Containers** (an Epic, a Feature with Stories) use the issue-spec epic body: the brief, the users, cross-cutting decisions with reasons, the children in build order, and the definition of done. They carry no gate labels.
 - **PR units** (a Story, a small Feature) use the full issue-spec body, with the Tasks in build order under What. Its Part of line names the direct parent, not the Epic.
 - **Tasks** use a short body: Part of, What, Context and files, and the acceptance criteria this step must meet. The parent holds everything else.
-- Keep the `epic` label on Epics as well as the type or title prefix, so `/status` still counts their progress.
+- Keep the `epic` label on Epics as well as the type or title prefix, so `/status` still counts their progress; where the tracker has no such name, `/status` counts by the type or the prefix.
 
 ## Feature branches
 
@@ -66,7 +66,7 @@ Use one for either of two reasons:
 
 Skip it when neither applies: for one or two contained Stories, an extra branch only adds merging.
 
-- The owner decides at planning time. Record it under Decisions already made on the Feature or Epic that owns the branch, as two lines: `Feature branch: feat/<issue number>-<slug>` and `Merge Story PRs into it: yes` or `no` (whether `/work-issue` may merge a clean Story PR into the branch or must stop for the owner). Stories under it inherit the branch; do not repeat it on each one. Write each line plain, at the start of its own list item: only that spelling is read, and the second line lets an agent merge. Both lines are the owner's: they are written, changed or dropped only when the owner asked for exactly that in the conversation, and every tracker operation refuses any other attempt (seams, rule 5).
+- The owner decides at planning time. Record it under Decisions already made on the Feature or Epic that owns the branch, as two lines: `Feature branch: feat/<key>-<slug>` (the key made from the issue's reference: seams, rule 12) and `Merge Story PRs into it: yes` or `no` (whether `/work-issue` may merge a clean Story PR into the branch or must stop for the owner). Stories under it inherit the branch; do not repeat it on each one. Write each line plain, at the start of its own list item: only that spelling is read, and the second line lets an agent merge. Both lines are the owner's: they are written, changed or dropped only when the owner asked for exactly that in the conversation, and every tracker operation refuses any other attempt (seams, rule 5).
 - The choice can change as the work goes, for example when CI starts costing too much or a change turns out wider than planned, or the reverse. To switch, on the owner's request, update the two Decision lines and say so in a comment on the Feature or Epic.
   - **Into a branch:** Stories not yet started use it, and open Story PRs are retargeted to it.
   - **Out of a branch:** the owner merges the branch into the base once it is green (no agent merges or pushes into the base: seams, Branches no agent writes to), and the remaining Stories go straight to the base.
@@ -93,7 +93,7 @@ The repo's CLAUDE.md holds the map under `## Projects`: each project's name, its
 
 A phase is a block of time ("what ships in the pilot"); an Epic is a body of scope. Never make a phase an Epic. If you do, every reschedule regroups the tree, and one Epic's work ends up split across two phase Epics.
 
-- A phase is a **milestone** named `<Module>: <Phase>`, such as `Orders: Pilot` or `Orders: Post-pilot`. On GitHub a phase is a milestone and not a field of a board, because every kind of access can set a milestone. It is set with `set-phase`.
+- A phase is a **milestone** named `<Module>: <Phase>`, such as `Orders: Pilot` or `Orders: Post-pilot`. On GitHub a phase is a milestone and not a field of a board, because every kind of access can set a milestone. It is set with `set-phase`. A tracker with no phases (`list-phases` and `set-phase` not supported) is not a reason to stop: planning goes on, keeps the phase names in the outline and the bodies, and the report lists which issues belong in which phase (tracker.md).
 - Put the milestone on PR units (Stories and small Features). A container's phase is the latest phase among its children; do not set it by hand.
 - Moving work between phases changes the milestone and nothing else. The Epic and parent links stay put.
 - A first phase should stay small: the fewest Features that prove the idea to the person it is for. When a Feature's children are split across phases, the ones in the first phase should still leave something a user can use.
@@ -116,4 +116,4 @@ Every step below is a tracker operation of the `bht-team:seams` skill, named and
 - `link-child` with `move` moves an issue that already has a parent. Use it only when re-parenting an issue the owner named.
 - A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (Feature branches, above, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
 - `place-on-board` reports, for each issue, whether it is on the board. A failure, or a placement that runs elsewhere and is not yet confirmed, goes in your report with the run link and the issues it covered. A board's own auto-add workflow (on GitHub, `is:issue label:epic`) is a free extra, not a replacement.
-- When `create-issue` fails with "unknown type", the tracker has no Epic, Feature or Story type yet: stop and tell the owner. On GitHub, creating issue types is an organization setting; do not fall back to labels or title prefixes without asking. Prefixes are for personal repos.
+- When `create-issue` fails with "unknown type", the tracker has no Epic, Feature or Story type yet: stop and tell the owner. On GitHub, creating issue types is an organization setting; do not fall back to labels or title prefixes without asking. Prefixes are for personal repos, and for a tracker that has no type field at all, which carries the type as a prefix without asking (`tracker.md`, What the tracker stores).

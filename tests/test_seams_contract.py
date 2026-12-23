@@ -676,8 +676,8 @@ class Rules(unittest.TestCase):
 
     def test_every_rule_carries_its_reason(self):
         numbered = re.findall(r"^(\d+)\. \*\*", under("Rules for every operation", 2, CORE), re.M)
-        self.assertEqual(numbered, [str(n) for n in range(1, 12)])
-        for n in range(1, 12):
+        self.assertEqual(numbered, [str(n) for n in range(1, 13)])
+        for n in range(1, 13):
             self.assertIn("Reason", rule(n), f"rule {n}")
 
 
@@ -841,9 +841,9 @@ class Access(unittest.TestCase):
         self.assertIn("in one line that names the operation, the form used and its account", self.STEPS[3])
         # The skill states the behaviour; the record keeps it as a decision the owner may overrule.
         decisions = under("Decisions the owner may overrule", 2, RECORD)
-        self.assertEqual(re.findall(r"^(\d)\. \*\*", decisions, re.M), ["1", "2", "3", "4", "5"])
+        self.assertEqual(re.findall(r"^(\d)\. \*\*", decisions, re.M), ["1", "2", "3", "4", "5", "6", "7"])
         self.assertIn("2. **A named form that cannot do one operation hands that operation to another form** (`github.md`, step 3", decisions)
-        self.assertEqual(decisions.count("Overruled:"), 5)
+        self.assertEqual(decisions.count("Overruled:"), 7)
 
     def test_every_step_carries_its_reason(self):
         self.assertEqual(len(self.STEPS), 8)

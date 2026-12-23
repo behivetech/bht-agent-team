@@ -12,6 +12,11 @@ GUIDE = (SEAMS / "adapter-guide.md").read_text()
 SELF_TEST = (SEAMS / "adapter-self-test.md").read_text()
 SETUP = (ROOT / "skills" / "setup-project" / "SKILL.md").read_text()
 TEMPLATES = {"tracker": ROOT / "templates" / "adapter-tracker.md.template", "code-host": ROOT / "templates" / "adapter-code-host.md.template"}
+PM_TEMPLATE = ROOT / "templates" / "adapter-tracker-pm.md.template"
+FILLED = {"<host>": "pm.example.com", "<KEY>": "GAL", "<TOKEN_VARIABLE>": "PM_TOKEN", "<the date, and what was tried against pm>": "2026-12-22, read requests",
+          "<the pm user ids of the people whose text the team may act on, or none>": "none"}
+KINDS = re.compile(r"^- (Header|Header of [a-z-]+|Body of [a-z-]+|Before [a-z-]+|Children request of [a-z-]+): ")
+METHODS = ("GET", "POST", "PATCH", "PUT", "DELETE")
 LISTS = {"tracker": "Tracker operations", "code-host": "Code-host operations"}
 GITHUB = {"tracker": "github-tracker.md", "code-host": "github-code-host.md"}
 REFUSING = ["set-status", "create-issue", "update-issue", "label-pull-request", "post-review", "merge-pull-request"]
@@ -74,6 +79,82 @@ class Templates(unittest.TestCase):
 
     def test_the_templates_ship(self):
         self.assertIn("plugins/bht-team/templates", json.loads((ROOT.parent.parent / "package.json").read_text())["files"])
+
+
+class PmTemplate(unittest.TestCase):
+    """The pm template is the strict form of the tracker template, filled in as questions.md says."""
+
+    def filled(self):
+        text = PM_TEMPLATE.read_text()
+        for placeholder, value in FILLED.items():
+            self.assertIn(placeholder, text, placeholder)
+            text = text.replace(placeholder, value)
+        return text
+
+    def test_it_has_the_operations_of_the_contract_in_their_order_and_the_openers_adapters_md_gives(self):
+        text = PM_TEMPLATE.read_text()
+        self.assertEqual([name for name in sections(text) if name != "Setup"], [name for name, _ in contract("tracker")])
+        head = text.split("\n## Setup")[0]
+        keys = lambda t: re.findall(r"^- ([A-Za-z ]+):", t, re.M)
+        self.assertEqual(keys(head), keys(ADAPTERS[ADAPTERS.index("# Tracker adapter: <name>"):ADAPTERS.index("\n## Setup")]))
+        self.assertEqual(head.splitlines()[0], "# Tracker adapter: pm")
+        self.assertIn("- Closing line: none, done status Done", head)
+
+    def test_nothing_is_left_but_the_placeholders_questions_md_names(self):
+        left = set(re.findall(r"<[A-Za-z][^<>\n]*>", PM_TEMPLATE.read_text()))
+        self.assertEqual(left, set(FILLED), left ^ set(FILLED))
+        self.assertNotIn("<", self.filled())
+
+    def test_filled_in_it_passes_the_strict_form_of_the_self_test(self):
+        guide = SelfTest("test_it_runs_only_on_the_owners_own_message_to_the_main_session")
+        for shell in guide.shells():
+            code, out = guide.checks_err("strict", self.filled(), shell)
+            self.assertEqual(code, 0, (shell, out))
+
+    def test_every_setup_item_is_a_kind_adapters_md_defines_and_every_command_method_is_allowed(self):
+        for path in (PM_TEMPLATE, *TEMPLATES.values()):
+            text = path.read_text()
+            setup = sections(text)["Setup"]
+            for line in setup.splitlines():
+                if line.startswith("- "):
+                    self.assertRegex(line, KINDS, f"{path.name}: {line[:60]}")
+            for command in re.findall(r"^\d\. Command: (.*)$", text, re.M):
+                if command.startswith("<"):
+                    continue
+                self.assertTrue(command.startswith(tuple(m + " https://" for m in METHODS)), f"{path.name}: {command}")
+        # The kinds and the methods are the ones adapters.md writes down.
+        for needle in ("`- Header: <Name>: <value>`", "`- Header of <operation>: <Name>: <value>`", "`- Body of <operation>:", "`- Before <operation>:", "`- Children request of <operation>:",
+                       "one of `GET`, `POST`, `PATCH`, `PUT` or `DELETE`"):
+            self.assertIn(needle, ADAPTERS)
+
+    def test_it_sends_no_token_in_an_argument_and_no_long_text_inline(self):
+        text = PM_TEMPLATE.read_text()
+        self.assertIn("never as an argument of any program", text)
+        self.assertIn("is written as JSON into a file and sent from that file", text)
+        self.assertNotRegex(text, r"Bearer [A-Za-z0-9]{8,}")
+        for line in re.findall(r"^- Body of .*$", text, re.M):
+            for field in ("title", "body_md"):
+                if f'"{field}":"the' in line or f'"{field}":"{field}' in line:
+                    self.fail(line)
+
+    def test_a_writer_list_is_what_makes_an_author_trusted(self):
+        text = PM_TEMPLATE.read_text()
+        self.assertNotIn("every member counts", text)
+        self.assertIn("with no list it is false", text)
+        self.assertIn("Writers.", text)
+
+    def test_setup_makes_the_label_call_and_the_template_says_which_one(self):
+        questions = (ROOT / "skills" / "setup-project" / "questions.md").read_text()
+        self.assertIn("make the label call yourself", questions)
+        self.assertIn("Statuses paragraph", questions)
+        self.assertIn("PATCH https://<host>/api/v1/projects/<KEY>/labels", PM_TEMPLATE.read_text())
+
+    def test_the_guide_never_exports_the_token_and_sends_it_on_standard_input(self):
+        guide = (ROOT / "skills" / "setup-guides" / "guides" / "pm.md").read_text()
+        self.assertNotRegex(guide, r"(?m)^\s*export PM_TOKEN")
+        self.assertNotIn("-H \"Authorization: Bearer", guide)
+        self.assertIn("-H @-", guide)
+        self.assertIn("do not put the token in your shell's start-up file", guide)
 
 
 class Guide(unittest.TestCase):

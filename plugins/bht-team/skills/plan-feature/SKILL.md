@@ -48,14 +48,14 @@ Ask for a yes, edits, or no. Do not create issues before the yes.
 On yes:
 
 1. Create the parent with `create-issue`: the title, the type `Feature`, and its Epic as `parent` when it has one. Body: brief, users, decisions, the child list (titles for now), definition of done. A feature branch the user agreed to is recorded there as the lines `Feature branch:` and `Merge Story PRs into it:`, with `byOwnerRequest`, because the user's yes to the outline showed them; they are never added on your own (seams, rule 5).
-2. Create each child with `create-issue`: the title `feat: <title>` (on a personal GitHub repo the type takes the place of the conventional type and scope before the first colon, `Story: <title>`; seams, `github-tracker.md`), the type `Story`, the parent, its starting status (`needs-design`, `needs-contract` or `ready`), and the phase when the repo uses phases; the body in the full issue-spec format, Part of `#<parent>`, Blocked by lines pointing at the earlier children's numbers. Where the tracker could not set the parent at creation, link it with `link-child` (planning-breakdown, Mechanics).
-3. Edit the parent body with `update-issue` to replace the child titles with `#n` links in build order.
+2. Create each child with `create-issue`: the title `feat: <title>` (on a personal GitHub repo the type takes the place of the conventional type and scope before the first colon, `Story: <title>`; seams, `github-tracker.md`), the type `Story`, the parent, its starting status (`needs-design`, `needs-contract` or `ready`), and the phase when the repo uses phases; the body in the full issue-spec format, Part of the parent's reference (`#<n>`, or `PROJ-<n>`), Blocked by lines pointing at the earlier children's references. Where the tracker could not set the parent at creation, link it with `link-child` (planning-breakdown, Mechanics).
+3. Edit the parent body with `update-issue` to replace the child titles with links to each child's reference in build order.
 4. When the repo names a board, put the parent and every child on it with one `place-on-board` call (the board from `## Projects`, the new issues). It is optional: where this session cannot place them, skip it.
-5. Print the list: `#n title [labels] blocked by #m`, then the board placement: placed; or skipped, with the issues, the board and how to place them later; or what failed or is not yet confirmed, with the run link. With no board named, the one line saying so.
+5. Print the list: `<issue> title [labels] blocked by <issue>`, then the board placement: placed; or skipped, with the issues, the board and how to place them later; or what failed or is not yet confirmed, with the run link. With no board named, the one line saying so.
 
 Write issue bodies to a file in the scratchpad directory and pass the file; never inline a multi-line body in the shell.
 
 ## Rules
 
-- Do not start building. The user runs `/bht-team:work-issue <n>` when ready.
+- Do not start building. The user runs `/bht-team:work-issue <issue>` when ready.
 - Keep decisions and their reasons in the parent issue, not in your head.

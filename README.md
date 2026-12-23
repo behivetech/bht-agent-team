@@ -1,8 +1,8 @@
 # bht-agent-team
 
-A team of ten AI agents for Claude Code that takes a feature from a GitHub issue to a reviewed pull request. It is for engineers and team leads building React apps on GitHub who want agents to plan, build and review the work while a person keeps every decision that matters.
+A team of ten AI agents for Claude Code that takes a feature from a GitHub issue (or one in pm or another tracker) to a reviewed pull request. It is for engineers and team leads building React apps on GitHub who want agents to plan, build and review the work while a person keeps every decision that matters.
 
-You describe a feature. The team plans it into GitHub issues, designs it (or follows the design your team supplies), agrees the data contract, builds it, tests it, reviews it with a security pass and opens a pull request. You approve at the gates (the design, the contract, the merge into your base branch) and nothing ships without you. It needs only Claude Code or Cowork and a GitHub sign-in.
+You describe a feature. The team plans it into issues (in pm, GitHub Issues or another tracker), designs it (or follows the design your team supplies), agrees the data contract, builds it, tests it, reviews it with a security pass and opens a pull request. You approve at the gates (the design, the contract, the merge into your base branch) and nothing ships without you. It needs only Claude Code or Cowork and a GitHub sign-in.
 
 The core plugin is `bht-team`. An optional second plugin in the same marketplace, `bht-team-extras`, adds tools that need programs on your computer.
 
@@ -110,9 +110,9 @@ One plugin, three surfaces. Each loads a different part of it:
 
 ## Tracker and code host
 
-GitHub is the one tracker and code host the team supports: issues, labels, milestones, sub-issues and pull requests on GitHub, and an optional GitHub Project as the board. The agents reach it through `gh`, a GitHub connector, or the extras plugin's server, whichever the session has, and with your own sign-in.
+GitHub is the code host the team supports: pull requests, branches and an optional GitHub Project as the board, reached through `gh`, a GitHub connector, or the extras plugin's server, whichever the session has, and with your own sign-in. GitHub Issues work as the tracker out of the box (issues, labels, milestones and sub-issues).
 
-A team on another tracker or code host can write its own adapter from the guide in the seams skill (`plugins/bht-team/skills/seams/adapter-guide.md`, with two templates and a self-test that tries it on a scratch issue and pull request). The plugin ships none, and none has been run for real yet, so the team claims GitHub only.
+Setup offers **pm** first, BEhive Tech's own project-management app on two brands (pm.owlvana.com and pm.eventronaut.com), through an adapter file the plugin ships a template for (`plugins/bht-team/templates/adapter-tracker-pm.md.template`) and a setup guide for. Issues in pm are private to your organization's members; on a public GitHub repository anyone can open an issue or comment, and the team's commands read issues as work to do, so a stranger's text can end up steering an agent. Access to pm is per organization and, as of now, open to invited organizations only. A team on GitHub Issues keeps working exactly as before, and a team on another tracker or code host can write its own adapter from the guide in the seams skill (`plugins/bht-team/skills/seams/adapter-guide.md`, with templates and a self-test that tries it on a scratch issue and pull request). The pm template has been checked by read requests only; no write has run against a live pm, and no other adapter has run for real, so the directory listing still claims GitHub only.
 
 ## Privacy
 

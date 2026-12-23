@@ -27,6 +27,7 @@ To see which of these a repo still needs, run `/bht-team:welcome`: its setup scr
 | Step the owner has to do | Guide |
 | --- | --- |
 | Sign `gh` in to GitHub; add the `repo` or `project` scope; create a repo secret or an environment; create `BHT_PROJECT_TOKEN`; create a GitHub Project | [guides/github.md](guides/github.md) |
+| Use pm, BEhive Tech's project-management app, as the tracker: pick the brand, make a project and a personal access token, keep the token locally and in a cloud environment, check it works | [guides/pm.md](guides/pm.md) |
 | Add, change or copy an environment variable or a secret, locally or anywhere else it has to live | [guides/environment-variables.md](guides/environment-variables.md) |
 | Set up a Claude Code cloud environment: setup script, network allowlist, variables | [guides/cloud-environment.md](guides/cloud-environment.md) |
 | Install Claude Code on their own computer (desktop app, VS Code extension or CLI) and add the team | [guides/local-claude.md](guides/local-claude.md) |

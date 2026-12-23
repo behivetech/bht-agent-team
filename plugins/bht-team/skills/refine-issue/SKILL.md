@@ -1,7 +1,7 @@
 ---
 name: refine-issue
-description: "Rewrite a thin or informal GitHub issue (one typed on a phone, a one-liner) into the full issue-spec format. Use when the user says \"refine #N\", \"flesh out #N\", or work-issue finds an issue without acceptance criteria. Asks only what the code cannot answer, then updates the issue body in place."
-argument-hint: <issue number>
+description: "Rewrite a thin or informal issue (one typed on a phone, a one-liner) into the full issue-spec format. Use when the user says \"refine #N\" (or the issue's key), \"flesh out #N\", or work-issue finds an issue without acceptance criteria. Asks only what the code cannot answer, then updates the issue body in place."
+argument-hint: <issue number or key>
 allowed-tools: Bash(gh *), Read, Grep, Glob, Skill(bht-team:seams), mcp__plugin_bht-team-extras_bht-cli__*
 ---
 
