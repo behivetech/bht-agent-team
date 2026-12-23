@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "library": "BEhive Tech Design System",
+  "file": "https://www.figma.com/design/lib123/behivetech",
+  "components": {
+    "atoms.button": {
+      "key": "0101010101010101010101010101010101010101",
+      "set": true
+    },
+    "atoms.stat": {
+      "key": "0202020202020202020202020202020202020202",
+      "set": false
+    },
+    "atoms.select.option": {
+      "key": "0303030303030303030303030303030303030303",
+      "set": true
+    }
+  },
+  "variables": {
+    "md-sys-color-primary": {
+      "key": "0404040404040404040404040404040404040404",
+      "collection": "Theme"
+    },
+    "md-sys-color-on-primary": {
+      "key": "0505050505050505050505050505050505050505",
+      "collection": "Theme"
+    },
+    "palette-primary-40": {
+      "key": "0606060606060606060606060606060606060606",
+      "collection": "Primitives"
+    }
+  },
+  "styles": {
+    "typescale/body-large": {
+      "key": "0707070707070707070707070707070707070707",
+      "type": "text"
+    },
+    "elevation/1": {
+      "key": "0808080808080808080808080808080808080808",
+      "type": "effect"
+    }
+  }
+}

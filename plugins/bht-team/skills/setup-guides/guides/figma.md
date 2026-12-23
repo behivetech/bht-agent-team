@@ -37,7 +37,7 @@ The design agent builds a kit of your app's components inside each design file b
 
 *Linked, for the BEhive team's own Figma team:*
 
-10. Open the design file, then **Assets** → **Libraries** (the book icon), find the published `@behivetech` library, and switch it on for this file. The agent can only reach a library that is on in the file. Give the agent the library's link; it records `design.library` as `linked`, with that link. When the library's key list is committed to your repo, give it the path as well (`design.library.keys`): without it the agent finds components by name.
+10. Open the design file, then **Assets** → **Libraries** (the book icon), find the published `@behivetech` library, and switch it on for this file. With no key list the agent can only reach a library that is on in the file; with one it imports by key from any file of your team, and switching the library on is still what lets people use it from the Assets panel. Give the agent the library's link; it records `design.library` as `linked`, with that link. When the library's key list is committed to your repo, give it the path as well (`design.library.keys`): without it the agent finds components by name.
 
 *Duplicated, for everyone else:* as far as is known, Figma lets no other team enable a Community file as a library, so you take a copy and, on a paid plan, publish the copy as your own library. Check Figma's current help: if the Community kit can be added to your file as a library directly, do that and choose `linked` instead.
 
