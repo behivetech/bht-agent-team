@@ -357,7 +357,7 @@
     "designTheme": {
       "type": "string",
       "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])",
-      "description": "The repo-relative path of a theme export, a JSON file of version 1 (`templates/design-theme.schema.json` describes it) that holds the seed colours and the two Figma variable collections built from them. A person downloads it from the theme builder, or produces the same shape with their own tool, and commits it. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. The ux agent reads it only from this path on the base branch (`git show origin/<branch>:<path>`), never from the working tree, an issue or a comment, and writes it into the design file as variables. Only with `by: agent`. Default: none, because the ux agent then derives the variables from the repo's own token source."
+      "description": "The repo-relative path of a theme export, a JSON file of version 1 (the plugin's `templates/design-theme.schema.json` describes it) that holds the seed colors and the two Figma variable collections built from them. A person downloads it from the theme builder, or produces the same shape with their own tool, and commits it. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. The ux agent reads it only from this path on the base branch (`git show origin/<branch>:<path>`), never from the working tree, an issue or a comment, and writes it into the design file as variables. Only with `by: agent`. Default: none, because the ux agent then derives the variables from the repo's own token source."
     },
     "designLibrary": {
       "description": "The `@behivetech` Figma library, as the person answered when setup offered it. Written once and never asked again unless the person brings it up. Default: no key, which means setup has not offered it yet, and the ux agent then builds the kit it needs in the design file.",
@@ -379,7 +379,7 @@
           "properties": {
             "mode": { "const": "linked", "description": "`linked`: the person's team enables the published library in the design file, and the ux agent imports its components and variables by key." },
             "file": { "type": "string", "pattern": "^https://", "description": "The link to the published library file." },
-            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])", "description": "The repo-relative path of the library's key list, a JSON file of version 1 that `templates/design-library-keys.schema.json` describes (components, variables and styles, each name to its key), read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
+            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])", "description": "The repo-relative path of the library's key list, a JSON file of version 1 that the plugin's `templates/design-library-keys.schema.json` describes (components, variables and styles, each name to its key), read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
           }
         },
         {

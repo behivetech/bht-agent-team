@@ -42,7 +42,7 @@ function is_test_run(cmd,    c) {
 }
 
 # A line worth keeping: a failure, an error, a stack frame, a count or a summary. The line is still
-# in its escaped form; its colour codes and escaped tabs and quotes are taken out for the match.
+# in its escaped form; its color codes and escaped tabs and quotes are taken out for the match.
 function is_kept(line,    m, l) {
   m = line
   if (length(m) > 4000) m = substr(m, 1, 2000) substr(m, length(m) - 1999)

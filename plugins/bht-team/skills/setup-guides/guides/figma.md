@@ -50,7 +50,7 @@ A library is yours to keep up to date: when a later release of the kit comes out
 
 **E. A theme file (optional)**
 
-15. If your seed colours come from the BEhive theme builder, download its theme export (a JSON file) from the builder, or produce the same shape with your own tool (`templates/design-theme.schema.json` in the plugin describes it), and commit it to your repo, for example as `design/theme.json`. Give the agent the path. It records it as `design.theme`, on the base branch, and writes the file's colours into the design file as variables. The agent never downloads it. Without one, the agent builds the variables from your code's own tokens.
+15. If your seed colors come from the BEhive theme builder, download its theme export (a JSON file) from the builder, or produce the same shape with your own tool (`templates/design-theme.schema.json` in the plugin describes it), and commit it to your repo, for example as `design/theme.json`. Give the agent the path. It records it as `design.theme`, on the base branch, and writes the file's colors into the design file as variables. The agent never downloads it. Without one, the agent builds the variables from your code's own tokens.
 
 ## Check it worked
 

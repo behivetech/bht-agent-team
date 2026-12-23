@@ -15,7 +15,7 @@ How you update depends on how you installed:
   claude plugin install bht-team@bht-agent-team
   ```
 
-  Removing a marketplace can uninstall its plugins, which is why the last command installs again; install `bht-team-extras@bht-agent-team` again too if you had it. Restart Claude Code or run `/reload-plugins`, then run `/bht-team:setup-project <owner>/<repo> --refresh` in each repo when the release added settings. The setup guide `updating.md` (`/bht-team:setup-guides`) walks an owner through it with checks.
+  Removing a marketplace can uninstall its plugins, which is why the last command installs again; install `bht-team-extras@bht-agent-team` again too if you had it. Start a new Claude Code session (in the terminal, `/reload-plugins` does the same; the VS Code extension has no such command), then run `/bht-team:setup-project <owner>/<repo> --refresh` in each repo when the release added settings. The setup guide `updating.md` (`/bht-team:setup-guides`) walks an owner through it with checks.
 - **With the extras plugin's installer**, an optional shortcut that needs Node:
 
   ```
@@ -64,6 +64,7 @@ Version 3.0.0 changes how a repo is set up for the team and moves the tools the 
   ```
 
   A marketplace added at a branch follows that branch, never `main`. A fix reaches you with `claude plugin marketplace update bht-agent-team`, then `claude plugin update bht-team@bht-agent-team`.
+- **The update says it is already at the latest version, but the plugin is behind the repository:** Claude Code gives an install a new copy only when the version number changes, so commits made after a release do not arrive with an update. To take them, run `claude plugin marketplace update bht-agent-team`, then `claude plugin uninstall bht-team@bht-agent-team --keep-data` and `claude plugin install bht-team@bht-agent-team`; `--keep-data` keeps what the plugin saved. Give `--scope` the scope it was installed at when that is not `user`.
 - **A repo's own copy** (from `init`): nothing. It changes only when you run `init --update`.
 
 ## Releasing (the owner)

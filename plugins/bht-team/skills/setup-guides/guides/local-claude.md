@@ -37,7 +37,7 @@ Skip steps 8 to 10 in a repo that carries its own copy of the team (it has a `.c
    ```
    /plugin install bht-team@bht-agent-team
    ```
-9. Run `/reload-plugins`, or close and reopen the session.
+9. Close and reopen the session. In the terminal, `/reload-plugins` does the same; the VS Code extension has no such command.
 10. If this repo hasn't been set up for the team yet, run `/bht-team:setup-project <owner>/<repo>` (`/bht-setup-project` in a repo with its own copy from `init`).
 
 ## Check it worked
@@ -48,7 +48,7 @@ In a session in your project's folder, type `/bht-team:` and pause (in a repo wi
 
 - **`command not found: claude`** after installing the CLI: open a new terminal window so it picks up the new command. If it still fails, run the install line again and read its last lines; they say which folder to add to your PATH.
 - **The Code tab isn't there:** update the desktop app (it updates itself on restart), and check that your plan includes Claude Code.
-- **`/bht-team:` shows nothing:** the plugin isn't installed or not loaded yet. Run `/plugin`, check that **bht-team** is listed and enabled, then `/reload-plugins`.
+- **`/bht-team:` shows nothing:** the plugin isn't installed or not loaded yet. Run `/plugin`, check that **bht-team** is listed and enabled, then start a new session (or `/reload-plugins` in the terminal).
 - **`Failed to clone marketplace`** or a 404 when adding the marketplace: check the spelling `behivetech/bht-agent-team`, and that your computer can reach github.com.
 - **It keeps asking permission for every command:** that's the safe default. Answer **Yes, and don't ask again** for commands you trust, such as your test and lint commands.
 

@@ -126,7 +126,7 @@ The plugin collects nothing and has no server of its own. It acts on your GitHub
 
 ## Troubleshooting
 
-- **The `/bht-team:` commands don't appear.** Claude Code loads plugins when it starts: restart it or run `/reload-plugins`, and check `claude plugin list` shows `bht-team`.
+- **The `/bht-team:` commands don't appear.** Claude Code loads plugins when it starts: start a new session (in the terminal, `/reload-plugins` does the same; the VS Code extension has no such command), and check `claude plugin list` shows `bht-team`.
 - **The hooks do nothing in a repo.** They act only in a repo set up for the team. Run `/bht-team:setup-project` to write `.claude/bht-profile.json`.
 - **An edit to a lint or formatter config is blocked.** That is the lint-config guard: an agent fixes the code, not the rule. For a change you mean to make, start Claude Code with `BHT_ALLOW_LINT_CONFIG=1` set.
 - **The hooks run twice.** The team is loaded twice: the plugin together with a repo's own copy, or a marketplace install together with the same plugin from the directory. Turn one off with `/plugin`.
