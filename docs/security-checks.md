@@ -55,13 +55,13 @@ gitleaks 8.30.1 ran once over every commit of every branch and tag (176 commits 
 
 ## OpenSSF Scorecard
 
-Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0 is run against it (`scorecard --repo=github.com/behivetech/bht-agent-team`). First run, 2026-12-21: 4.9 of 10. Read for release 3.1.0 on 2026-12-22: **Score: 5.6 of 10.**
+Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0 is run against it (`scorecard --repo=github.com/behivetech/bht-agent-team`). First run, 2026-12-21: 4.9 of 10. Read for release 3.1.0 on 2026-12-22: 5.6 of 10. Read for release 3.1.1 on 2026-12-23: **Score: 5.7 of 10.**
 
 | Check | Score | What was left |
 | --- | --- | --- |
 | Binary-Artifacts, Dangerous-Workflow, License, Packaging, Security-Policy, Token-Permissions | 10 | Nothing |
 | CI-Tests | 8 | 6 of the last 7 merged pull requests were checked by a CI test |
-| SAST | 8 | 25 of the last 30 commits were checked by CodeQL; the rest predate it |
+| SAST | 9 | Not every one of the last 30 commits was checked by CodeQL; the rest predate it (8 at release 3.1.0) |
 | Vulnerabilities | 8 | Two low advisories in the tool server's dependency tree: `esbuild` (GHSA-g7r4-m6w7-qqqr, build time only) and Hono's AWS Lambda adapter (GHSA-fchq-xxfc-3c5m, which the server does not use) |
 | Pinned-Dependencies | 5 | Two `npm install` lines pinned by version, not by hash: `npm install -g npm@11.20.0` in the release workflow (kept, see zizmor above) and the pnpm fallback in `plugins/bht-team-extras/cloud/setup.sh` |
 | Branch-Protection | 3 | Not maximal on the default branch (an owner's setting) |
