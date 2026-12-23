@@ -55,16 +55,18 @@ gitleaks 8.30.1 ran once over every commit of every branch and tag (176 commits 
 
 ## OpenSSF Scorecard
 
-Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0 was run against it (`scorecard --repo=github.com/behivetech/bht-agent-team`) on 2026-12-21. **Score: 4.9 of 10.**
+Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0 is run against it (`scorecard --repo=github.com/behivetech/bht-agent-team`). First run, 2026-12-21: 4.9 of 10. Read for release 3.1.0 on 2026-12-22: **Score: 5.6 of 10.**
 
 | Check | Score | What was left |
 | --- | --- | --- |
 | Binary-Artifacts, Dangerous-Workflow, License, Packaging, Security-Policy, Token-Permissions | 10 | Nothing |
-| Pinned-Dependencies | 7 | `npm install -g npm@11.20.0` is pinned by version, not by hash (kept, see zizmor above) |
-| Vulnerabilities | 5 | Five alerts; fixed by the dependency change in the same pull request |
+| CI-Tests | 8 | 6 of the last 7 merged pull requests were checked by a CI test |
+| SAST | 8 | 25 of the last 30 commits were checked by CodeQL; the rest predate it |
+| Vulnerabilities | 8 | Two low advisories in the tool server's dependency tree: `esbuild` (GHSA-g7r4-m6w7-qqqr, build time only) and Hono's AWS Lambda adapter (GHSA-fchq-xxfc-3c5m, which the server does not use) |
+| Pinned-Dependencies | 5 | Two `npm install` lines pinned by version, not by hash: `npm install -g npm@11.20.0` in the release workflow (kept, see zizmor above) and the pnpm fallback in `plugins/bht-team-extras/cloud/setup.sh` |
 | Branch-Protection | 3 | Not maximal on the default branch (an owner's setting) |
 | Contributors | 3 | One contributing organization; not changeable |
-| CI-Tests, Code-Review, Dependency-Update-Tool, SAST, CII-Best-Practices, Fuzzing, Maintained | 0 | Pull requests merge without a CI test or an approving review (the owner reviews and merges); Dependabot's fix pull requests are out of scope; SAST scores 0 until CodeQL has run on the merged pull requests; no badge; no fuzzing; the repository is under 90 days old |
+| Code-Review, Dependency-Update-Tool, CII-Best-Practices, Fuzzing, Maintained | 0 | Pull requests merge without an approving review (the owner reviews and merges); Dependabot's fix pull requests are out of scope; no badge; no fuzzing; the repository is under 90 days old |
 | Signed-Releases | -1 | No GitHub releases yet |
 
 **Each release:** run `scorecard --repo=github.com/behivetech/bht-agent-team` (or read `https://api.securityscorecards.dev/projects/github.com/behivetech/bht-agent-team` once it has a result) before the merge, and put the score and what was left in the version's entry in `CHANGELOG.md` (step 3 of "Releasing" in `docs/updating.md`). The command needs a GitHub token in `GITHUB_AUTH_TOKEN`; Scorecard only reads.
