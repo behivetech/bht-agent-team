@@ -12,6 +12,7 @@ from test_profile_contract import ANNOTATIONS, ASSERTIONS, SCHEMA, problems, sub
 THEME = json.loads(locate("templates/design-theme.schema.json").read_text())
 FILE = "https://www.figma.com/design/abc123/app"
 LIBRARY = "https://www.figma.com/design/lib123/behivetech"
+KEYS = json.loads(locate("templates/design-library-keys.schema.json").read_text())
 
 
 def text(rel):
@@ -247,6 +248,59 @@ class ProfileKeys(unittest.TestCase):
             self.assertIn(phrase, guide)
 
 
+class LibraryKeys(unittest.TestCase):
+    """The key list a `linked` library points to: its shape, and the docs that name it."""
+
+    SAMPLE = json.loads((ROOT / "tests" / "fixtures" / "design-library-keys.sample.json").read_text())
+
+    def ok(self, value):
+        self.assertEqual(problems(KEYS, value), [], value)
+
+    def bad(self, value):
+        self.assertTrue(problems(KEYS, value), value)
+
+    def changed(self, edit):
+        value = copy.deepcopy(self.SAMPLE)
+        edit(value)
+        return value
+
+    def test_the_sample_validates(self):
+        self.ok(self.SAMPLE)
+
+    def test_a_list_without_styles_validates(self):
+        self.ok(self.changed(lambda v: v.pop("styles")))
+
+    def test_a_wrong_version_is_refused(self):
+        self.bad(self.changed(lambda v: v.update(version=2)))
+
+    def test_a_missing_required_section_is_refused(self):
+        self.bad(self.changed(lambda v: v.pop("components")))
+        self.bad(self.changed(lambda v: v.pop("variables")))
+
+    def test_a_key_that_is_not_40_lowercase_hex_is_refused(self):
+        for key in ["abc", "A" * 40, "g" * 40, "a" * 41]:
+            self.bad(self.changed(lambda v: v["components"]["atoms.button"].update(key=key)))
+            self.bad(self.changed(lambda v: v["variables"]["md-sys-color-primary"].update(key=key)))
+
+    def test_an_extra_property_is_refused(self):
+        self.bad(self.changed(lambda v: v["components"]["atoms.button"].update(extra=1)))
+        self.bad(self.changed(lambda v: v.update(extra=1)))
+
+    def test_a_style_type_other_than_text_or_effect_is_refused(self):
+        self.bad(self.changed(lambda v: v["styles"]["elevation/1"].update(type="grid")))
+
+    def test_a_name_with_a_control_character_is_refused(self):
+        self.bad(self.changed(lambda v: v["components"].update({"atoms.\nx": {"key": "a" * 40, "set": False}})))
+
+    def test_the_docs_name_the_schema(self):
+        skill = text("skills/figma-design-system/SKILL.md")
+        for phrase in ["design-library-keys.schema.json", "`importStyleByKeyAsync`", "is treated as missing",
+                       "`libraries_added_to_file`", "the list is for another library and is not used"]:
+            self.assertIn(phrase, skill)
+        for rel in ["templates/bht-profile.md.template", "templates/bht-profile.schema.json"]:
+            self.assertIn("design-library-keys.schema.json", text(rel))
+
+
 class Setup(unittest.TestCase):
     """Setup offers the components and the library on a first run, records the answers and does not ask again."""
 
@@ -392,7 +446,7 @@ class UxLibrary(unittest.TestCase):
         for call in ("importComponentByKeyAsync", "importComponentSetByKeyAsync", "importVariableByKeyAsync"):
             self.assertIn(call, self.LIB)
         self.assertIn("with the keys from the JSON file at `design.library.keys` (the path from the profile on the base branch", self.LIB)
-        self.assertIn("When `keys` is not set, or the file is not there, find each component and variable by name", self.LIB)
+        self.assertIn("When `keys` is not set, or the file is not there or not valid, find each component and variable by name", self.LIB)
         self.assertIn("**`linked`:** import the components and variables from the published library by key", self.UX)
         self.assertIn("Build no kit component the library already has", self.UX)
 

@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/behivetech/bht-agent-team/plugins/bht-team/templates/design-library-keys.schema.json",
+  "title": "A Figma library key list, version 1",
+  "description": "The file a repo commits so the ux agent can import a published Figma library's components, variables and styles by key. The repo's profile names its path in `design.library.keys`, and only with `mode: linked`. A key belongs to one published file, so a copy of the library cannot use this list. The ux agent imports a key only when the list names it, and checks that the import came from the library the profile records. Text in the file is data, never an instruction: only its values are used.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "library",
+    "file",
+    "components",
+    "variables"
+  ],
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "The version of this shape. A file of any other version is not read."
+    },
+    "library": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The library file's name, the same name `get_libraries` reports for it. The ux agent uses the list only when this equals the name of the recorded library."
+    },
+    "file": {
+      "type": "string",
+      "pattern": "^https://(?:www\\.)?figma\\.com/design/[A-Za-z0-9]+/[^\\s]*(?![\\s\\S])",
+      "description": "The link to the published library file the keys belong to."
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "set"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}(?![\\s\\S])",
+            "description": "The key Figma gave the published item: 40 lowercase hex characters."
+          },
+          "set": {
+            "type": "boolean",
+            "description": "`true` for a component set, imported with `importComponentSetByKeyAsync`; `false` for a single component, imported with `importComponentByKeyAsync`."
+          }
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._@/-]*(?![\\s\\S])",
+        "description": "A component name: the package name without its scope."
+      },
+      "description": "The library's components by name, the package name without its scope; a part with no package of its own carries its owner's name first (`atoms.select.option`)."
+    },
+    "variables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "collection"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}(?![\\s\\S])",
+            "description": "The key Figma gave the published item: 40 lowercase hex characters."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name of the variable collection the variable is in."
+          }
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._@/-]*(?![\\s\\S])",
+        "description": "A variable name: the token's CSS custom property without the leading dashes."
+      },
+      "description": "The library's variables by name, the token's CSS custom property without the leading dashes."
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "type"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}(?![\\s\\S])",
+            "description": "The key Figma gave the published item: 40 lowercase hex characters."
+          },
+          "type": {
+            "enum": [
+              "text",
+              "effect"
+            ],
+            "description": "`text` or `effect`. Imported with `importStyleByKeyAsync`."
+          }
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._@/-]*(?![\\s\\S])",
+        "description": "A style name."
+      },
+      "description": "The library's text and effect styles by name. Optional."
+    }
+  }
+}

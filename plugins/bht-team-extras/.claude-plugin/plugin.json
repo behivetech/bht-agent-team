@@ -1,6 +1,6 @@
 {
   "name": "bht-team-extras",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Optional tools for the bht-team plugin that need programs on your computer (node, python3, gh, the Codex CLI, Docker for the Codex container): the bht-cli MCP server (GitHub over REST, GitHub Project placement, the repo profile), the second opinion (Codex, on the computer or in a Docker container, or a command the repo names), the @behivetech/agent-team installer that puts a copy of the team in a repo, the cloud environment setup script and the npm publishing helpers.",
   "author": { "name": "BEhive Tech", "url": "https://github.com/behivetech" },
   "repository": "https://github.com/behivetech/bht-agent-team",
