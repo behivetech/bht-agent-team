@@ -804,12 +804,13 @@ class FindingProgramsAndArguments(Harness):
             raise cr.ProgramNotFound("curl")
         cr.github_get, cr.base_profile, cr.repo_slug = broken, lambda repo, pr: (profile("codex"), "a" * 40, "main"), lambda given: "o/r"
         cr.snapshot_from_sessions = lambda: (None, None)
+        saved_fb, cr.find_bin = cr.find_bin, lambda: "/nowhere/codex"  # a machine with no Codex stops earlier, on its own line
         try:
             with contextlib.redirect_stdout(out):
                 with self.assertRaises(SystemExit) as stop:
                     cr.main()
         finally:
-            cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, sys.argv = saved, saved_bp, saved_rs, saved_snap, saved_argv
+            cr.github_get, cr.base_profile, cr.repo_slug, cr.snapshot_from_sessions, sys.argv, cr.find_bin = saved, saved_bp, saved_rs, saved_snap, saved_argv, saved_fb
         self.assertEqual(stop.exception.code, 3)
         self.assertIn("`curl` was not found in an absolute PATH folder outside the repo", out.getvalue())
 
