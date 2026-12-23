@@ -295,7 +295,7 @@ class LibraryKeys(unittest.TestCase):
     def test_the_docs_name_the_schema(self):
         skill = text("skills/figma-design-system/SKILL.md")
         for phrase in ["design-library-keys.schema.json", "`importStyleByKeyAsync`", "is treated as missing",
-                       "`libraries_added_to_file`", "the list is for another library and is not used"]:
+                       "it is not proof of reach", "the list is for another library and is not used"]:
             self.assertIn(phrase, skill)
         for rel in ["templates/bht-profile.md.template", "templates/bht-profile.schema.json"]:
             self.assertIn("design-library-keys.schema.json", text(rel))
