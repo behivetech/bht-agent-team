@@ -478,6 +478,13 @@ class UxLibrary(unittest.TestCase):
         self.assertIn("a person's step", self.LIB)
         self.assertIn("shows whether it is on", self.LIB)
 
+    def test_a_key_list_imports_without_the_library_being_listed(self):
+        # A trial showed get_libraries does not list a team library that is not switched on, while its keys import.
+        for phrase in ["it is not proof of reach", "do not stop because no entry matches", "import by key does not",
+                       "its `key` is the key asked for and its `name` is the name the list gives that key", "When no key imports, the library is unreachable."]:
+            self.assertIn(phrase, self.LIB)
+        self.assertIn("with a key list, one key from it imports", self.UX)
+
 
 class Precedence(unittest.TestCase):
     """The theme and the Variables rules agree; the theme and the library agree; setup mode's lifecycle."""

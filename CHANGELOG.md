@@ -6,7 +6,7 @@ To update, follow `docs/updating.md` in the repository: for a marketplace instal
 
 ## 3.1.1
 
-- **The library key list has a shape and a schema.** The key list that `design.library.keys` names is now defined: `plugins/bht-team/templates/design-library-keys.schema.json`, version 1, with `components` (name to key and whether it is a component set), `variables` (name to key and collection) and optional `styles` (name to key and `text` or `effect`). The ux agent treats a list that does not validate as missing and says so in one line, and uses a list only when its `library` name equals the name `get_libraries` reports for the recorded library. **After updating:** nothing to do; a repo that committed a key list can check it against the schema.
+- **The library key list has a shape and a schema.** The key list that `design.library.keys` names is now defined: `plugins/bht-team/templates/design-library-keys.schema.json`, version 1, with `components` (name to key and whether it is a component set), `variables` (name to key and collection) and optional `styles` (name to key and `text` or `effect`). The ux agent treats a list that does not validate as missing and says so in one line, and, when `get_libraries` lists the recorded library, uses a list only when its `library` name equals that name. A trial against a published team library corrected one rule: a library that is not switched on in a file is not listed by `get_libraries` at all, yet its keys import in any file of the team, so with a valid key list the agent imports by key instead of stopping, and checks each import by its key, its name and that it is remote. **After updating:** nothing to do; a repo that committed a key list can check it against the schema.
 
 ## 3.1.0
 
