@@ -1771,7 +1771,8 @@ class Lint(HookCase):
         another user's, so only a safe.directory from outside lets the hook through."""
         repo = self.repo()
         target = repo.file("src/a.ts")
-        owner = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        # GIT_CONFIG_NOSYSTEM: a machine's own /etc/gitconfig may trust every folder (a GitHub runner's does), which is not what is tried here.
+        owner = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_NOSYSTEM": "1"}
         r = self.lint(repo, target, env=owner)
         self.assertOneLine(r, "lint-on-write", "a repo of another owner is refused")
         self.assertEqual(self.recorded(repo), (None, None))
@@ -1798,6 +1799,7 @@ class Lint(HookCase):
 
     def test_a_blobless_clone_never_fetches_the_base_profile(self):
         src = self.repo()
+        src.git("branch", "-M", "main")  # git init names the branch from the machine's config (master on a runner); the clone needs origin/main
         src.git("config", "uploadpack.allowFilter", "true")
         src.git("config", "uploadpack.allowAnySHA1InWant", "true")
         clone = pathlib.Path(src.base, "clone")

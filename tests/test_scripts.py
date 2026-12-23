@@ -1591,7 +1591,8 @@ class StackSkills(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
             subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
-            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config"), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "noreply@example.test",
+                   "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "noreply@example.test"}
             r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             for name in ["nextjs", "turborepo"]:
@@ -2272,7 +2273,8 @@ class RepoCopy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
             subprocess.run(["git", "-C", d, "-c", "user.email=noreply@example.test", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "first"], check=True)
-            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config")}
+            env = {**os.environ, "HOME": d, "CLAUDE_CONFIG_DIR": os.path.join(d, "config"), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "noreply@example.test",
+                   "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "noreply@example.test"}
             r = subprocess.run(["node", str(EXTRAS / "installer" / "bin" / "agent-team.mjs"), "init", "--yes"], cwd=d, capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = pathlib.Path(d, ".claude", "skills", "bht-setup-guides")
