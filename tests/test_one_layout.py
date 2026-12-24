@@ -51,9 +51,10 @@ class OneLayoutPerScreen(unittest.TestCase):
         self.assertIn("is a frame of its own beside the layout, named the same way and looked for before it is drawn", SCREENS)
 
     def test_duplicates_are_the_owners_to_pick(self):
-        self.assertIn("When the file holds more than one drawing of the same screen, choose none and delete none: hand off blocked with a link to each "
-                      "under Open questions, asking the owner which one stays; Next label `needs-design`. Add `blocked` and remove `in-progress`.", UX)
+        self.assertIn("When the file holds more than one drawing of the same screen in the same state (a frame for another state or breakpoint is not a second "
+                      "drawing), choose none and delete none: hand off blocked with a link to each under Open questions, asking the owner which one stays; Next label `needs-design`. Add `blocked` and remove `in-progress`.", UX)
         skill = line(SCREENS, "- **More than one drawing of a screen.**")
+        self.assertIn("Two frames that draw the same screen in the same state are two drawings of it; a frame for another state or breakpoint is not.", skill)
         self.assertIn("choose none and delete none: hand off blocked", skill)
         self.assertIn("removes another only when the owner named it", skill)
 
@@ -77,8 +78,8 @@ class NamedVersion(unittest.TestCase):
         self.assertIn("Before the first write to the file, save a named version of it, `Before setup`", line(UX, "Build in this order,"))
 
     def test_without_a_version_nothing_already_in_the_file_changes(self):
-        self.assertIn("When no version can be saved, change and delete nothing that is already in the file, and say so with the reason in the handoff.",
-                      line(SCREENS, "- **A named version first.**"))
+        self.assertIn("When no version can be saved, the run may add frames and nothing more: it changes and deletes nothing that is already in the file, "
+                      "says so with the reason in the handoff, and hands off blocked when the issue needs such a change.", line(SCREENS, "- **A named version first.**"))
 
     def test_privacy_lists_the_call(self):
         self.assertIn("saving a named version of it before the first change (Figma's `save_file_version`; the title is `Before` and the issue's reference)",
@@ -91,14 +92,13 @@ class ThemeOnThePage(unittest.TestCase):
         self.assertIn("Set the mode on the page (or on a section, when one page holds the layouts of more than one brand) and never on a single screen: "
                       "a screen with a mode of its own does not follow the page's switch.", switch)
         self.assertIn("**Group:** `darkFirst`.", switch)
-        self.assertIn("set the mode on the page, never on a single screen, so that switching the page's mode shows every layout on it in another brand "
-                      "or scheme", line(UX, "Design dark first ("))
+        self.assertIn("with the mode on the page as \"Screens\" says", line(UX, "Design dark first ("))
 
     def test_a_copy_for_a_brand_or_a_scheme_is_drawn_only_on_request(self):
         count = line(SCREENS, "- **Frame count, dark first**")
         self.assertIn("Draw one version of each design (dark, one brand).", count)
         self.assertIn("a copy of a screen for one is drawn only when the issue asks for it", count)
-        self.assertIn("Draw a copy of a screen for another brand or scheme only when the issue asks for it.", line(UX, "Design dark first ("))
+        self.assertIn("a copy of a screen for another brand or scheme only when the issue asks for it.", line(UX, "Design dark first ("))
         for text in (UX, SKILL):
             self.assertNotIn("a few light examples", text)
             self.assertNotIn("first few layouts", text)
@@ -147,20 +147,23 @@ class OwnedLibrary(unittest.TestCase):
         self.assertEqual(description, SCHEMA["$defs"]["designLibrary"]["oneOf"][2]["properties"]["owned"]["description"])
 
     def test_an_owned_library_gets_no_main_in_the_design_file_and_a_blocked_handoff(self):
-        for text in (line(LIB, "- **Owned.**"), line(UX, "- **A library the team owns (")):
-            self.assertIn("a design file holds instances of it", text)
+        owned, ux = line(LIB, "- **Owned.**"), line(UX, "- **A library the team owns (")
+        self.assertIn("a design file holds instances of it", owned)
+        self.assertIn("When the library lacks one, or cannot be reached from this file, build no main for it in the design file", owned)
+        self.assertIn("Open questions asks the owner who adds it to the library and publishes it; Next label `needs-design`", owned)
+        self.assertIn("Reason: a main built in a design file does not follow the library's themes and reaches no other file", owned)
+        # The rule has one home, the skill; the agent carries the outcome and a pointer to it.
+        self.assertIn("a component of the component source is never built in the design file, when the library lacks it and when the library cannot be reached", ux)
+        self.assertIn("as figma-design-system says (\"The `@behivetech` library\", **Owned**", ux)
+        self.assertIn("Add `blocked` and remove `in-progress`.", ux)
+        for text in (owned, ux):
             self.assertIn("draw nothing that needs it and hand off blocked", text)
-            self.assertIn("Open questions asks the owner who adds it to the library and publishes it; Next label `needs-design`", text)
-            self.assertIn("Reason: a main built in a design file does not follow the library's themes and reaches no other file", text)
-        self.assertIn("When the library lacks one, or cannot be reached from this file, build no main for it in the design file", line(LIB, "- **Owned.**"))
-        self.assertIn("When the library lacks one, or cannot be reached in this file, add no main for it to the design file", line(UX, "- **A library the team owns ("))
 
     def test_it_covers_only_components_of_the_source(self):
         owned = line(LIB, "- **Owned.**")
         self.assertIn("A component of the component source (`components` in the profile: one the source has, or one the issue adds to it)", owned)
         self.assertIn("A piece that is no component of the source (only this app has it) stays a main on the kit page", owned)
         self.assertIn("a variable the library lacks is still added to the file's own collection", owned)
-        self.assertIn("A piece that is no component of the source (only this app has it) is still a main on the kit page.", line(UX, "- **A library the team owns ("))
 
     def test_every_rule_that_builds_a_main_points_at_it(self):
         """Each place that sends a component to the kit page says where it goes when the team owns the library."""
@@ -190,7 +193,7 @@ class OwnedLibrary(unittest.TestCase):
 
 
 class Generic(unittest.TestCase):
-    """The rules hold for any team: none names a file, a brand, a tracker or an account of one owner."""
+    """The rules hold for any team: none names a file, a tracker key or a folder of one owner (test_scripts holds the names)."""
 
     def test_the_new_lines_name_nothing_of_one_team(self):
         new = [line(UX, "One layout per screen ("), line(UX, "- **A library the team owns ("), line(UX, "Before the first write to a file in a run"),
@@ -200,7 +203,7 @@ class Generic(unittest.TestCase):
         log = (ROOT / "CHANGELOG.md").read_text()
         new.append(log[log.index("## 3.2.0"):log.index("## 3.1.1")])
         for text in new:
-            self.assertIsNone(re.search(r"figma\.com|https?://|\b(?!PROJ-)[A-Z]{2,10}-\d+|\bpackages/|owlvana|eventronaut|galaxy", text), text[:80])  # `PROJ-42` is the plugin's own example
+            self.assertIsNone(re.search(r"figma\.com|https?://|\b(?!PROJ-)[A-Z]{2,10}-\d+|\bpackages/", text), text[:80])  # `PROJ-42` is the plugin's own example
 
     def test_the_changelog_says_what_changed_and_what_to_do(self):
         log = (ROOT / "CHANGELOG.md").read_text()
