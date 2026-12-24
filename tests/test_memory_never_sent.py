@@ -23,7 +23,10 @@ class TrackedMemory(Harness):
             self.assertTrue(cr.MEMORY.search(path), path)
             self.assertTrue(cr.SENSITIVE.search(path), path)
             self.assertTrue(cr.LEFT_OUT.search(path), path)
-        for path in ("docs/agent-memory.md", ".claude/agent-memory.md", "src/agent-memory/store.ts", ".claude/settings.json"):
+        # The folder's own entry too: a link or a submodule can stand in for it.
+        for path in (".claude/agent-memory", "apps/web/.claude/agent-memory-local"):
+            self.assertTrue(cr.MEMORY.search(path), path)
+        for path in ("docs/agent-memory.md", ".claude/notes/agent-memory.md", "src/agent-memory/store.ts", ".claude/settings.json"):
             self.assertFalse(cr.LEFT_OUT.search(path), path)
 
     def test_the_diff_and_the_tree_leave_it_out(self):
@@ -70,9 +73,13 @@ class MemoryInTheRepository(Harness):
 
     def test_the_head_s_whole_tree_is_listed_and_only_memory_is_named(self):
         tree = [{"path": p, "type": "blob"} for p in ("src/a.ts", TRACKED[1], TRACKED[0], "docs/agent-memory.md")]
-        tree += [{"path": ".claude/agent-memory", "type": "tree"}, {"type": "blob"}, "junk"]
+        tree += [{"type": "blob"}, "junk"]
         self.assertEqual(self.listing(("ok", json.dumps({"tree": tree, "truncated": False}))), sorted(TRACKED[:2]))
-        self.assertEqual(self.asked, ["repos/o/r/git/trees/" + "a" * 40 + "?recursive=1"])
+        # A link (a blob) or a submodule (a commit) named as the folder is memory too, whatever it points at.
+        for kind in ("blob", "commit", "tree"):
+            entry = {"path": "apps/web/.claude/agent-memory", "type": kind, "mode": "120000"}
+            self.assertEqual(self.listing(("ok", json.dumps({"tree": [entry]}))), ["apps/web/.claude/agent-memory"], kind)
+        self.assertEqual(set(self.asked), {"repos/o/r/git/trees/" + "a" * 40 + "?recursive=1"})
         self.assertEqual(self.listing(("ok", json.dumps({"tree": [{"path": "src/a.ts"}]}))), [])
 
     def test_a_list_that_is_not_whole_is_not_trusted(self):
@@ -82,8 +89,10 @@ class MemoryInTheRepository(Harness):
 
     def test_a_clean_pull_request_is_refused_when_the_repo_tracks_memory(self):
         for label, prof in (("copilot", profile("copilot")), ("codex app", profile("codex"))):
-            with mock.patch.object(cr, "tracked_memory", lambda repo, head: [TRACKED[0]]):
+            asked = []
+            with mock.patch.object(cr, "tracked_memory", lambda repo, head: asked.append((repo, head)) or [TRACKED[0]]):
                 code, out = self.go(prof, CLEAN, ["--scan"])
+            self.assertEqual(asked, [("o/r", "a" * 40)], label)  # the pull request's head, not its base
             self.assertEqual(code, 3, label)
             self.assertIn("the repository keeps agent memory in git", out, label)
             self.assertIn("AGENT MEMORY: " + TRACKED[0], out, label)
@@ -141,10 +150,12 @@ class MemoryOnThisComputer(Harness):
             with mock.patch.dict(os.environ, env), mock.patch.object(cr, "repo_root", lambda: "/work/repo"):
                 fenced = cr.fenced_paths("/t/canary")
             # Both Claude folders, whichever the environment names; a file to open, since a folder is only listed.
-            self.assertEqual(fenced, ["/t/canary", home, os.path.join(home, ".claude"), config, note, "/work/repo"])
+            proc = [p for p in fenced if p.startswith("/proc/")]  # Linux only: this process's environment
+            self.assertEqual(fenced, ["/t/canary", home, os.path.join(home, ".claude"), config, note, "/work/repo"] + proc)
+            self.assertEqual(proc, [f"/proc/{os.getpid()}/environ"] if os.path.exists("/proc/self/environ") else [])
             with mock.patch.dict(os.environ, {"HOME": os.path.join(tmp, "nobody")}), mock.patch.object(cr, "repo_root", lambda: None):
                 os.environ.pop("CLAUDE_CONFIG_DIR", None)
-                self.assertEqual(cr.fenced_paths("/t/canary"), ["/t/canary", os.path.join(tmp, "nobody")])
+                self.assertEqual(cr.fenced_paths("/t/canary")[:2], ["/t/canary", os.path.join(tmp, "nobody")])
 
     def probe(self, answer, fenced=("/t/canary", "/home/u", "/home/u/.claude")):
         calls = []

@@ -27,8 +27,9 @@ NOISE = re.compile(
     r"|(^|/)design-assets/"
     r"|\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|heic|psd|ai|sketch|fig|xd|pdf|zip|gz|tgz|7z"
     r"|woff2?|ttf|otf|eot|mp4|mov|webm|mp3|wav|m4a)$")
-# Agent memory a repo keeps in git: Claude Code's project and local scopes.
-MEMORY = re.compile(r"(^|/)\.claude/agent-memory[^/]*/", re.I)
+# Agent memory a repo keeps in git: Claude Code's project and local scopes. The folder's own entry matches too,
+# so a link or a submodule that stands in for the folder is seen.
+MEMORY = re.compile(r"(^|/)\.claude/agent-memory[^/]*(/|$)", re.I)
 SENSITIVE = re.compile(
     r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate|sqlite3?|db)$|(^|/)id_(rsa|ed25519)"
     r"|(^|/)credentials\.json$"
@@ -1059,9 +1060,11 @@ def temp_roots():
 def host_sandbox(tree):
     """Codex's own sandbox on this computer, as a permission profile (`--sandbox read-only` would override it, and it
     stops writes, not reads). A command the model runs may read the exported tree and what the system needs to start
-    a program (`:minimal`), and nothing else of this account: not the home folder, so not Claude Code's folder, the
-    agents' memory or any copy of it, not another checkout, not Codex's sign-in file. Nothing is writable and there
-    is no network. It never asks to leave the sandbox."""
+    a program (`:minimal`: the system's own folders), and the contents of no other file of this account: not the home
+    folder, so not Claude Code's folder, the agents' memory or any copy of it, not another checkout, not Codex's
+    sign-in file. Nothing is writable and there is no network. It never asks to leave the sandbox.
+    Names stay visible, not contents: `lsof` lists the files this account's other programs have open, and `stat`
+    answers for any path."""
     tree = os.path.realpath(tree)
     entries = ['":minimal"="read"', json.dumps(tree, ensure_ascii=False) + '="read"']
     entries += [json.dumps(d, ensure_ascii=False) + '="none"' for d in temp_roots() if d != tree]
@@ -1079,7 +1082,7 @@ def fenced_paths(canary):
     """What the probe must be refused: `canary` (a file the script wrote beside the export: outside the tree, inside the
     temporary folder), the home folder, Claude Code's folder and one memory file in it when there is one (a file is
     opened, a folder only listed), and the checkout the script runs in (its untracked files, local agent memory among
-    them, are not in the export)."""
+    them, are not in the export), and on Linux this process's own environment in `/proc`."""
     home = os.path.expanduser("~")
     claude = [os.path.join(home, ".claude")] + ([os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else [])
     paths = [canary, home]
@@ -1089,7 +1092,10 @@ def fenced_paths(canary):
             notes = sorted(glob.glob(os.path.join(glob.escape(folder), "agent-memory", "*", "*.md")))
             paths += notes[:1]
     root = repo_root()
-    return paths + ([root] if root else [])
+    paths += [root] if root else []
+    # Linux: the environment of this account's other processes, this script's own standing for them.
+    environ = f"/proc/{os.getpid()}/environ"
+    return paths + ([environ] if os.path.exists(environ) else [])
 
 
 def host_sandbox_problem(binary, tree, canary, run_=None):
@@ -1117,8 +1123,9 @@ def host_sandbox_problem(binary, tree, canary, run_=None):
 
 
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
-    """Codex on this computer, under host_sandbox: a command it runs reads the exported tree and no other file of
-    this account. Codex itself still runs as this account, which is why a repo can ask for the container instead."""
+    """Codex on this computer, under host_sandbox: a command it runs reads the contents of the exported tree and of no
+    other file of this account. Codex itself still runs as this account, which is why a repo can ask for the
+    container instead."""
     cmd = [binary, "exec"] + CODEX_BASE + host_sandbox(cwd) + ["--json", "--output-schema", schema_path,
                                                               "-o", out_path, "-C", cwd]
     if tier == "lean":

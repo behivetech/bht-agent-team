@@ -613,7 +613,7 @@ class CodexContainer(Harness):
         self.assertIn(" ".join(cr.BUILD_COMMAND), guide)
         shown = "\n".join(line[3:] for line in guide.splitlines() if line.startswith("   ") and not line.startswith("   ```"))
         self.assertIn(cr.DOCKERFILE.strip(), shown)
-        for phrase in ["nothing else of your account", "installed and running", "registry-1.docker.io",
+        for phrase in ["the contents of no other file of your account", "installed and running", "registry-1.docker.io",
                        "deb.debian.org", "registry.npmjs.org", "Codex is never run outside the container", "seccomp",
                        "cannot reach", "What is pinned"]:
             self.assertIn(phrase, guide, phrase)
@@ -723,7 +723,7 @@ class ProfileText(unittest.TestCase):
             self.assertIn(tool, guide)
         questions = (CORE / "skills" / "setup-project" / "questions.md").read_text()
         for phrase in ["never choose for them", "`none`** (the default)", "`copilot`", "Docker installed and running",
-                       "nothing else of your account"]:
+                       "the contents of no other file of your account"]:
             self.assertIn(phrase, questions, phrase)
         setup = (CORE / "skills" / "setup-project" / "SKILL.md").read_text()
         self.assertIn("The owner picks: never pick for them", setup)
