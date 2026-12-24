@@ -18,6 +18,11 @@ def load(name):
 
 
 cr = load("codex-review")
+# Two checks that leave the script are answered here for every test: the sandbox probe before a host run (it
+# starts the real Codex CLI) and GitHub's list of the head's files on the --scan path. test_memory_never_sent.py
+# calls the real functions, with the program and GitHub faked.
+real_host_sandbox_problem, cr.host_sandbox_problem = cr.host_sandbox_problem, lambda binary, tree, canary, run_=None: None
+real_tracked_memory, cr.tracked_memory = cr.tracked_memory, lambda repo, head: []
 rp = load("repo-profile")
 
 
@@ -771,7 +776,8 @@ class CodexFailure(unittest.TestCase):
             self.assertIn("--skip-git-repo-check", args)
             self.assertIn("--ignore-user-config", args)
             self.assertEqual(args[args.index("project_doc_max_bytes=0") - 1], "-c")
-            self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
+            self.assertNotIn("--sandbox", args)  # it would override the profile that fences reads
+            self.assertIn('default_permissions="review"', args)
             self.assertEqual(args[args.index("-C") + 1], tree)
             self.assertEqual(args[-1], "-")
             self.assertEqual(code, 1)

@@ -14,8 +14,10 @@ FALLBACK_BINS = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/cod
                  "~/.local/bin/codex", "~/.npm-global/bin/codex", "~/.bun/bin/codex", "~/.volta/bin/codex",
                  "~/.nvm/versions/node/*/bin/codex"]
 # Never sent to Codex, in the diff or in the tree it may read. NOISE is generated output and
-# lockfiles; SENSITIVE is paths that may hold secrets or real data. The CLI path leaves both out;
-# the GitHub App path cannot leave anything out, so a SENSITIVE path in the PR refuses it.
+# lockfiles; SENSITIVE is paths that may hold secrets or real data, and the notes Claude Code's agents keep in
+# a repo (`.claude/agent-memory/` and `.claude/agent-memory-local/`: what they learned about the people and the
+# work). The CLI path leaves both out; the GitHub App path cannot leave anything out, so a SENSITIVE path in
+# the PR refuses it.
 NOISE = re.compile(
     r"(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb)$"
     r"|(^|/)(dist|build|\.next|coverage|node_modules)/"
@@ -25,10 +27,14 @@ NOISE = re.compile(
     r"|(^|/)design-assets/"
     r"|\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|heic|psd|ai|sketch|fig|xd|pdf|zip|gz|tgz|7z"
     r"|woff2?|ttf|otf|eot|mp4|mov|webm|mp3|wav|m4a)$")
+# Agent memory a repo keeps in git: Claude Code's project and local scopes. The folder's own entry matches too,
+# so a link or a submodule that stands in for the folder is seen.
+MEMORY = re.compile(r"(^|/)\.claude/agent-memory[^/]*(/|$)", re.I)
 SENSITIVE = re.compile(
     r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate|sqlite3?|db)$|(^|/)id_(rsa|ed25519)"
     r"|(^|/)credentials\.json$"
-    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$",
+    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$"
+    r"|" + MEMORY.pattern,
     # In any case: the export lands on a file system that may not tell .ENV from .env.
     re.I)
 LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?i:{SENSITIVE.pattern})")
@@ -690,6 +696,20 @@ def base_agreement(repo, base, compliance, vendor=TOOL_VENDOR):
     return status == "ok" and agreement_recorded(doc, vendor)
 
 
+def tracked_memory(repo, head):
+    """The agent-memory files the pull request's head tracks, from GitHub's list of the whole tree; None when the
+    list could not be read whole (an error, or a tree too large for one answer), which the caller treats as a refusal."""
+    status, body = github_get(f"repos/{repo}/git/trees/{head}?recursive=1")
+    try:
+        data = json.loads(body) if status == "ok" else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or data.get("truncated") or not isinstance(data.get("tree"), list):
+        return None
+    paths = [e.get("path") for e in data["tree"] if isinstance(e, dict)]
+    return sorted(p for p in paths if isinstance(p, str) and MEMORY.search(p))
+
+
 # Files of the exported tree that were left out for what they hold or for the size limit, by path, for the note
 # that tells the tool what is missing. Set by unpack_tree.
 TREE_LEFT_OUT = []
@@ -1025,11 +1045,89 @@ CODEX_BASE = ["--ignore-user-config", "--skip-git-repo-check", "-c", "project_do
 LEAN = ["-c", 'model_reasoning_effort="medium"']
 
 
+def temp_roots():
+    """The shared temporary folders of this computer, as real paths. Codex's `:minimal` lets a command read `/tmp`,
+    where other programs leave files (a session's scratch files among them), so they are denied by name; the
+    exported tree, which sits in one of them, is granted again by its own longer path."""
+    found = []
+    for path in ("/tmp", "/var/tmp", tempfile.gettempdir()):
+        real = os.path.realpath(path)
+        if os.path.isdir(real) and real not in found:
+            found.append(real)
+    return found
+
+
+def host_sandbox(tree):
+    """Codex's own sandbox on this computer, as a permission profile (`--sandbox read-only` would override it, and it
+    stops writes, not reads). A command the model runs may read the exported tree and what the system needs to start
+    a program (`:minimal`: the system's own folders), and the contents of no other file of this account: not the home
+    folder, so not Claude Code's folder, the agents' memory or any copy of it, not another checkout, not Codex's
+    sign-in file. Nothing is writable and there is no network. It never asks to leave the sandbox.
+    Names stay visible, not contents: `lsof` lists the files this account's other programs have open, and `stat`
+    answers for any path."""
+    tree = os.path.realpath(tree)
+    entries = ['":minimal"="read"', json.dumps(tree, ensure_ascii=False) + '="read"']
+    entries += [json.dumps(d, ensure_ascii=False) + '="none"' for d in temp_roots() if d != tree]
+    return ["-c", 'default_permissions="review"', "-c", "permissions.review.filesystem={" + ",".join(entries) + "}",
+            "-c", 'approval_policy="never"']
+
+
+# The probe: a system shell, because a program outside the system's own folders cannot start under the sandbox. One
+# word for each path it is given: a folder is listed, a file is opened.
+HOST_PROBE = ('for p in "$@"; do if [ -d "$p" ]; then ls "$p" >/dev/null 2>&1; else cat "$p" >/dev/null 2>&1; fi '
+              "&& printf 'read ' || printf 'denied '; done")
+
+
+def fenced_paths(canary):
+    """What the probe must be refused: `canary` (a file the script wrote beside the export: outside the tree, inside the
+    temporary folder), the home folder, Claude Code's folder and one memory file in it when there is one (a file is
+    opened, a folder only listed), and the checkout the script runs in (its untracked files, local agent memory among
+    them, are not in the export), and on Linux this process's own environment in `/proc`."""
+    home = os.path.expanduser("~")
+    claude = [os.path.join(home, ".claude")] + ([os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else [])
+    paths = [canary, home]
+    for folder in claude:
+        if os.path.isdir(folder):
+            paths.append(folder)
+            notes = sorted(glob.glob(os.path.join(glob.escape(folder), "agent-memory", "*", "*.md")))
+            paths += notes[:1]
+    root = repo_root()
+    paths += [root] if root else []
+    # Linux: the environment of this account's other processes, this script's own standing for them.
+    environ = f"/proc/{os.getpid()}/environ"
+    return paths + ([environ] if os.path.exists(environ) else [])
+
+
+def host_sandbox_problem(binary, tree, canary, run_=None):
+    """Before anything is sent from this computer: a probe run under the same sandbox settings, from the same folder
+    and without the user's Codex config, as the review is (`codex sandbox`, which asks no model and sends nothing),
+    must list the exported tree and be refused every path of fenced_paths. Its one line of output must be exactly
+    that. Anything else (a Codex without permission profiles, a system where the fence does not hold, a tree inside
+    the home folder that makes the home folder listable) skips with the reason.
+    Not covered, as in the container: Codex's own file tools, which run in the Codex process and only a model calls."""
+    fenced = fenced_paths(canary)
+    try:
+        with tempfile.TemporaryDirectory() as empty:
+            r = (run_ or run)([binary, "sandbox"] + host_sandbox(tree) + ["--", "/bin/sh", "-c", HOST_PROBE, "sh", tree] + fenced,
+                              cwd=tree, env=dict(os.environ, CODEX_HOME=empty))
+        answer = (r.stdout or "").split()
+    except OSError:
+        answer = []
+    if answer != ["read"] + ["denied"] * len(fenced):
+        return ("skipped: Codex's sandbox does not hold on this computer: a probe run under it could read outside the pull "
+                "request's files (the home folder, Claude Code's folder and its agent memory, this checkout, or a temporary "
+                "file), or could not start, or did not answer with exactly the expected line. Nothing was sent. Next step: "
+                "update the Codex CLI, or ask the owner to choose the container (`secondOpinion.container`). Codex 0.172.0 "
+                "on macOS was the one setup checked")
+    return None
+
+
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
-    """Codex on this computer, with its own read-only sandbox. That stops writes and not reads: it can
-    read any file this account can read, which is why a repo can ask for the container instead."""
-    cmd = [binary, "exec"] + CODEX_BASE + ["--sandbox", "read-only", "--json", "--output-schema", schema_path,
-                                          "-o", out_path, "-C", cwd]
+    """Codex on this computer, under host_sandbox: a command it runs reads the contents of the exported tree and of no
+    other file of this account. Codex itself still runs as this account, which is why a repo can ask for the
+    container instead."""
+    cmd = [binary, "exec"] + CODEX_BASE + host_sandbox(cwd) + ["--json", "--output-schema", schema_path,
+                                                              "-o", out_path, "-C", cwd]
     if tier == "lean":
         cmd += LEAN
     return run_group(cmd + ["-"], prompt, budget, env_int("CODEX_TIMEOUT", 540))
@@ -1600,6 +1698,16 @@ def _main():
         if touched:
             say("skipped: the PR touches a sensitive path a reviewer that reads the whole PR cannot be told to skip", budget,
                 "SENSITIVE PATHS: " + ", ".join(printable(p) for p in touched[:10]))
+        # The App and Copilot read the repository, not an export: memory the head tracks is theirs to read whether or
+        # not the PR touches it.
+        tracked = tracked_memory(repo, head)
+        if tracked is None:
+            say("skipped: the files at the pull request's head could not be listed, so they could not be checked for agent "
+                "memory, which a reviewer that reads the whole repository would see", budget)
+        if tracked:
+            say("skipped: the repository keeps agent memory in git, and a reviewer that reads the whole repository cannot be "
+                "told to skip it. Next step: stop tracking those folders, or choose the Codex CLI, which leaves them out", budget,
+                "AGENT MEMORY: " + ", ".join(printable(p) for p in tracked[:10]))
     body = "".join(kept)
     if not body.strip():
         say("skipped: nothing reviewable left after leaving out lockfiles, build output, binaries, design files and sensitive paths", budget)
@@ -1676,6 +1784,12 @@ def _main():
             if code != 0 or not result:
                 say(failure_reason(code, out, err), budget)
         else:
+            canary = os.path.join(tmp, "bht-probe-canary")
+            with open(canary, "w") as f:
+                f.write("x")
+            problem = host_sandbox_problem(binary, tree, canary)
+            if problem:
+                say(problem, budget)
             code, out, err = run_codex(binary, tier, tree, prompt, schema_path, out_path, budget)
             after, after_taken = snapshot_from_sessions()
             budget = describe(after or limits, after_taken or taken, tier)
