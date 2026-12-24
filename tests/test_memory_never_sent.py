@@ -1,17 +1,18 @@
-"""Claude Code's memory never goes to the second opinion: not as a file of the pull request, and not as a folder
-of this computer that Codex could read. Nothing here talks to GitHub or Codex.
-Run: python3 -I -m unittest discover -s tests"""
+"""Claude Code's agent memory never goes to the second opinion: not as a file of the pull request, not as a file of
+the repository a tool reads on GitHub, and not as a file of this computer that Codex could read.
+Nothing here talks to GitHub or Codex. Run: python3 -I -m unittest discover -s tests"""
 import io, json, os, pathlib, sys, tarfile, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from layout import CORE, EXTRAS, ROOT as REPO  # noqa: E402
-from test_scripts import cr, real_memory_dirs  # noqa: E402
+from test_scripts import cr, real_host_sandbox_problem, real_tracked_memory  # noqa: E402
 from test_second_opinion import CLEAN, Harness, profile  # noqa: E402
 
 TRACKED = (".claude/agent-memory/reviewer/MEMORY.md", "apps/web/.claude/agent-memory-local/ux/notes.md",
            ".Claude/Agent-Memory/pm/MEMORY.md")
 MEMORY_DIFF = CLEAN + f"diff --git a/{TRACKED[0]} b/{TRACKED[0]}\n@@ -1 +1 @@\n-x\n+the owner prefers short replies\n"
+NO_FINDINGS = json.dumps({"findings": []})
 
 
 class TrackedMemory(Harness):
@@ -19,6 +20,7 @@ class TrackedMemory(Harness):
 
     def test_the_folders_are_sensitive_and_nothing_near_them_is(self):
         for path in TRACKED:
+            self.assertTrue(cr.MEMORY.search(path), path)
             self.assertTrue(cr.SENSITIVE.search(path), path)
             self.assertTrue(cr.LEFT_OUT.search(path), path)
         for path in ("docs/agent-memory.md", ".claude/agent-memory.md", "src/agent-memory/store.ts", ".claude/settings.json"):
@@ -40,8 +42,8 @@ class TrackedMemory(Harness):
 
     def test_the_tools_that_run_here_send_the_rest_without_it(self):
         for label, prof, output in (("command", profile("command", command=["reviewer"]), "[]"),
-                                    ("container", profile("codex", container=True), json.dumps({"findings": []})),
-                                    ("codex on this computer", profile("codex"), json.dumps({"findings": []}))):
+                                    ("container", profile("codex", container=True), NO_FINDINGS),
+                                    ("codex on this computer", profile("codex"), NO_FINDINGS)):
             code, out = self.go(prof, MEMORY_DIFF, output=output)
             if label != "codex on this computer":  # there the harness leaves no answer file, so the run ends as an error
                 self.assertIn("LEFT OUT: 1 file(s)", out, label)
@@ -55,98 +57,160 @@ class TrackedMemory(Harness):
             self.assertIn("SENSITIVE PATHS: " + TRACKED[0], out, label)
 
 
+class MemoryInTheRepository(Harness):
+    """The Codex App and Copilot read the repository on GitHub, so memory the head tracks is theirs to read even when
+    the pull request does not touch it."""
+
+    def listing(self, answer):
+        with mock.patch.object(cr, "github_get", lambda path, accept="": self.asked.append(path) or answer):
+            return real_tracked_memory("o/r", "a" * 40)
+
+    def setUp(self):
+        self.asked = []
+
+    def test_the_head_s_whole_tree_is_listed_and_only_memory_is_named(self):
+        tree = [{"path": p, "type": "blob"} for p in ("src/a.ts", TRACKED[1], TRACKED[0], "docs/agent-memory.md")]
+        tree += [{"path": ".claude/agent-memory", "type": "tree"}, {"type": "blob"}, "junk"]
+        self.assertEqual(self.listing(("ok", json.dumps({"tree": tree, "truncated": False}))), sorted(TRACKED[:2]))
+        self.assertEqual(self.asked, ["repos/o/r/git/trees/" + "a" * 40 + "?recursive=1"])
+        self.assertEqual(self.listing(("ok", json.dumps({"tree": [{"path": "src/a.ts"}]}))), [])
+
+    def test_a_list_that_is_not_whole_is_not_trusted(self):
+        for answer in (("error", ""), ("ok", "not json"), ("ok", "[]"), ("ok", json.dumps({"tree": [], "truncated": True})),
+                       ("ok", json.dumps({"truncated": False})), ("missing", "")):
+            self.assertIsNone(self.listing(answer), answer)
+
+    def test_a_clean_pull_request_is_refused_when_the_repo_tracks_memory(self):
+        for label, prof in (("copilot", profile("copilot")), ("codex app", profile("codex"))):
+            with mock.patch.object(cr, "tracked_memory", lambda repo, head: [TRACKED[0]]):
+                code, out = self.go(prof, CLEAN, ["--scan"])
+            self.assertEqual(code, 3, label)
+            self.assertIn("the repository keeps agent memory in git", out, label)
+            self.assertIn("AGENT MEMORY: " + TRACKED[0], out, label)
+            with mock.patch.object(cr, "tracked_memory", lambda repo, head: None):
+                code, out = self.go(prof, CLEAN, ["--scan"])
+            self.assertEqual(code, 3, label)
+            self.assertIn("could not be listed", out, label)
+            with mock.patch.object(cr, "tracked_memory", lambda repo, head: []):
+                code, out = self.go(prof, CLEAN, ["--scan"])
+            self.assertNotIn("agent memory", out.lower(), label)  # not refused for that (the App's budget may still say no)
+
+    def test_the_tools_that_get_an_export_do_not_need_the_list(self):
+        for prof, output in ((profile("command", command=["reviewer"]), "[]"), (profile("codex", container=True), NO_FINDINGS)):
+            with mock.patch.object(cr, "tracked_memory", self.fail):
+                code, out = self.go(prof, CLEAN, output=output)
+            self.assertEqual(code, 0, out)
+
+
 class MemoryOnThisComputer(Harness):
-    """Run on this computer, Codex could read every file of the account. Its sandbox is told to deny Claude Code's
-    memory folders, and a probe checks that it does before anything is sent."""
-    DIRS = ["/home/u/.claude/agent-memory", "/home/u/.claude/projects"]
+    """Run on this computer, a command Codex runs could read every file of the account. Its sandbox now lets one read
+    the pull request's files and the system's programs only, and a probe checks that before anything is sent."""
 
-    def test_the_folders_are_found_in_claude_code_s_folder(self):
+    def test_the_sandbox_grants_the_tree_and_nothing_else_of_the_account(self):
         with tempfile.TemporaryDirectory() as tmp:
-            home = os.path.realpath(tmp)
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}):
-                self.assertEqual(real_memory_dirs(), [])
-                for name in ("agent-memory", "projects", "plugins"):
-                    os.makedirs(os.path.join(home, name))
-                self.assertEqual(real_memory_dirs(), [os.path.join(home, "agent-memory"), os.path.join(home, "projects")])
-            # Through a link, the real path is denied and the path as written too, each once.
-            link = os.path.join(home, "link")
-            os.symlink(home, link)
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": link}):
-                found = real_memory_dirs()
-            self.assertEqual(found, [os.path.join(home, "agent-memory"), os.path.join(link, "agent-memory"),
-                                     os.path.join(home, "projects"), os.path.join(link, "projects")])
-
-    def test_without_a_memory_folder_the_sandbox_is_the_one_it_was(self):
-        self.assertEqual(cr.host_sandbox([]), ["--sandbox", "read-only"])
-        self.assertIsNone(cr.host_sandbox_problem("/nowhere/codex", "/tmp/tree", [], run_=self.fail))
-
-    def test_with_one_the_sandbox_denies_it_and_grants_nothing_new(self):
-        args = cr.host_sandbox(self.DIRS + ['/home/u/it"s/caf\u00e9'])
+            tree = os.path.join(os.path.realpath(tmp), 'it"s', "caf\u00e9")
+            os.makedirs(tree)
+            args = cr.host_sandbox(tree)
+            table = args[args.index('default_permissions="review"') + 2]
+            quoted = json.dumps(tree, ensure_ascii=False)
+            self.assertTrue(table.startswith('permissions.review.filesystem={":minimal"="read",' + quoted + '="read"'), table)
+            self.assertIn("caf\u00e9", table)
+            self.assertIn('it\\"s', table)
         self.assertNotIn("--sandbox", args)  # it would override the profile
-        table = args[args.index('default_permissions="review"') + 2]
-        self.assertEqual(table, 'permissions.review.filesystem={":root"="read","/home/u/.claude/agent-memory"="none",'
-                                '"/home/u/.claude/projects"="none","/home/u/it\\"s/caf\u00e9"="none"}')
+        self.assertNotIn(":root", table)
         self.assertNotIn("write", table)
         self.assertNotIn("network", " ".join(args))
         self.assertIn('approval_policy="never"', args)
+        # The shared temporary folders, which `:minimal` leaves readable, are denied by name, each once.
+        roots = cr.temp_roots()
+        self.assertIn(os.path.realpath(tempfile.gettempdir()), roots)
+        self.assertEqual(len(roots), len(set(roots)))
+        for root in roots:
+            self.assertIn(json.dumps(root) + '="none"', table)
+        self.assertEqual(table.count('="read"'), 2)
 
-    def probe(self, answer, tree="/tmp/tree"):
+    def test_what_the_probe_must_be_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, config = os.path.join(tmp, "home"), os.path.join(tmp, "elsewhere")
+            note = os.path.join(config, "agent-memory", "reviewer", "MEMORY.md")
+            for folder in (os.path.join(home, ".claude"), os.path.dirname(note)):
+                os.makedirs(folder)
+            with open(note, "w") as f:
+                f.write("x")
+            env = {"HOME": home, "CLAUDE_CONFIG_DIR": config}
+            with mock.patch.dict(os.environ, env), mock.patch.object(cr, "repo_root", lambda: "/work/repo"):
+                fenced = cr.fenced_paths("/t/canary")
+            # Both Claude folders, whichever the environment names; a file to open, since a folder is only listed.
+            self.assertEqual(fenced, ["/t/canary", home, os.path.join(home, ".claude"), config, note, "/work/repo"])
+            with mock.patch.dict(os.environ, {"HOME": os.path.join(tmp, "nobody")}), mock.patch.object(cr, "repo_root", lambda: None):
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                self.assertEqual(cr.fenced_paths("/t/canary"), ["/t/canary", os.path.join(tmp, "nobody")])
+
+    def probe(self, answer, fenced=("/t/canary", "/home/u", "/home/u/.claude")):
         calls = []
 
-        def run_(cmd):
-            calls.append(cmd)
+        def run_(cmd, **kw):
+            calls.append((cmd, kw))
             if isinstance(answer, Exception):
                 raise answer
             return cr.subprocess.CompletedProcess(cmd, 0, answer, "")
-        return cr.host_sandbox_problem("/nowhere/codex", tree, self.DIRS, run_=run_), calls
+        with mock.patch.object(cr, "fenced_paths", lambda canary: list(fenced)):
+            return real_host_sandbox_problem("/nowhere/codex", "/t/export/tree", "/t/canary", run_=run_), calls
 
-    def test_the_probe_runs_under_the_same_settings_and_asks_no_model(self):
-        problem, calls = self.probe("read denied denied\n")
+    def test_the_probe_runs_as_the_review_does_and_asks_no_model(self):
+        problem, calls = self.probe("read denied denied denied \n")
         self.assertIsNone(problem)
-        cmd = calls[0]
-        self.assertEqual(cmd[:2], ["/nowhere/codex", "sandbox"])  # `codex sandbox` runs a command; no prompt, no model
+        cmd, kw = calls[0]
+        self.assertEqual(cmd[:2], ["/nowhere/codex", "sandbox"])  # `codex sandbox` runs a command: no prompt, no model
         self.assertNotIn("exec", cmd)
         split = cmd.index("--")
-        self.assertEqual(cmd[2:split], cr.host_sandbox(self.DIRS))
-        self.assertEqual(cmd[split + 1:], [sys.executable, "-I", "-c", cr.HOST_PROBE, "/tmp/tree"] + self.DIRS)
+        self.assertEqual(cmd[2:split], cr.host_sandbox("/t/export/tree"))
+        self.assertEqual(cmd[split + 1:], ["/bin/sh", "-c", cr.HOST_PROBE, "sh", "/t/export/tree", "/t/canary", "/home/u", "/home/u/.claude"])
+        self.assertEqual(kw["cwd"], "/t/export/tree")  # the review's own folder, so no project config of the checkout loads
+        self.assertNotEqual(kw["env"]["CODEX_HOME"], os.environ.get("CODEX_HOME"))  # and not the user's Codex config
+        self.assertFalse(os.path.exists(kw["env"]["CODEX_HOME"]))  # an empty folder, removed after
 
     def test_anything_but_the_expected_line_sends_nothing(self):
-        for answer in ("read read read\n", "read denied read\n", "denied denied denied\n", "", "read denied denied extra\n",
-                       "read denied\n", OSError("no such program")):
+        for answer in ("read read read read\n", "read denied read denied\n", "denied denied denied denied\n", "",
+                       "read denied denied denied extra\n", "read denied denied\n", OSError("no such program")):
             problem, _ = self.probe(answer)
-            self.assertIn("so nothing was sent", problem or "", answer)
+            self.assertIn("Nothing was sent", problem or "", answer)
             self.assertIn("`secondOpinion.container`", problem)
-        problem, calls = self.probe("read denied denied\n", tree=self.DIRS[1] + "/tmp/tree")
-        self.assertIn("set TMPDIR", problem)
-        self.assertEqual(calls, [])
 
-    def test_the_probe_s_own_program_says_what_it_can_list(self):
+    def test_the_probe_s_own_program_lists_a_folder_and_opens_a_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            out = cr.subprocess.run([sys.executable, "-I", "-c", cr.HOST_PROBE, tmp, os.path.join(tmp, "missing")],
+            note = os.path.join(tmp, "note.md")
+            with open(note, "w") as f:
+                f.write("x")
+            out = cr.subprocess.run(["/bin/sh", "-c", cr.HOST_PROBE, "sh", tmp, note, os.path.join(tmp, "missing"), os.path.join(tmp, "a b")],
                                     capture_output=True, text=True).stdout
-        self.assertEqual(out.strip(), "read denied")
+        self.assertEqual(out.split(), ["read", "read", "denied", "denied"])
 
-    def test_a_review_on_this_computer_is_probed_first_and_run_with_the_denial(self):
+    def test_a_review_on_this_computer_is_probed_first_and_run_fenced(self):
         asked = []
-        with mock.patch.object(cr, "memory_dirs", lambda: self.DIRS), \
-                mock.patch.object(cr, "host_sandbox_problem", lambda binary, tree, dirs: asked.append((binary, dirs))):
-            code, out = self.go(profile("codex"), output=json.dumps({"findings": []}))
-        self.assertEqual(asked, [("/nowhere/codex", self.DIRS)])
+
+        def passed(binary, tree, canary, run_=None):
+            asked.append((binary, os.path.basename(tree), os.path.isfile(canary), cr.inside(canary, tree)))
+        with mock.patch.object(cr, "host_sandbox_problem", passed):
+            code, out = self.go(profile("codex"), output=NO_FINDINGS)
+        self.assertEqual(asked, [("/nowhere/codex", "tree", True, False)])  # the canary exists, outside the tree
         cmd = self.ran[0][0]
-        self.assertNotIn("--sandbox", cmd)
-        self.assertIn('"/home/u/.claude/agent-memory"="none"', " ".join(cmd))
         self.assertEqual(cmd[:2], ["/nowhere/codex", "exec"])
+        self.assertNotIn("--sandbox", cmd)
+        self.assertEqual(cmd[cmd.index("-C") + 1], self.ran[0][2] or cmd[cmd.index("-C") + 1])
+        tree = os.path.realpath(cmd[cmd.index("-C") + 1])
+        self.assertIn(json.dumps(tree) + '="read"', " ".join(cmd))
 
     def test_a_failed_probe_ends_the_review_before_codex_is_started(self):
-        with mock.patch.object(cr, "memory_dirs", lambda: self.DIRS):  # the harness's `run` answers the probe with nothing
-            code, out = self.go(profile("codex"), output=json.dumps({"findings": []}))
+        with mock.patch.object(cr, "host_sandbox_problem", real_host_sandbox_problem):  # the harness's `run` answers with nothing
+            code, out = self.go(profile("codex"), output=NO_FINDINGS)
         self.assertEqual(code, 3, out)
-        self.assertIn("CODEX: skipped: Codex's sandbox does not keep Claude Code's memory folders", out)
+        self.assertIn("CODEX: skipped: Codex's sandbox does not hold on this computer", out)
         self.assertEqual(self.ran, [])
 
-    def test_the_container_never_holds_the_folders(self):
-        with mock.patch.object(cr, "memory_dirs", self.fail):  # only the export and the sign-in file are mounted
-            code, out = self.go(profile("codex", container=True), output=json.dumps({"findings": []}))
+    def test_the_container_mounts_the_export_and_the_sign_in_file_only(self):
+        with mock.patch.object(cr, "host_sandbox_problem", self.fail):
+            code, out = self.go(profile("codex", container=True), output=NO_FINDINGS)
         mounts = [a for a in self.ran[0][0] if a.startswith("type=bind")]
         self.assertEqual(len(mounts), 2, mounts)
         self.assertFalse([m for m in mounts if ".claude" in m])
@@ -160,11 +224,11 @@ class TheRuleIsWritten(unittest.TestCase):
         for name, text in (("guide", guide), ("privacy", privacy), ("extras skill", skill)):
             self.assertIn("agent memory", text.lower(), name)
             self.assertIn(".claude/agent-memory", text, name)
-        self.assertIn("Agent memory never goes to the second opinion", guide)
-        for name in cr.MEMORY_FOLDERS:
-            self.assertIn(f"`{name}/`", guide, name)
+            self.assertNotIn("can read any file", text, name)  # the old host run
+        self.assertIn("Agent memory never goes to Codex", guide)
+        self.assertIn("A named command is your own program", guide)  # the one path the script cannot fence
         self.assertIn("agent memory", (CORE / "agents" / "reviewer.md").read_text())
-        self.assertIn("Agent memory never goes to the second opinion", (REPO / "CHANGELOG.md").read_text())
+        self.assertIn("Agent memory never goes to Codex", (REPO / "CHANGELOG.md").read_text())
 
 
 if __name__ == "__main__":

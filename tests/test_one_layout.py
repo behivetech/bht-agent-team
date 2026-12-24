@@ -279,7 +279,7 @@ class Generic(unittest.TestCase):
                        "**A repo can say its team owns the Figma library (`design.library.owned`).**",
                        "then add `\"owned\": true` to `design.library` in `.claude/bht-profile.json`"):
             self.assertIn(phrase, entry)
-        self.assertEqual(entry.count("**After updating:**"), 4)
+        self.assertEqual(entry.count("**After updating:**"), entry.count("\n- **"))  # every entry says what to do
 
 
 if __name__ == "__main__":
