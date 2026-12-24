@@ -619,7 +619,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
         # Item 8 judges what the code does; its length, nesting and form are the code-shape check of item 9.
         self.assertIn("never on its length, nesting or form: those are house style, and item 9 holds them.", line(REVIEWER, "   - Complexity:"))
         self.assertEqual(line(REVIEWER, "   - Maintainability:"),
-                         "   - Maintainability: tests and docs change with the behaviour, and one value or one rule is kept in one place, not copied into many "
+                         "   - Maintainability: tests and docs change with the behavior, and one value or one rule is kept in one place, not copied into many "
                          "files (the duplication above). How a new case is added is house style, and item 9 holds it.")
 
     def test_under_every_list_every_rule_a_skill_marks_as_holding_in_every_repo_is_still_raised(self):
@@ -719,7 +719,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
                     self.assertNotIn(listed, each, (group, listed))
         # Each rule those pointers stand for carries the mark in its skill.
         for rel, start in [(CODING, "| Circular imports | 0 |"), (CODING, "- **One source of truth.**"), (CODING, "- **Scale with the data, not the demo.**"),
-                           (CODING, "- A test asserts behaviour through the public interface"), (CODING, "- The ESLint and Stylelint configs are the repo's own"),
+                           (CODING, "- A test asserts behavior through the public interface"), (CODING, "- The ESLint and Stylelint configs are the repo's own"),
                            (CODING, "- `// eslint-disable-next-line <rule> -- <reason>`"), (BACK, "- **Validate at the entry point"),
                            (BACK, "- **Auth is checked at the entry point**"), (BACK, "- Parameterized queries only"), (BACK, "- **Reversible migrations**"),
                            (BACK, "- **Cursor pagination**"), (BACK, "- Transactions around every set of writes"), (BACK, "- **Idempotency keys**"),

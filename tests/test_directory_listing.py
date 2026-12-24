@@ -345,7 +345,7 @@ class TheSubmissionAnswersAreReady(unittest.TestCase):
 
     def test_it_answers_the_compliance_step(self):
         compliance = section(self.doc, "## Step 4: Compliance")
-        for phrase in ["Contact email", "acknowledgements", "Software Directory Terms", "Software Directory Policy"]:
+        for phrase in ["Contact email", "acknowledgments", "Software Directory Terms", "Software Directory Policy"]:
             self.assertIn(phrase, compliance, phrase)
 
     def test_it_gives_three_example_prompts(self):

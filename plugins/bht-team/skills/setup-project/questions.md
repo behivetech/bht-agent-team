@@ -1,6 +1,6 @@
 # What to say before each question
 
-The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Each is one message: explain the choice first, in plain words for someone who may not be technical, then end with the question and its default. This file has the explanation for each question and what each answer records in the profile. Nothing is written until the person has seen the whole profile and said yes; what an answer sets in motion afterwards is in `repo-setup.md`.
+The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Each is one message: explain the choice first, in plain words for someone who may not be technical, then end with the question and its default. This file has the explanation for each question and what each answer records in the profile. Nothing is written until the person has seen the whole profile and said yes; what an answer sets in motion afterward is in `repo-setup.md`.
 
 ### Tracker
 
@@ -146,7 +146,7 @@ Say what the setting does: design, build and review reuse from this one source b
 - **The repo's own:** its package scope or name (`@acme`, `@acme/ui`), or the path of a library inside the repo (`packages/ui`). Never record the scope `@behivetech` or a package under it: that source is written `behivetech`, so there is one way to say it. The agents reuse from that library and the reviewer raises a component rebuilt beside it. Nothing of the BEhive registry is searched, installed or asked for.
 - **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component package or base package.
 
-Record the answer they give, whichever it is, and say that it can change later by running setup again. A no to `behivetech` is a full answer: no agent installs one of its components afterwards. The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of the house style, not components, so this answer does not decide them; the house style question does.
+Record the answer they give, whichever it is, and say that it can change later by running setup again. A no to `behivetech` is a full answer: no agent installs one of its components afterward. The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of the house style, not components, so this answer does not decide them; the house style question does.
 
 ## Scanners
 

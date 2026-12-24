@@ -244,7 +244,7 @@ merged, try these in order.
    /${SKILL_PREFIX}status
    \`\`\`
 
-7. Optional, a second line of defence: make Claude Code ask before any raw call that writes GitHub
+7. Optional, a second line of defense: make Claude Code ask before any raw call that writes GitHub
    labels. The team writes labels through a script that refuses the human-only gate labels
    (\`design-approved\`, \`contract-approved\`); these rules, in \`.claude/settings.json\`, are a second line
    that asks about the common raw forms. They leave paths uncovered: a script file that calls the API, a body

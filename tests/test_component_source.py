@@ -174,7 +174,7 @@ class OwnSource(unittest.TestCase):
 
 
 class Behivetech(unittest.TestCase):
-    """Given `components: behivetech`, when a change is built and reviewed, then the behaviour is today's."""
+    """Given `components: behivetech`, when a change is built and reviewed, then the behavior is today's."""
 
     def test_the_frontend_agent_keeps_the_catalog_the_proposal_and_the_swap(self):
         house = line(FRONTEND, "  - **`behivetech`**")
@@ -341,7 +341,7 @@ class RegistryDeclined(unittest.TestCase):
 
     def test_setup_says_a_no_is_a_full_answer(self):
         components = text(QUESTIONS)[text(QUESTIONS).index("## Components"):]
-        self.assertIn("A no to `behivetech` is a full answer: no agent installs one of its components afterwards.", components)
+        self.assertIn("A no to `behivetech` is a full answer: no agent installs one of its components afterward.", components)
         self.assertIn("- **`none`:** no catalog is searched, no reuse finding is raised, and no agent installs an `@behivetech` component "
                       "package or base package.\n", components)
         self.assertIn("Nothing of the BEhive registry is searched, installed or asked for.", line(QUESTIONS, "- **The repo's own:**"))

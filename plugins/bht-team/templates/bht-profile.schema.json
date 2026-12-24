@@ -319,7 +319,7 @@
             "skipLabel": { "type": "string", "minLength": 1, "description": "The label that lets a pull request skip the changeset, in a repo that still uses one." }
           }
         },
-        "qaNotes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The QA documents a user-visible change must update, so QA never checks against notes that describe the old behaviour." },
+        "qaNotes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The QA documents a user-visible change must update, so QA never checks against notes that describe the old behavior." },
         "requiredLabels": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The labels every pull request needs." }
       }
     },

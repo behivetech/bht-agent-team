@@ -2,7 +2,7 @@
 
 ## What it is
 
-The agent team is released in numbered versions, like 1.2.0. Each release comes with a short note, in plain words, on what changed and whether you need to do anything afterwards. An update replaces the team's agents, skills and hooks on your computer with the newer ones; setup then refreshes your repo without changing anything you chose.
+The agent team is released in numbered versions, like 1.2.0. Each release comes with a short note, in plain words, on what changed and whether you need to do anything afterward. An update replaces the team's agents, skills and hooks on your computer with the newer ones; setup then refreshes your repo without changing anything you chose.
 
 ## Why you need it
 

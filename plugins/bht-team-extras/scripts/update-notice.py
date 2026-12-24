@@ -12,7 +12,7 @@ import json, os, pathlib, re, sys, time, urllib.request
 TAGS_URL = "https://api.github.com/repos/behivetech/bht-agent-team/tags?per_page=100"
 # {version} is the newest release the notice found: the command names that exact version, never @latest.
 UPDATE_COMMAND = "npx @behivetech/agent-team@{version} update"
-# A new major release changes how a repo is set up, so its notice says so and points at what to do afterwards.
+# A new major release changes how a repo is set up, so its notice says so and points at what to do afterward.
 CHANGELOG_URL = "https://github.com/behivetech/bht-agent-team/blob/main/CHANGELOG.md"
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 OFF = ("", "0", "false", "no")

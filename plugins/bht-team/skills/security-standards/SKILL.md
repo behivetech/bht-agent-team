@@ -53,10 +53,10 @@ ASVS Level 2 is the target for any app that holds personal data. Level 3 applies
 | Security misconfiguration | V13 Configuration | Debug off, default credentials gone, security headers set (CSP, HSTS, `X-Content-Type-Options`, frame-ancestors), errors without stack traces, least-privilege cloud and CI settings. |
 | Software supply chain failures | V15 Secure Coding and Architecture | See the supply-chain section below. |
 | Cryptographic failures | V11 Cryptography, V12 Secure Communication, V14 Data Protection | TLS everywhere. No home-made crypto. Passwords only through the auth provider or argon2/bcrypt/scrypt. Tokens from a CSPRNG. Secrets not stored in plain text. Comparisons of secrets in constant time. |
-| Injection | V1 Encoding and Sanitization, V2 Validation | Parameterised queries. No string-built shell, SQL, HTML, regex from input, or template. Output encoded for its context. Schema validation at the boundary. |
+| Injection | V1 Encoding and Sanitization, V2 Validation | Parameterized queries. No string-built shell, SQL, HTML, regex from input, or template. Output encoded for its context. Schema validation at the boundary. |
 | Insecure design | V2 Validation and Business Logic, V15 | Business rules enforced on the server (limits, sequences, money). Abuse cases have rate limits. The threat model above. |
 | Authentication failures | V6 Authentication, V7 Session Management, V9 Self-contained Tokens, V10 OAuth and OIDC | Sessions rotate on sign-in, expire, and are revoked on sign-out. Cookies are `HttpOnly`, `Secure`, `SameSite`. JWTs are verified for signature, `alg`, audience, issuer and expiry. OAuth uses state and PKCE with exact redirect URIs. |
-| Software or data integrity failures | V15, V3 Web Frontend Security | No deserialising untrusted data into code paths. Webhooks verify signatures. Updates, artifacts and caches come from trusted sources. SRI on third-party scripts. |
+| Software or data integrity failures | V15, V3 Web Frontend Security | No deserializing untrusted data into code paths. Webhooks verify signatures. Updates, artifacts and caches come from trusted sources. SRI on third-party scripts. |
 | Security logging and alerting failures | V16 Security Logging and Error Handling | Security events (sign-in, permission denied, admin actions, data export) are logged with who and when, never with secrets or personal values. |
 | Mishandling of exceptional conditions | V16, V15 | Errors fail closed. No swallowed exceptions on security paths. Resources are released on every exit. |
 | (SSRF, inside the injection and integrity checks) | V1, V12 | A server-side fetch of a user-influenced URL uses an allowlist of hosts and refuses private addresses and redirects. |
@@ -71,7 +71,7 @@ Tag each finding with its CWE. These entries from the 2025 list occur in this te
 - **CWE-89** SQL injection; **CWE-78/77** OS and command injection; **CWE-94** code injection (`eval`, `new Function`, `${{ }}` in `run:`).
 - **CWE-352** CSRF; **CWE-918** SSRF; **CWE-22** path traversal; **CWE-434** dangerous file upload.
 - **CWE-862** missing authorization (#4); **CWE-863** incorrect authorization; **CWE-284** improper access control; **CWE-639** authorization bypass through a user-controlled key (IDOR); **CWE-306** missing authentication for a critical function.
-- **CWE-20** improper input validation; **CWE-502** deserialisation of untrusted data.
+- **CWE-20** improper input validation; **CWE-502** deserialization of untrusted data.
 - **CWE-200** exposure of sensitive information.
 - **CWE-770** allocation without limits or throttling: unbounded loops, uploads, queries without pagination, regex backtracking, missing timeouts and rate limits.
 - **CWE-476** null dereference: a crash on missing data.
@@ -81,7 +81,7 @@ The memory-safety entries (CWE-787, 125, 416, 120, 121, 122) apply when the diff
 ## SEI CERT coding standards
 
 CERT publishes rules for C, C++, Java, Android and Perl. When the diff is in one of those, check it against that language's standard and tag rule ids (`CERT ERR33-C`). It has no standard for TypeScript, Python or shell. For those, apply the same rule families:
-- **Input validation and data sanitisation (IDS):** validate at trust boundaries; canonicalise before validating.
+- **Input validation and data sanitization (IDS):** validate at trust boundaries; canonicalize before validating.
 - **Error handling (ERR):** never ignore a returned error or a rejected promise; no empty catch on a security path.
 - **Files and I/O (FIO):** no time-of-check-to-time-of-use (TOCTOU) races; per-run temp files with safe creation (`mktemp`, `mkdtemp`); no paths from input.
 - **Expressions and numbers (EXP, NUM):** strict equality; explicit parsing with bounds (`Number.isSafeInteger`); no implicit coercion in security checks.

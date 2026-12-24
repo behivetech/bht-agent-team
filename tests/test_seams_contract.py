@@ -82,7 +82,7 @@ def detail(name):
 
 
 def part(text, label):
-    """One labelled entry of an operation's section, such as its `Not supported` line."""
+    """One labeled entry of an operation's section, such as its `Not supported` line."""
     return re.search(rf"^- \*\*{label}:\*\* (.+)$", text, re.M).group(1)
 
 
@@ -839,7 +839,7 @@ class Access(unittest.TestCase):
     def test_a_named_form_that_lacks_one_operation_hands_it_over_and_the_owner_may_overrule_that(self):
         self.assertTrue(self.STEPS[3].startswith("**The session has the named form, and that form cannot do the operation at hand.**"))
         self.assertIn("in one line that names the operation, the form used and its account", self.STEPS[3])
-        # The skill states the behaviour; the record keeps it as a decision the owner may overrule.
+        # The skill states the behavior; the record keeps it as a decision the owner may overrule.
         decisions = under("Decisions the owner may overrule", 2, RECORD)
         self.assertEqual(re.findall(r"^(\d)\. \*\*", decisions, re.M), ["1", "2", "3", "4", "5", "6", "7"])
         self.assertIn("2. **A named form that cannot do one operation hands that operation to another form** (`github.md`, step 3", decisions)

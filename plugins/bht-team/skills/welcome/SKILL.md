@@ -6,7 +6,7 @@ allowed-tools: Read
 
 # Welcome to the agent team
 
-Walk the person through five short screens, one message each. Each screen stays under about 120 words, in plain words for someone who may not be technical. End every screen but the last with one line: say **next** to go on, or **skip** to jump to their setup. Wait for their answer before the next screen. If they asked for something else in the same message, show screen 1, then do what they asked and offer the rest of the tour afterwards.
+Walk the person through five short screens, one message each. Each screen stays under about 120 words, in plain words for someone who may not be technical. End every screen but the last with one line: say **next** to go on, or **skip** to jump to their setup. Wait for their answer before the next screen. If they asked for something else in the same message, show screen 1, then do what they asked and offer the rest of the tour afterward.
 
 Never name a person. Where the standards come from is BEhive Tech, as screen 1 says.
 

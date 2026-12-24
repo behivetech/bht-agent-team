@@ -23,7 +23,7 @@ Every tool here is unproven on this repository until it has run once. A tool tha
 
 ## CodeQL
 
-Default setup is on, read back through `GET /repos/behivetech/bht-agent-team/code-scanning/default-setup` on 2026-12-21: state `configured`, languages `actions`, `javascript-typescript` and `python`, query suite `default`, schedule `weekly`, runner `standard`. (The API lists `javascript` and `typescript` under the one `javascript-typescript` analysis.) The first run analysed all three languages: `actions` 0 results, `javascript-typescript` 1, `python` 1.
+Default setup is on, read back through `GET /repos/behivetech/bht-agent-team/code-scanning/default-setup` on 2026-12-21: state `configured`, languages `actions`, `javascript-typescript` and `python`, query suite `default`, schedule `weekly`, runner `standard`. (The API lists `javascript` and `typescript` under the one `javascript-typescript` analysis.) The first run analyzed all three languages: `actions` 0 results, `javascript-typescript` 1, `python` 1.
 
 The two alerts it opened are left for the owner to read and dismiss with a reason or fix; neither was touched here:
 
@@ -75,6 +75,6 @@ Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0
 
 `@quantakrypto/qscan` is a young package (first published June 2026, one small publisher, Apache-2.0), so it was run with care, once. Version 0.12.0, pinned exactly. Before running it, its three packages (`qscan`, `core` and `agent`, all 0.12.0, with signed npm provenance) were downloaded with `npm pack` and read: no install scripts (only `build` and `test`), and the code reaches the network only behind opt-in flags (`--audit` for a repository check, and an LLM key for `--triage`; no key was present). It runs `git`, `gh` and the ecosystem audit tools only on those opt-in paths.
 
-It ran on a copy of the repository in a throwaway folder, installed with `--ignore-scripts`, in an environment with no tokens (`env -i` with an empty home folder), and with outbound network blocked by the operating system, with no flags beyond the output size. It scanned 194 files (66 analysed) and reported one finding: a high `dep-vulnerable` note that `jose`, which the MCP server's lockfile pulls in through the MCP SDK, uses classical RSA and elliptic-curve signatures. That is a dependency this repository does not choose and cannot replace, and the code itself has no cryptography of its own. Readiness score 84/100.
+It ran on a copy of the repository in a throwaway folder, installed with `--ignore-scripts`, in an environment with no tokens (`env -i` with an empty home folder), and with outbound network blocked by the operating system, with no flags beyond the output size. It scanned 194 files (66 analyzed) and reported one finding: a high `dep-vulnerable` note that `jose`, which the MCP server's lockfile pulls in through the MCP SDK, uses classical RSA and elliptic-curve signatures. That is a dependency this repository does not choose and cannot replace, and the code itself has no cryptography of its own. Readiness score 84/100.
 
 **It does not become a per-release step.** Its one finding is already known and not ours to act on, and the TLS check that matters here belongs to `plugins/bht-team-extras/scripts/pq-handshake.sh`. Run it again if the repository gains cryptographic code.

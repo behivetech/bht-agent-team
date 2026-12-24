@@ -38,8 +38,8 @@ permissions:
 
 concurrency:
   group: deploy-${{ inputs.environment }}
-  # A newer preview deploy replaces an older one, so cancelling it is safe. A production deploy
-  # runs to the end, so a cancelled run never leaves production half switched.
+  # A newer preview deploy replaces an older one, so canceling it is safe. A production deploy
+  # runs to the end, so a canceled run never leaves production half switched.
   cancel-in-progress: ${{ inputs.environment != 'production' }}
 
 jobs:

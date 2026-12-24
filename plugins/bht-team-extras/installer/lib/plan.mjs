@@ -181,7 +181,7 @@ const isTeamServer = (value) =>
  * (`bash` on this release's or the old script's launcher) has only its command, args and missing timeout brought up
  * to date, and its `env` removed (`moved` names the allowlist variables that were there, for the owner to set in the environment); its other keys stay.
  * Anything else named bht-cli is not the team's and is left alone. Returns { text, added, said }, or { skipped } or
- * { skipped, snippet }; `said` lists in words what was changed on a recognised entry.
+ * { skipped, snippet }; `said` lists in words what was changed on a recognized entry.
  */
 export const mergeMcp = (existing, { format = FORMAT } = {}) => {
   const snippet = render({ mcpServers: { "bht-cli": MCP_SERVER } }, format);

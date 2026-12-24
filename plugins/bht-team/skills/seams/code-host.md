@@ -74,7 +74,7 @@ Fetching, pushing a working branch, diffing a pushed branch that has no pull req
 **Required.** The last gate says the checks are green, and the workflow must not say that about checks it could not read.
 
 - **Inputs:** `pullRequest`.
-- **Result:** `sha` (the head the checks ran on) and `checks`, each with `name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped` or `cancelled`), `required` (`true`, `false` or `unknown`), `source` (`run` for a check a workflow job or an app reports, `status` for a commit status, `unknown` where the host cannot say) and `url`. A repository with no checks gives an empty list, which is a result and is reported as "no checks", never as green. A state the implementation does not recognise is returned as `failed`, never as `passed`. When `required` is `unknown` the caller treats the check as required. Reason: a red check nobody could classify must hold the gate, not slip through it.
+- **Result:** `sha` (the head the checks ran on) and `checks`, each with `name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped` or `cancelled`), `required` (`true`, `false` or `unknown`), `source` (`run` for a check a workflow job or an app reports, `status` for a commit status, `unknown` where the host cannot say) and `url`. A repository with no checks gives an empty list, which is a result and is reported as "no checks", never as green. A state the implementation does not recognize is returned as `failed`, never as `passed`. When `required` is `unknown` the caller treats the check as required. Reason: a red check nobody could classify must hold the gate, not slip through it.
 - **Fails when:** the pull request does not exist, or the list was cut short.
 - **Not supported:** the caller stops and names the operation.
 

@@ -2,7 +2,7 @@
 
 ## Updating
 
-Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plugin/plugin.json`, a `v<version>` tag, and an entry in `CHANGELOG.md` that says in plain words what changed and whether anything is needed afterwards). Nothing updates on its own. Before you move to a new major release (3.0.0 after 2.x), read its changelog entry: it says what to do after updating.
+Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plugin/plugin.json`, a `v<version>` tag, and an entry in `CHANGELOG.md` that says in plain words what changed and whether anything is needed afterward). Nothing updates on its own. Before you move to a new major release (3.0.0 after 2.x), read its changelog entry: it says what to do after updating.
 
 How you update depends on how you installed:
 
@@ -55,7 +55,7 @@ Version 2.1.0 was merged to `main` but never tagged or published, so there is no
 Version 3.0.0 changes how a repo is set up for the team and moves the tools the plugin bundled (the installer, the MCP server and the Codex second opinion) into the optional extras plugin. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
 
 - **The plugin, added at a version 2 release tag** (`#v<version>` with a 2.x version): nothing. It stays on that tag. Don't run `update`, because it moves the plugin to the newest release.
-- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterwards:
+- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterward:
 
   ```
   claude plugin marketplace remove bht-agent-team

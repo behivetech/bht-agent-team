@@ -1,6 +1,6 @@
 ---
 name: planning-breakdown
-description: How work is broken down and organised in the tracker - the four issue types (Epic, Feature, Story, Task) with SAFe-derived sizing, how a tracker shows them (on GitHub, an org or a personal repo), parent and child links, the board (on GitHub, a Project) the repo's CLAUDE.md `## Projects` section maps work onto when it names one, and phases as milestones. Load when planning, creating, re-parenting or auditing issues.
+description: How work is broken down and organized in the tracker - the four issue types (Epic, Feature, Story, Task) with SAFe-derived sizing, how a tracker shows them (on GitHub, an org or a personal repo), parent and child links, the board (on GitHub, a Project) the repo's CLAUDE.md `## Projects` section maps work onto when it names one, and phases as milestones. Load when planning, creating, re-parenting or auditing issues.
 user-invocable: false
 ---
 

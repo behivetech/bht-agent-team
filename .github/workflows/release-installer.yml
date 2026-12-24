@@ -19,8 +19,8 @@ permissions:
   contents: read
 
 # One release at a time, and never cancel one that has started. A run started by hand has a group of its
-# own, so waiting behind it can never replace a queued release. A hand-started run is not cancelled either
-# (cancel-in-progress is false for both groups): it is only tests and ends in minutes, and cancelling it
+# own, so waiting behind it can never replace a queued release. A hand-started run is not canceled either
+# (cancel-in-progress is false for both groups): it is only tests and ends in minutes, and canceling it
 # would only hide the result the person started it to see.
 concurrency:
   group: ${{ github.event_name == 'push' && 'release' || 'release-tests' }}

@@ -75,7 +75,7 @@ Every file you write (scripts, screenshots, the evidence page, `report.md`) goes
 
 - User management of any kind: inviting, creating, deleting or changing the role of a user.
 - Real payments. Only the mock provider, and only where the notes say a flow exists.
-- Deleting or changing content you did not create. Shared content the notes allow you to change for a check (hero text, gallery) is restored afterwards.
+- Deleting or changing content you did not create. Shared content the notes allow you to change for a check (hero text, gallery) is restored afterward.
 - Any domain but staging. Navigate (`page.goto`, link follows, form posts) only to the staging origin; the page's own subresource loads (the auth provider, the image CDN) are the app's business, but you never open another site, a production URL or a link that leaves staging. Assert the origin of `page.url()` before every action that follows a link. Add a Playwright route guard that aborts a top-level navigation to any other origin.
 - Merging, approving, or editing any file, label or branch except as written under Output.
 
@@ -91,7 +91,7 @@ If the Artifact tool is not available or the publish fails, return no verdict la
 
 ## Output
 
-Return one comment for the PR, to be posted by the main session, in the format of section 6 of the QA notes, starting with the marker line (`<!-- qa-report -->`, or `<!-- qa-report-incomplete -->` as above). The heading carries the release name and the full 40-character PR head sha, which is how a rerun on the same head is recognised:
+Return one comment for the PR, to be posted by the main session, in the format of section 6 of the QA notes, starting with the marker line (`<!-- qa-report -->`, or `<!-- qa-report-incomplete -->` as above). The heading carries the release name and the full 40-character PR head sha, which is how a rerun on the same head is recognized:
 
 ```
 <!-- qa-report -->
