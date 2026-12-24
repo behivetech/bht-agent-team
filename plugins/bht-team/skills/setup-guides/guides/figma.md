@@ -61,7 +61,7 @@ In a session where the connector is on, ask: "use Figma's whoami tool and tell m
 - **The agent says it has no Figma tools:** the connector isn't connected, or it's off for this cloud environment. Do step 3, and step 4 for cloud sessions, then start a new session.
 - **`You don't have access to this file`** or a not-found error on the file link: the file belongs to a different Figma account from the one the connector signed in with. Share the file with that account (**Share** → invite the address), or sign the connector in with the account that owns it.
 - **A message about a tool call limit or a rate limit:** your allowance for reading files is used up: a monthly one on the free plan and on a View or Collab seat, a daily one on a **Full** or **Dev** seat (step 2). It resets with that cycle; a **Full** or **Dev** seat on a paid plan raises it.
-- **The agent says the library is not enabled in the file:** do step 10 or 13 for that file. The agent cannot switch a library on itself. It builds the kit in the file meanwhile and says so in its handoff.
+- **The agent says the library is not enabled in the file:** do step 10 or 13 for that file. The agent cannot switch a library on itself. It builds the kit in the file meanwhile and says so in its handoff; with `"owned": true` in `design.library` it builds nothing meanwhile, and waits for that step.
 - **`claude: command not found`** in step 5: Claude Code isn't installed on this computer. The local Claude guide has the steps.
 
 *Stuck? BEhive Tech can help: https://www.behivetech.com/contact*

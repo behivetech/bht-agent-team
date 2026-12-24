@@ -379,7 +379,8 @@
           "properties": {
             "mode": { "const": "linked", "description": "`linked`: the person's team enables the published library in the design file, and the ux agent imports its components and variables by key." },
             "file": { "type": "string", "pattern": "^https://", "description": "The link to the published library file." },
-            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])", "description": "The repo-relative path of the library's key list, a JSON file of version 1 that `templates/design-library-keys.schema.json` describes (components, variables and styles, each name to its key), read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." }
+            "keys": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._@ /-]+\\.json(?![\\s\\S])", "description": "The repo-relative path of the library's key list, a JSON file of version 1 that `templates/design-library-keys.schema.json` describes (components, variables and styles, each name to its key), read from the base branch like the profile. A path with a `.` or `..` segment, a backslash or a leading `/` is not used. Optional: without it, or when the file is missing, the ux agent finds the library's components and variables by name." },
+            "owned": { "type": "boolean", "description": "`true`: the repo's team maintains this library file itself and can add a component to it and publish it. A component of the component source that the library lacks is then never built in a design file: the ux agent adds no main for it and hands off blocked, asking who adds it to the library. Default: `false`, also when the key is absent: the ux agent builds a missing component in the design file, because a team that only uses a library cannot add to it." }
           }
         },
         {
@@ -389,7 +390,8 @@
           "required": ["mode", "file"],
           "properties": {
             "mode": { "const": "duplicated", "description": "`duplicated`: the person duplicated the Community kit, and the ux agent finds its components and variables by name, because a copy has keys of its own." },
-            "file": { "type": "string", "pattern": "^https://", "description": "The link to the person's own copy of the kit." }
+            "file": { "type": "string", "pattern": "^https://", "description": "The link to the person's own copy of the kit." },
+            "owned": { "type": "boolean", "description": "`true`: the repo's team maintains this library file itself and can add a component to it and publish it. A component of the component source that the library lacks is then never built in a design file: the ux agent adds no main for it and hands off blocked, asking who adds it to the library. Default: `false`, also when the key is absent: the ux agent builds a missing component in the design file, because a team that only uses a library cannot add to it." }
           }
         }
       ]

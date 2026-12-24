@@ -400,8 +400,8 @@ test("init --update records the plugin commit in manifest.json, and the tag when
   const untagged = await run(["--yes", "--update"], { programs: FROM_COMMIT() });
   assert.equal(untagged.code, 0, untagged.errors);
   assert.deepEqual(recordedSource(untagged.system), { commit: SHA });
-  const tagged = await run(["--yes", "--update"], { programs: FROM_COMMIT("v0.0.1\nv3.1.1\n") });
-  assert.deepEqual(recordedSource(tagged.system), { commit: SHA, tag: "v3.1.1" });
+  const tagged = await run(["--yes", "--update"], { programs: FROM_COMMIT("v0.0.1\nv3.2.0\n") });
+  assert.deepEqual(recordedSource(tagged.system), { commit: SHA, tag: "v3.2.0" });
   // A tag of another version on the commit is not this release's tag.
   const other = await run(["--yes", "--update"], { programs: FROM_COMMIT("v3.0.1\n") });
   assert.deepEqual(recordedSource(other.system), { commit: SHA });
