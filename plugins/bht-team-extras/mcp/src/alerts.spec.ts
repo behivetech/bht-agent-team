@@ -215,7 +215,7 @@ describe("prAlerts: dependency and code alerts", () => {
     expect((await prAlerts(7, ["code"])).kinds.code).toEqual(INCOMPLETE);
   });
 
-  it("reads each language pair that CodeQL analyses together as one category, the way it does JavaScript and TypeScript", async () => {
+  it("reads each language pair that CodeQL analyzes together as one category, the way it does JavaScript and TypeScript", async () => {
     const setup = (languages: string[]) => ({ "repos/acme/widgets/code-scanning/default-setup": { state: "configured", languages } });
     const read = { status: "read", truncated: false, alerts: [] };
     withAnalyses([codeql(HEAD, "java-kotlin")], setup(["java", "kotlin"]));

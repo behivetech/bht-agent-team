@@ -29,7 +29,7 @@ ISSUE_REF = re.compile(r"bht-agent-team(?:#|/issues/|/pull/)\d+|(?<![\w&/#-])#\d
 # A code span is an example or a placeholder (`feat(#123): ...`), so it is not a reference.
 CODE_SPAN = re.compile(r"`[^`\n]*`")
 # Lines that carry a number after `#` that is not a reference: a CWE's rank in the CWE Top 25, and a form
-# field's placeholder, which is a labelled example of what to type.
+# field's placeholder, which is a labeled example of what to type.
 NOT_AN_ISSUE = re.compile(r"\*\*CWE-\d+\*\*|^\s*placeholder:")
 
 
@@ -75,7 +75,7 @@ class NoLeftoversInRuleText(unittest.TestCase):
         self.assertTrue(LEFTOVERS[0].search('the "Modular App Designs" file'))
 
     def test_a_company_example_is_labelled_as_one(self):
-        # A company example may stay when it is labelled; a rule may not depend on one.
+        # A company example may stay when it is labeled; a rule may not depend on one.
         figma = (CORE / "skills/figma-design-system/SKILL.md").read_text()
         self.assertIn("written from the restructure of a real product file", figma)
         kit = (CORE / "skills/setup-guides/guides/figma.md").read_text()
@@ -239,7 +239,7 @@ KIND = ("where the repo has no generator for that kind of thing", "where it has 
 
 
 class AStrangersRepo(unittest.TestCase):
-    """The behaviour the paper walk of a stranger's repo (criterion 4) changed, each held where it is written."""
+    """The behavior the paper walk of a stranger's repo (criterion 4) changed, each held where it is written."""
 
     def test_an_older_component_without_getclassname_keeps_its_own_way_in_every_place_that_reads_styles(self):
         note = core("skills/frontend-standards/SKILL.md")

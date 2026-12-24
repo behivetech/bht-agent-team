@@ -11,7 +11,7 @@ export const TEAM_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..
 export const SCRIPTS_DIR = join(TEAM_ROOT, "scripts");
 const LABELS_FILE = join(TEAM_ROOT, "templates", "labels.json");
 const FALLBACK_HUMAN_ONLY = ["design-approved", "contract-approved"];
-// Each component needs a non-dot character: `..` or `.` would be normalised out of the API path.
+// Each component needs a non-dot character: `..` or `.` would be normalized out of the API path.
 const SLUG = /^(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+\/(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+$/;
 
 interface LabelDefinition {

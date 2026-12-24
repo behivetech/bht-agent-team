@@ -23,7 +23,7 @@ How to reach each flow, one line each.
 ## 3. Test data
 
 - Prefix for anything QA creates: `<qa->`.
-- Shared content QA may change for a check and must restore afterwards: <for example the hero text, or "none">.
+- Shared content QA may change for a check and must restore afterward: <for example the hero text, or "none">.
 
 ## 4. Smoke checklist
 

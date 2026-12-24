@@ -306,7 +306,7 @@ export const update = async (flags, system) => {
     }
     if (code === 0 || moved) {
       writeMarker(system, version);
-      log(`\nDone. You're on ${version}. Restart Claude Code, or run /reload-plugins in an open session, to load it.`);
+      log(`\nDone. You're on ${version}. Start a new Claude Code session to load it (in the terminal, /reload-plugins does the same).`);
       log(`\n${CONTACT}`);
     }
   }

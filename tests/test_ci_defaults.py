@@ -37,7 +37,7 @@ KEPT = {
     "A change to the e2e harness counts as affecting every app": "- The e2e harness itself",
     "Vendored code comes from the default branch, after it merges": "- Prefer one PR per piece of work.",
     "Two builds never write the same output folder at once": "- Never run two turbo builds that write the same `dist/` at once",
-    "A release or publish job is never cancelled halfway": "- **Every workflow has a cancelling `concurrency` group**",
+    "A release or publish job is never canceled halfway": "- **Every workflow has a canceling `concurrency` group**",
 }
 
 
@@ -536,7 +536,7 @@ class NotAboutCost(unittest.TestCase):
     sections for another reason fall under no group: one list in the skill, repeated in full by the reviewer."""
     REVIEW_NAMED = ("The release pull request runs the full e2e suite", "A release pull request that carries commits not on the base branch runs CI",
                     "A change to the e2e harness counts as affecting every app", "Vendored code comes from the default branch, after it merges",
-                    "Two builds never write the same output folder at once", "A release or publish job is never cancelled halfway")
+                    "Two builds never write the same output folder at once", "A release or publish job is never canceled halfway")
 
     def test_the_skill_keeps_one_list_and_the_reviewer_repeats_it_in_full(self):
         self.assertEqual(kept_in_the_skill(), list(KEPT))

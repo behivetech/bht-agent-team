@@ -14,7 +14,7 @@ LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn
              "poetry.lock", "Pipfile.lock", "Gemfile.lock", "Cargo.lock", "composer.lock", "go.sum"}
 # Package launchers: each downloads a package and runs it (the directory's own list).
 RUNNERS = re.compile(r"(?<![\w-])(?:npx|bunx|uvx|pnpm\s+dlx|yarn\s+dlx|pipx\s+run|uv\s+run|npm\s+exec)(?![\w-])")
-# The same, where a shell would run it: at the start of a command, not inside a pattern that recognises one.
+# The same, where a shell would run it: at the start of a command, not inside a pattern that recognizes one.
 RUNNER_CALLS = re.compile(r"(?:^|[;&(`]|\|\s|\$\(|\bexec|\bthen|\bdo|\belse)\s*(?:\w+=\S*\s+)*" + RUNNERS.pattern, re.M)
 CREDENTIALS = re.compile(r"ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|gho_[A-Za-z0-9]{36}|npm_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16}"
                          r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9]{32,}|xox[baprs]-[A-Za-z0-9-]{10,}|_authToken=[^\s$]")

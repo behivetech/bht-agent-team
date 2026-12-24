@@ -6,7 +6,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/local/opt/gh/bin:/usr/bin:/bin"
-# The bundle targets Node 18. Behind a proxy (HTTPS_PROXY/HTTP_PROXY set) node's fetch honours it
+# The bundle targets Node 18. Behind a proxy (HTTPS_PROXY/HTTP_PROXY set) node's fetch honors it
 # only through NODE_USE_ENV_PROXY, which exists in 22.21+ and 24.0+ but in no 23.x release; an
 # older node would launch and then fail on every GitHub call, so it is refused instead.
 MIN_NODE="18.0.0"
@@ -63,7 +63,7 @@ if [ -z "$NODE" ]; then
 fi
 if [ -z "$NODE" ]; then
   if [ -n "$PROXY_SET" ]; then
-    echo "bht-cli: a proxy is set, so node 22.21+ or 24+ is needed (found: ${SEEN:-none}); 23.x cannot honour it" >&2
+    echo "bht-cli: a proxy is set, so node 22.21+ or 24+ is needed (found: ${SEEN:-none}); 23.x cannot honor it" >&2
   else
     echo "bht-cli: no node $MIN_NODE or newer on PATH, in ~/.nvm, ~/.volta or pnpm's runtime" >&2
   fi

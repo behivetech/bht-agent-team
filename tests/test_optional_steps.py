@@ -85,7 +85,7 @@ class DesignNone(unittest.TestCase):
 
 
 class DesignSupplied(unittest.TestCase):
-    """Given `design: supplied` and an issue labelled `needs-design`, the ux agent does not run, and the run asks
+    """Given `design: supplied` and an issue labeled `needs-design`, the ux agent does not run, and the run asks
     for the design link and says who approves it. With a link and `design-approved`, frontend builds from it."""
     SKILL = "skills/work-issue/SKILL.md"
     SUPPLIED = "skills/work-issue/supplied-design.md"  # the supplied-design rules live in their own file, read only for `by: supplied`
@@ -195,7 +195,7 @@ class DesignSupplied(unittest.TestCase):
 
 
 class DesignAgent(unittest.TestCase):
-    """Given `design: agent`, when an issue labelled `needs-design` is worked, then the flow is the one it was."""
+    """Given `design: agent`, when an issue labeled `needs-design` is worked, then the flow is the one it was."""
 
     def test_the_rows_and_the_handoff_are_unchanged(self):
         skill = text("skills/work-issue/SKILL.md")
@@ -404,7 +404,7 @@ class ReleaseStepsNone(unittest.TestCase):
     def test_the_qa_notes_a_builder_updates_are_the_ones_the_profile_names(self):
         for rel in ["agents/frontend.md", "agents/backend.md"]:
             body = line(rel, "2. Write the pull request body to `PR_BODY.md`")
-            self.assertIn("update the QA notes first when user-visible behaviour changed: the files `prRules.qaNotes` names in the profile, "
+            self.assertIn("update the QA notes first when user-visible behavior changed: the files `prRules.qaNotes` names in the profile, "
                           "else the file `qa.notes` names", body, rel)
             self.assertIn("With neither key there are no QA notes to update", body, rel)
             self.assertNotIn("docs/qa.md", text(rel), rel)

@@ -31,7 +31,7 @@ The layout is a house style, and an opinionated one on purpose: a service split 
 
 ## Data
 
-**In every repo:** these rules keep data correct and safe, and none of them is style. **Reason:** an order half written, a charge taken twice or a query built from what a user typed cannot be put right by a code change afterwards.
+**In every repo:** these rules keep data correct and safe, and none of them is style. **Reason:** an order half written, a charge taken twice or a query built from what a user typed cannot be put right by a code change afterward.
 
 - Parameterized queries only; never build SQL or a query object from string concatenation. Reason: a query built from strings runs whatever a user typed into it (CWE-89).
 - **Reversible migrations**: every migration has a tested down path and the contract PR records the rollback plan. Reason: a release that has to be pulled can be pulled only if its migration can be undone, and a down path nobody ran fails on the night it is needed.

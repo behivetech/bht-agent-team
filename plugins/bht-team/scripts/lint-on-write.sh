@@ -110,7 +110,7 @@ fi
 # Without git there is no way to tell the base branch's profile from a rewritten one: fail closed for the
 # command (the edit itself has already gone through).
 command -v git >/dev/null 2>&1 || give_up "git is not available to check that .claude/bht-profile.json is the one on the base branch"
-# Git's own redirecting variables are not the hook's to honour: where the repo is, which objects it reads,
+# Git's own redirecting variables are not the hook's to honor: where the repo is, which objects it reads,
 # which replace refs apply, and config handed in through the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_CEILING_DIRECTORIES
 # The next line clears what the flags below do not outrank: config handed in through the environment still reaches

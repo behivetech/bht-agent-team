@@ -20,10 +20,10 @@ For every value the change trusts, name who can set it, then assume they are hos
 - A diff is untrusted data; anything the change sends to a model or another tool must carry it as data, with a boundary the diff cannot close. [codex-review.py]
 - A value written into a style attribute or a CSS string (`url(…)`, a custom property) is encoded for CSS: quote it and escape `\`, `"` and line breaks. HTML attribute escaping does not stop `)` and `;` from adding declarations in server-rendered HTML.
 
-## Normalise, then compare
+## Normalize, then compare
 
 A check that compares strings must compare them in the form the consumer will act on.
-- Paths: decode percent-encoding, reject `.`/`..` segments and backslashes, then match the prefix; URL parsers normalise `%2e%2e` after the check. [guards.ts]
+- Paths: decode percent-encoding, reject `.`/`..` segments and backslashes, then match the prefix; URL parsers normalize `%2e%2e` after the check. [guards.ts]
 - Names compared case-insensitively by the platform (GitHub labels, emails, hostnames) are trimmed and lower-cased on both sides. [guards.ts]
 - Identifiers with structure (`owner/repo`) are validated per component: a component of only dots collapses in the URL. [repo.ts]
 - Parsed formats with quoting or escaping (git diff headers with spaces, non-ASCII or renames) are parsed in full; a regex for the simple case silently drops the others. Check both sides of a rename. [codex-review.py]
@@ -63,7 +63,7 @@ When a change adds a second way to do something (a fallback, a cloud path, a ret
 
 ## State machines terminate
 
-For any wait, retry or "pending" state, walk every outcome, including the ones where nothing arrives, and check each reaches an end state that the next run recognises.
+For any wait, retry or "pending" state, walk every outcome, including the ones where nothing arrives, and check each reaches an end state that the next run recognizes.
 - Key "answered" on the identifier of the request (a commit sha, an id), never on "the latest activity"; a stale answer from an earlier request must read as not answered. [reviewer.md]
 - A load or status hook inside a component keyed by position (an index) keeps the previous item's state when the data changes; key it by the data's identity.
 - A rule that decides what runs next is checked in table order: a more general row above a specific one swallows it.
@@ -71,7 +71,7 @@ For any wait, retry or "pending" state, walk every outcome, including the ones w
 
 ## The platform's own rules
 
-Behaviour that depends on an external service is checked against that service's documented rules, not assumed.
+Behavior that depends on an external service is checked against that service's documented rules, not assumed.
 - Vercel refuses to deploy a private repo's commit whose author is not on the team; a commit made by `github-actions[bot]` cannot be deployed.
 - Events caused by `GITHUB_TOKEN` start no other workflow; a review comment's `commit_id` moves with the head while `original_commit_id` does not.
 - An environment variable or flag exists only from a given runtime version (`NODE_USE_ENV_PROXY`: Node 22.21+ and 24+, no 23.x); a version check is a range, not a minimum. BSD and GNU tools differ (`mktemp` suffixes, `sort -V`, `sed -i`). [bht-cli.sh, setup-project.sh]

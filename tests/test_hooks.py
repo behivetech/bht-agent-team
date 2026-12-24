@@ -1766,7 +1766,7 @@ class Lint(HookCase):
         self.assertTrue(ran, "with neither guard the planted repository is trusted: " + r.err)
 
     def test_config_handed_in_through_the_environment_cannot_make_git_trust_a_repository_it_would_refuse(self):
-        """The `unset` of GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS: safe.directory is honoured from the environment's config (it
+        """The `unset` of GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS: safe.directory is honored from the environment's config (it
         is command-line scope), and no -c of the hook outranks it. GIT_TEST_ASSUME_DIFFERENT_OWNER makes git see every repo as
         another user's, so only a safe.directory from outside lets the hook through."""
         repo = self.repo()
@@ -2003,7 +2003,7 @@ class Lint(HookCase):
 
     def test_git_variables_in_the_environment_do_not_redirect_the_check(self):
         # A decoy repo whose origin/HEAD, origin/main and profile all equal what is on disk: if GIT_DIR (or its kin) were
-        # honoured the hook would find a matching base branch and run the command.
+        # honored the hook would find a matching base branch and run the command.
         for env in ({"GIT_DIR": None}, {"GIT_DIR": None, "GIT_WORK_TREE": None}, {"GIT_OBJECT_DIRECTORY": None}, {"GIT_INDEX_FILE": "/nonexistent"}):
             repo = self.repo()
             decoy = Repo(self, {"version": 2, "commands": {"lintFile": "sh ./record.sh {file} decoy"}}, name="decoy")

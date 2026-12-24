@@ -1,4 +1,4 @@
-"""Behaviour tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s tests
+"""Behavior tests for codex-review.py and repo-profile.py. Run: python3 -I -m unittest discover -s tests
 (also run by `pnpm --dir mcp test`). Nothing here talks to GitHub or Codex."""
 import contextlib, importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from unittest import mock
@@ -1895,7 +1895,7 @@ class BlocksAndLingui(unittest.TestCase):
 
 
 class Installer(unittest.TestCase):
-    """Issue #46: the npx installer package and its release workflow. Its behaviour is tested in installer/test (npm test)."""
+    """Issue #46: the npx installer package and its release workflow. Its behavior is tested in installer/test (npm test)."""
     def text(self, rel):
         return locate(rel).read_text()
 

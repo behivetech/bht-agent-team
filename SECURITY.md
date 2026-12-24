@@ -34,4 +34,4 @@ How to move to the latest release, or to stay on version 2, is in `docs/updating
 
 ## What the plugins send, and where
 
-`PRIVACY.md` lists every network call the plugins make. Behaviour that sends data anywhere it does not name is a vulnerability: please report it as above.
+`PRIVACY.md` lists every network call the plugins make. Behavior that sends data anywhere it does not name is a vulnerability: please report it as above.

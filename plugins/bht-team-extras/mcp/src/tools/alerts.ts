@@ -157,7 +157,7 @@ const RULE_LEVEL: Record<string, string> = { error: "high", warning: "medium", n
 
 const INCOMPLETE = "analysis of this head may be incomplete";
 
-/** Languages that default setup lists one by one and CodeQL analyses together, under one category. */
+/** Languages that default setup lists one by one and CodeQL analyzes together, under one category. */
 const COMBINED: Record<string, string> = {
   javascript: "javascript-typescript",
   typescript: "javascript-typescript",

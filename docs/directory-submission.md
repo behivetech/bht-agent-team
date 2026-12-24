@@ -73,7 +73,7 @@ No. It is a tool for software teams.
 ## Step 4: Compliance
 
 - **Contact email:** check that it is an address the owner reads; Anthropic writes there about the submission.
-- **The four acknowledgements:** the documentation does not list them. They concern the Anthropic Software Directory Terms and the Anthropic Software Directory Policy; read both before ticking. Points from the policy this plugin meets on purpose: it collects nothing, describes everything it runs and sends in its README and `PRIVACY.md`, ships readable source with no compiled or minified file, holds no credential, and asks the user for no secret's value.
+- **The four acknowledgments:** the documentation does not list them. They concern the Anthropic Software Directory Terms and the Anthropic Software Directory Policy; read both before ticking. Points from the policy this plugin meets on purpose: it collects nothing, describes everything it runs and sends in its README and `PRIVACY.md`, ships readable source with no compiled or minified file, holds no credential, and asks the user for no secret's value.
 
 ## Step 5: Review and submit
 

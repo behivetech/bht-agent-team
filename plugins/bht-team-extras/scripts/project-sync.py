@@ -30,7 +30,7 @@ MAX_ISSUES = 100
 MAX_FIELDS = 20
 BATCH = 25  # aliased mutations per GraphQL request
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
-# Each component needs a non-dot character: `..` or `.` would be normalised out of the API path
+# Each component needs a non-dot character: `..` or `.` would be normalized out of the API path
 # (the same rule as the server's mcp/src/repo.ts).
 SLUG = re.compile(r"^(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+/(?=[^/]*[A-Za-z0-9_-])[A-Za-z0-9_.-]+$")
 # Global node ids look like I_kwDOAbc123, PVT_kwHO..., PVTI_lADO...; never echo one.

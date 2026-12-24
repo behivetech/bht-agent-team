@@ -115,7 +115,7 @@ class ThemeExport(unittest.TestCase):
             self.bad(self.edited(lambda v: v["collections"]["semantic"].update(modes=modes)))
         self.ok(self.edited(lambda v: v["collections"]["semantic"].update(modes=["dark", "light"])))
 
-    def test_only_colours_and_known_keys(self):
+    def test_only_colors_and_known_keys(self):
         self.bad(self.edited(lambda v: v["collections"]["semantic"]["variables"][0].update(type="FLOAT")))
         self.bad(self.edited(lambda v: v["collections"].update(spacing={})))
         self.bad(self.edited(lambda v: v.update(extra=1)))
@@ -496,7 +496,7 @@ class Precedence(unittest.TestCase):
     MODE = UX[UX.index("## Setup mode"):UX.index("## Designing")]
 
     def test_the_variables_rules_defer_to_the_theme_on_names_raw_values_and_modes(self):
-        for phrase in ["With `design.theme` set, the theme export's names win", "a plain hex value in the export is written as a raw colour on that Theme variable: the one allowed raw value",
+        for phrase in ["With `design.theme` set, the theme export's names win", "a plain hex value in the export is written as a raw color on that Theme variable: the one allowed raw value",
                        "the modes are the export's two, named as it names them"]:
             self.assertIn(phrase, self.VARIABLES)
 
@@ -515,7 +515,7 @@ class Precedence(unittest.TestCase):
     def test_the_precedence_of_theme_over_library_is_in_both_files_in_the_same_words(self):
         words = ("When `design.theme` is set, write the theme's two collections in full (not only what the library lacks); bind frames and every "
                  "component built in this file to the file's own Theme collection; instances from the library keep the library's own variables, "
-                 "because an agent cannot re-bind them, and the handoff says so in one line: `library instances keep the library's colours`. "
+                 "because an agent cannot re-bind them, and the handoff says so in one line: `library instances keep the library's colors`. "
                  "Without `design.theme`, the library's variables are used as written.")
         self.assertIn(words, self.SKILL)
         self.assertIn(words, self.UX)

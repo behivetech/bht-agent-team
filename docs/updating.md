@@ -2,7 +2,7 @@
 
 ## Updating
 
-Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plugin/plugin.json`, a `v<version>` tag, and an entry in `CHANGELOG.md` that says in plain words what changed and whether anything is needed afterwards). Nothing updates on its own. Before you move to a new major release (3.0.0 after 2.x), read its changelog entry: it says what to do after updating.
+Releases are versioned (`version` in each plugin's `plugins/<plugin>/.claude-plugin/plugin.json`, a `v<version>` tag, and an entry in `CHANGELOG.md` that says in plain words what changed and whether anything is needed afterward). Nothing updates on its own. Before you move to a new major release (3.0.0 after 2.x), read its changelog entry: it says what to do after updating.
 
 How you update depends on how you installed:
 
@@ -15,7 +15,7 @@ How you update depends on how you installed:
   claude plugin install bht-team@bht-agent-team
   ```
 
-  Removing a marketplace can uninstall its plugins, which is why the last command installs again; install `bht-team-extras@bht-agent-team` again too if you had it. Restart Claude Code or run `/reload-plugins`, then run `/bht-team:setup-project <owner>/<repo> --refresh` in each repo when the release added settings. The setup guide `updating.md` (`/bht-team:setup-guides`) walks an owner through it with checks.
+  Removing a marketplace can uninstall its plugins, which is why the last command installs again; install `bht-team-extras@bht-agent-team` again too if you had it. Start a new Claude Code session (in the terminal, `/reload-plugins` does the same; the VS Code extension has no such command), then run `/bht-team:setup-project <owner>/<repo> --refresh` in each repo when the release added settings. The setup guide `updating.md` (`/bht-team:setup-guides`) walks an owner through it with checks.
 - **With the extras plugin's installer**, an optional shortcut that needs Node:
 
   ```
@@ -55,7 +55,7 @@ Version 2.1.0 was merged to `main` but never tagged or published, so there is no
 Version 3.0.0 changes how a repo is set up for the team and moves the tools the plugin bundled (the installer, the MCP server and the Codex second opinion) into the optional extras plugin. Version 2 stays available on the `release/2.x` branch, which only gets security and breakage fixes. What to do depends on how you installed:
 
 - **The plugin, added at a version 2 release tag** (`#v<version>` with a 2.x version): nothing. It stays on that tag. Don't run `update`, because it moves the plugin to the newest release.
-- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterwards:
+- **The plugin, to get version 2's fixes as well:** add the marketplace at the branch instead. Removing a marketplace can uninstall its plugins, so install again afterward:
 
   ```
   claude plugin marketplace remove bht-agent-team
@@ -64,6 +64,7 @@ Version 3.0.0 changes how a repo is set up for the team and moves the tools the 
   ```
 
   A marketplace added at a branch follows that branch, never `main`. A fix reaches you with `claude plugin marketplace update bht-agent-team`, then `claude plugin update bht-team@bht-agent-team`.
+- **The update says it is already at the latest version, but the plugin is behind the repository:** Claude Code gives an install a new copy only when the version number changes, so commits made after a release do not arrive with an update. To take them, run `claude plugin marketplace update bht-agent-team`, then `claude plugin uninstall bht-team@bht-agent-team --keep-data` and `claude plugin install bht-team@bht-agent-team`; `--keep-data` keeps what the plugin saved. Give `--scope` the scope it was installed at when that is not `user`.
 - **A repo's own copy** (from `init`): nothing. It changes only when you run `init --update`.
 
 ## Releasing (the owner)

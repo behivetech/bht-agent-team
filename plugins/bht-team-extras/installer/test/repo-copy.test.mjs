@@ -419,7 +419,7 @@ test("a copy made by the old vendor script is moved by init: removed in the same
   assert.match(again.stdout, /Nothing to change/);
 });
 
-// --- Round 2: recognise only the team's own entries; remove only what git can restore; never crash on deep files ---
+// --- Round 2: recognize only the team's own entries; remove only what git can restore; never crash on deep files ---
 
 test("a hook of yours that only mentions the old path is not the old script's: only the exact commands are", () => {
   const mine = ['sh ./my-wrapper.sh # runs ${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/welcome-once.sh later', 'bash "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/welcome-once.sh" --extra', 'echo "${CLAUDE_PROJECT_DIR}/.claude/bht-team/scripts/run-hook.sh"', `sh "$CLAUDE_PROJECT_DIR/.claude/bht/scripts/run-hook.sh" mine.sh # note`, `sh "$CLAUDE_PROJECT_DIR/.claude/bht/scripts/run-hook.sh" ../../elsewhere.sh`];
