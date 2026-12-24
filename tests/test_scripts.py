@@ -18,6 +18,9 @@ def load(name):
 
 
 cr = load("codex-review")
+# No test looks at the developer's own Claude Code folder: with one there, a host run would start the sandbox
+# probe. test_memory_never_sent.py calls the real function, on folders it makes.
+real_memory_dirs, cr.memory_dirs = cr.memory_dirs, lambda: []
 rp = load("repo-profile")
 
 

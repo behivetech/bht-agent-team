@@ -14,8 +14,10 @@ FALLBACK_BINS = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/cod
                  "~/.local/bin/codex", "~/.npm-global/bin/codex", "~/.bun/bin/codex", "~/.volta/bin/codex",
                  "~/.nvm/versions/node/*/bin/codex"]
 # Never sent to Codex, in the diff or in the tree it may read. NOISE is generated output and
-# lockfiles; SENSITIVE is paths that may hold secrets or real data. The CLI path leaves both out;
-# the GitHub App path cannot leave anything out, so a SENSITIVE path in the PR refuses it.
+# lockfiles; SENSITIVE is paths that may hold secrets or real data, and the notes Claude Code's agents keep in
+# a repo (`.claude/agent-memory/` and `.claude/agent-memory-local/`: what they learned about the people and the
+# work). The CLI path leaves both out; the GitHub App path cannot leave anything out, so a SENSITIVE path in
+# the PR refuses it.
 NOISE = re.compile(
     r"(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb)$"
     r"|(^|/)(dist|build|\.next|coverage|node_modules)/"
@@ -28,7 +30,8 @@ NOISE = re.compile(
 SENSITIVE = re.compile(
     r"(^|/)\.env($|\.)|(^|/)\.npmrc$|\.(pem|key|p12|pfx|crt|sql|tfstate|sqlite3?|db)$|(^|/)id_(rsa|ed25519)"
     r"|(^|/)credentials\.json$"
-    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$",
+    r"|(^|/)(seeds?|fixtures?|dumps?)(/|\.)|(^|/)seed[A-Za-z]*\.[cm]?[jt]s$"
+    r"|(^|/)\.claude/agent-memory[^/]*/",
     # In any case: the export lands on a file system that may not tell .ENV from .env.
     re.I)
 LEFT_OUT = re.compile(f"(?:{NOISE.pattern})|(?i:{SENSITIVE.pattern})")
@@ -1025,11 +1028,77 @@ CODEX_BASE = ["--ignore-user-config", "--skip-git-repo-check", "-c", "project_do
 LEAN = ["-c", 'model_reasoning_effort="medium"']
 
 
-def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
-    """Codex on this computer, with its own read-only sandbox. That stops writes and not reads: it can
-    read any file this account can read, which is why a repo can ask for the container instead."""
-    cmd = [binary, "exec"] + CODEX_BASE + ["--sandbox", "read-only", "--json", "--output-schema", schema_path,
-                                          "-o", out_path, "-C", cwd]
+# Claude Code's notes on this computer, which a review never needs: each agent's memory (`agent-memory/`) and
+# `projects/`, which holds the sessions' own memory and their transcripts, where that memory is repeated.
+MEMORY_FOLDERS = ("agent-memory", "projects")
+
+
+def memory_dirs():
+    """The MEMORY_FOLDERS that exist in Claude Code's folder (`CLAUDE_CONFIG_DIR`, or `~/.claude`), as real
+    paths, and also as written when a link makes the two differ."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    found = []
+    for name in MEMORY_FOLDERS:
+        path = os.path.abspath(os.path.join(home, name))
+        if os.path.isdir(path):
+            for form in (os.path.realpath(path), path):
+                if form not in found:
+                    found.append(form)
+    return found
+
+
+def host_sandbox(dirs):
+    """Codex's own sandbox on this computer. With no memory folder here it is `--sandbox read-only`. With one it is
+    the same thing written as a permission profile (`--sandbox` would override a profile): every file may be read,
+    nothing written, no network, and a command the model runs is denied the folders in `dirs`."""
+    if not dirs:
+        return ["--sandbox", "read-only"]
+    entries = ['":root"="read"'] + [json.dumps(d, ensure_ascii=False) + '="none"' for d in dirs]
+    return ["-c", 'default_permissions="review"', "-c", "permissions.review.filesystem={" + ",".join(entries) + "}",
+            "-c", 'approval_policy="never"']
+
+
+# What a command under that sandbox can list: one word for each folder it is given.
+HOST_PROBE = ("import os,sys\n"
+              "def seen(d):\n"
+              "    try:\n"
+              "        os.listdir(d)\n"
+              "        return 'read'\n"
+              "    except OSError:\n"
+              "        return 'denied'\n"
+              "print(' '.join(seen(d) for d in sys.argv[1:]))")
+
+
+def host_sandbox_problem(binary, tree, dirs, run_=None):
+    """Before anything is sent from this computer: a probe run under the same sandbox settings (`codex sandbox`,
+    which asks no model and sends nothing) must list the exported tree and be denied every folder in `dirs`. Its
+    one line of output must be exactly that. Anything else (a Codex without permission profiles, a system where
+    the denial does not hold) skips with the reason. None when there is no memory folder here, or the probe passes.
+    Not covered, as in the container: Codex's own file tools, which only a model can call."""
+    if not dirs:
+        return None
+    if any(inside(form, d) for form in (tree, os.path.realpath(tree)) for d in dirs):
+        return ("skipped: the temporary folder is inside Claude Code's memory folders, so the pull request's files cannot be "
+                "read while those folders are denied (set TMPDIR to a folder outside them). Nothing was sent")
+    try:
+        r = (run_ or run)([binary, "sandbox"] + host_sandbox(dirs) + ["--", sys.executable, "-I", "-c", HOST_PROBE, tree] + dirs)
+        answer = (r.stdout or "").strip()
+    except OSError:
+        answer = ""
+    if answer != " ".join(["read"] + ["denied"] * len(dirs)):
+        return ("skipped: Codex's sandbox does not keep Claude Code's memory folders from a command it runs on this computer "
+                "(a probe run under it could list one, or could not start, or did not answer with exactly the expected line), "
+                "so nothing was sent. Next step: update the Codex CLI, or ask the owner to choose the container "
+                "(`secondOpinion.container`). Codex 0.172.0 on macOS was the one setup checked")
+    return None
+
+
+def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget, dirs=()):
+    """Codex on this computer, with its own read-only sandbox. That stops writes and not reads: it can read any
+    file this account can read except the folders in `dirs` (Claude Code's memory, see host_sandbox), which is
+    why a repo can ask for the container instead."""
+    cmd = [binary, "exec"] + CODEX_BASE + host_sandbox(dirs) + ["--json", "--output-schema", schema_path,
+                                                               "-o", out_path, "-C", cwd]
     if tier == "lean":
         cmd += LEAN
     return run_group(cmd + ["-"], prompt, budget, env_int("CODEX_TIMEOUT", 540))
@@ -1676,7 +1745,11 @@ def _main():
             if code != 0 or not result:
                 say(failure_reason(code, out, err), budget)
         else:
-            code, out, err = run_codex(binary, tier, tree, prompt, schema_path, out_path, budget)
+            dirs = memory_dirs()
+            problem = host_sandbox_problem(binary, tree, dirs)
+            if problem:
+                say(problem, budget)
+            code, out, err = run_codex(binary, tier, tree, prompt, schema_path, out_path, budget, dirs)
             after, after_taken = snapshot_from_sessions()
             budget = describe(after or limits, after_taken or taken, tier)
             if code is None:
