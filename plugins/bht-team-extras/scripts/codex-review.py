@@ -1043,6 +1043,15 @@ def run_group(cmd, prompt, budget, timeout, cwd=None, cleanup=None, env=None):
 # working directory as instructions; the tree is the pull request's, so it is data and never that.
 CODEX_BASE = ["--ignore-user-config", "--skip-git-repo-check", "-c", "project_doc_max_bytes=0"]
 LEAN = ["-c", 'model_reasoning_effort="medium"']
+# Codex's other settings both ways of running it pin: it never asks to leave the sandbox, and it has no web search (a
+# tool that would use the Codex process's own network).
+CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
+# What a command the model runs inherits on this computer: Codex's small core set (path, home, language and temporary
+# folder names), still without names that look like a key, secret or token. And no shell snapshot or login shell:
+# for a snapshot Codex runs the login shell outside the sandbox and sources its functions and aliases, which can hold
+# a token, before each command. The probe cannot see the snapshot, so only these pins keep it off.
+HOST_ENV_PINS = ["-c", 'shell_environment_policy={inherit="core",ignore_default_excludes=false}',
+                 "-c", "features.shell_snapshot=false", "-c", "allow_login_shell=false"]
 
 
 def temp_roots():
@@ -1062,20 +1071,25 @@ def host_sandbox(tree):
     stops writes, not reads). A command the model runs may read the exported tree and what the system needs to start
     a program (`:minimal`: the system's own folders), and the contents of no other file of this account: not the home
     folder, so not Claude Code's folder, the agents' memory or any copy of it, not another checkout, not Codex's
-    sign-in file. Nothing is writable and there is no network. It never asks to leave the sandbox.
+    sign-in file. Nothing is writable and there is no network. With it go CODEX_PINS (it never asks to leave the
+    sandbox, no web search) and HOST_ENV_PINS (what a command inherits), so the probe and the review share one list.
     Names stay visible, not contents: `lsof` lists the files this account's other programs have open, and `stat`
     answers for any path."""
     tree = os.path.realpath(tree)
     entries = ['":minimal"="read"', json.dumps(tree, ensure_ascii=False) + '="read"']
     entries += [json.dumps(d, ensure_ascii=False) + '="none"' for d in temp_roots() if d != tree]
     return ["-c", 'default_permissions="review"', "-c", "permissions.review.filesystem={" + ",".join(entries) + "}",
-            "-c", 'approval_policy="never"']
+            ] + CODEX_PINS + HOST_ENV_PINS
 
 
 # The probe: a system shell, because a program outside the system's own folders cannot start under the sandbox. One
-# word for each path it is given: a folder is listed, a file is opened.
+# word for each path it is given: a folder is listed, a file is opened. Then one word for the environment: whether the
+# marker the script put into Codex's environment reached the command. No name and no value is printed.
+# The marker's name holds no KEY, SECRET or TOKEN, or Codex's default excludes would drop it and prove nothing.
+ENV_MARKER = "BHT_PROBE_MARKER"
 HOST_PROBE = ('for p in "$@"; do if [ -d "$p" ]; then ls "$p" >/dev/null 2>&1; else cat "$p" >/dev/null 2>&1; fi '
-              "&& printf 'read ' || printf 'denied '; done")
+              "&& printf 'read ' || printf 'denied '; done; "
+              '[ -n "${' + ENV_MARKER + '+set}" ] && printf env:leaked || printf env:clean')
 
 
 def fenced_paths(canary):
@@ -1101,19 +1115,24 @@ def fenced_paths(canary):
 def host_sandbox_problem(binary, tree, canary, run_=None):
     """Before anything is sent from this computer: a probe run under the same sandbox settings, from the same folder
     and without the user's Codex config, as the review is (`codex sandbox`, which asks no model and sends nothing),
-    must list the exported tree and be refused every path of fenced_paths. Its one line of output must be exactly
-    that. Anything else (a Codex without permission profiles, a system where the fence does not hold, a tree inside
+    must list the exported tree, be refused every path of fenced_paths, and not see the marker variable added to
+    Codex's own environment (codex_env) for this one run. Its one line of output must be exactly that. Anything else (a Codex without permission profiles, a system where the fence does not hold, a tree inside
     the home folder that makes the home folder listable) skips with the reason.
     Not covered, as in the container: Codex's own file tools, which run in the Codex process and only a model calls."""
     fenced = fenced_paths(canary)
     try:
         with tempfile.TemporaryDirectory() as empty:
             r = (run_ or run)([binary, "sandbox"] + host_sandbox(tree) + ["--", "/bin/sh", "-c", HOST_PROBE, "sh", tree] + fenced,
-                              cwd=tree, env=dict(os.environ, CODEX_HOME=empty))
+                              cwd=tree, env=dict(codex_env(), CODEX_HOME=empty, **{ENV_MARKER: "1"}))
         answer = (r.stdout or "").split()
     except OSError:
         answer = []
-    if answer != ["read"] + ["denied"] * len(fenced):
+    paths = ["read"] + ["denied"] * len(fenced)
+    if answer == paths + ["env:leaked"]:
+        return ("skipped: a command Codex runs on this computer would inherit this session's environment variables, which can "
+                "hold tokens: a probe's made-up variable reached it. Nothing was sent. Next step: update the Codex CLI, or ask "
+                "the owner to choose the container (`secondOpinion.container`)")
+    if answer != paths + ["env:clean"]:
         return ("skipped: Codex's sandbox does not hold on this computer: a probe run under it could read outside the pull "
                 "request's files (the home folder, Claude Code's folder and its agent memory, this checkout, or a temporary "
                 "file), or could not start, or did not answer with exactly the expected line. Nothing was sent. Next step: "
@@ -1122,15 +1141,46 @@ def host_sandbox_problem(binary, tree, canary, run_=None):
     return None
 
 
+# What Codex itself is started with on this computer, beside MINIMAL_ENV and the LC_* names: its folder, the sign-in it
+# reads from the environment, and what a proxy or a private certificate needs. OPENAI_API_KEY is left out because
+# `codex exec` does not sign in with it, and so are the settings that point Codex at another server.
+CODEX_SIGN_IN = ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN")
+CODEX_ENV = ("CODEX_HOME", "OPENAI_ORGANIZATION", "OPENAI_PROJECT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+             "http_proxy", "https_proxy", "all_proxy", "no_proxy", "CODEX_CA_CERTIFICATE", "SSL_CERT_FILE",
+             "SSL_CERT_DIR") + CODEX_SIGN_IN
+# Never Codex's, also when the person lists them: nothing Codex does for a review needs them.
+NEVER_CODEX = ("GH_TOKEN", "GITHUB_TOKEN")
+
+
+def codex_env():
+    """The environment the Codex program gets on this computer (a command it runs gets less: HOST_ENV_PINS): the short
+    list above and the names the person lists in SECOND_OPINION_CODEX_ENV, never GH_TOKEN or GITHUB_TOKEN."""
+    wanted = set(MINIMAL_ENV + CODEX_ENV) | set(listed_names("SECOND_OPINION_CODEX_ENV"))
+    return {k: v for k, v in os.environ.items() if (k in wanted or k.startswith("LC_")) and k not in NEVER_CODEX}
+
+
+def sign_in_help():
+    """What to do when Codex could not sign in on this computer, with the names (never a value) of the variables that
+    are set here and were not passed to it."""
+    passed = codex_env()
+    held = sorted(k for k in os.environ if k.startswith(("OPENAI_", "CODEX_")) and ENV_NAME.match(k) and k not in passed
+                  and re.search(r"KEY|TOKEN|SECRET|URL", k))  # not this script's own settings
+    text = (". Codex is started with only a short list of environment variables. Run `codex login`, or sign in with "
+            "CODEX_API_KEY; if it needs another variable, name it in SECOND_OPINION_CODEX_ENV in your own environment")
+    if "OPENAI_API_KEY" in held:
+        text += " (`codex exec` does not sign in with OPENAI_API_KEY: put that key in CODEX_API_KEY)"
+    return text + (". Set here and not passed: " + ", ".join(held[:10]) if held else "")
+
+
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
-    """Codex on this computer, under host_sandbox: a command it runs reads the contents of the exported tree and of no
-    other file of this account. Codex itself still runs as this account, which is why a repo can ask for the
-    container instead."""
+    """Codex on this computer, under host_sandbox and with codex_env: a command it runs reads the contents of the
+    exported tree and of no other file of this account, and is given Codex's core set of environment variables only.
+    Codex itself still runs as this account, which is why a repo can ask for the container instead."""
     cmd = [binary, "exec"] + CODEX_BASE + host_sandbox(cwd) + ["--json", "--output-schema", schema_path,
                                                               "-o", out_path, "-C", cwd]
     if tier == "lean":
         cmd += LEAN
-    return run_group(cmd + ["-"], prompt, budget, env_int("CODEX_TIMEOUT", 540))
+    return run_group(cmd + ["-"], prompt, budget, env_int("CODEX_TIMEOUT", 540), env=codex_env())
 
 
 # Codex in a container that can see only the export. The image is built on this computer from the text
@@ -1244,9 +1294,6 @@ SECCOMP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-s
 # the model runs may read (the export, the system) and not Codex's sign-in file, with no network and nothing writable.
 SANDBOX_CONFIG = ["-c", 'default_permissions="locked"',
                   "-c", 'permissions.locked.filesystem={":minimal"="read","/export"="read","/usr"="read","/codex-home/auth.json"="none"}']
-# Codex's other settings the container pins: it never asks to leave the sandbox, and it has no web search (a tool
-# that would use the Codex process's own network).
-CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
 # The probe: what a command the model runs can and cannot do. PROBE_INNER runs under Codex's own sandbox; PROBE_OUTER runs in
 # the same container outside it, starts the inner one with `codex sandbox` and looks, from outside, at what the inner one left
 # behind. It prints one line, and the run is cleared only when that line is PROBE_EXPECTED, character for character:
@@ -1371,6 +1418,18 @@ def command_output(text):
     return text[:OUTPUT_MAX] + ("\n[cut]" if len(text) > OUTPUT_MAX else "")
 
 
+def secret_parts(value):
+    """A secret string and each part of it between dots (a JWT), those long enough to tell apart from a word."""
+    return {part for part in [value] + value.split(".") if len(part) >= 16}
+
+
+def sign_in_values():
+    """The strings of the sign-in that reaches Codex through the environment: its own two variables, and a key or token
+    the person listed for it. Never printed."""
+    listed = [n for n in listed_names("SECOND_OPINION_CODEX_ENV") if re.search(r"KEY|TOKEN|SECRET|PASSWORD", n, re.I)]
+    return {part for name in list(CODEX_SIGN_IN) + listed for part in secret_parts(os.environ.get(name, ""))}
+
+
 def auth_strings(path):
     """Every string of the sign-in file that must never be printed: the token values, and each part of a JWT."""
     found = set()
@@ -1379,9 +1438,8 @@ def auth_strings(path):
         if isinstance(value, dict):
             for k, v in value.items():
                 walk(v, k)
-        elif isinstance(value, str) and key not in ("auth_mode", "last_refresh") and len(value) >= 16:
-            found.add(value)
-            found.update(part for part in value.split(".") if len(part) >= 16)
+        elif isinstance(value, str) and key not in ("auth_mode", "last_refresh"):
+            found.update(secret_parts(value))
     try:
         with open(path) as f:
             walk(json.load(f))
@@ -1440,7 +1498,7 @@ def mixed_run(run_):
 def output_problem(text, auth_path):
     """Why the exact text about to be printed must not be (a skip line), or None. One gate for every tool, over
     all of the text and in the form printed: a secret-looking string, a line too long to scan, a long base64 or
-    hex run, or a piece of the sign-in file (a model that read it could print it). A piece is any 24 characters
+    hex run, or a piece of the sign-in file or of a sign-in variable (a model that read it could print it). A piece is any 24 characters
     of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or hex run. It
     catches plain copies and common encodings, not every encoding. A refusal drops the whole reply.
 
@@ -1460,12 +1518,12 @@ def output_problem(text, auth_path):
         return "skipped: the output holds a long encoded-looking run, so it is not shown"
     if SECRET.search(tight):
         return "skipped: the output holds a secret-looking string, so it is not shown"
-    windows = auth_windows(auth_strings(auth_path))
+    windows = auth_windows(auth_strings(auth_path) | sign_in_values())
     if windows:
         forms = [text, tight, tight[::-1]] + list(decoded_runs(tight))
         for form in forms:
             if any(form[i:i + AUTH_WINDOW] in windows for i in range(len(form) - AUTH_WINDOW + 1)):
-                return "skipped: the output holds a string of Codex's sign-in file, so it is not shown"
+                return "skipped: the output holds a string of Codex's sign-in file or sign-in variable, so it is not shown"
     return None
 
 
@@ -1516,12 +1574,18 @@ def command_allowed(repo, argv):
 
 
 MINIMAL_ENV = ("PATH", "HOME", "LANG", "TMPDIR", "USER", "LOGNAME", "TERM")
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def listed_names(variable):
+    """The variable names the person lists in `variable` (comma or space separated); anything else is left out."""
+    return [n for n in re.split(r"[\s,]+", os.environ.get(variable, "")) if ENV_NAME.match(n)]
 
 
 def command_env():
     """The environment a named command gets: a few plain variables, the LC_* ones, and the names the person lists in
     SECOND_OPINION_COMMAND_ENV (in their own environment), never GH_TOKEN or GITHUB_TOKEN unless they list them."""
-    listed = [n for n in re.split(r"[\s,]+", os.environ.get("SECOND_OPINION_COMMAND_ENV", "")) if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", n)]
+    listed = listed_names("SECOND_OPINION_COMMAND_ENV")
     return {k: v for k, v in os.environ.items() if k in MINIMAL_ENV or k.startswith("LC_") or k in listed}
 
 
@@ -1797,7 +1861,8 @@ def _main():
                 say("skipped: Codex timed out", budget)
             result = open(out_path).read().strip() if os.path.exists(out_path) else ""
             if code != 0 or not result:
-                say(failure_reason(code, out, err), budget)
+                reason = failure_reason(code, out, err)
+                say(reason + (sign_in_help() if reason.startswith("skipped: not signed in") else ""), budget)
     note = f"LEFT OUT: {left_out} file(s) (lockfiles, build output, binaries, design files, sensitive paths)" if left_out else None
     if TREE_LEFT_OUT and tool != "none":
         tree_note = (f"LEFT OUT (tree): {len(TREE_LEFT_OUT)} file(s) of the PR's files (a secret-looking string, a line too long to scan, "

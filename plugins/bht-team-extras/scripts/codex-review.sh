@@ -29,7 +29,8 @@
 #   covers (health data only; the compliance doc's row is needed as well).
 # Your own environment only, never a repo file: SECOND_OPINION_COMMAND_ALLOWED (`<owner>/<repo>=<sha256 of
 #   the command list as compact JSON (no spaces)>`, comma-separated for several; the first skip prints the value),
-#   SECOND_OPINION_COMMAND_ENV (names of extra variables the command may see), BHT_CLI_ALLOWED_REPOS
+#   SECOND_OPINION_COMMAND_ENV (names of extra variables the command may see), SECOND_OPINION_CODEX_ENV (the same for
+#   Codex on this computer; never GH_TOKEN or GITHUB_TOKEN), BHT_CLI_ALLOWED_REPOS
 #   (repos other than this checkout's own that --repo may name).
 set -u
 exec python3 -I "$(dirname "$0")/codex-review.py" "$@"
