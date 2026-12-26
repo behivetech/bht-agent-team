@@ -84,10 +84,33 @@ class TheDocsSayWhatStaysOpen(unittest.TestCase):
              "started with, your session's included, and no setting here stops that. If your session holds tokens, use "
              "the container.")
 
-    def test_the_guide_and_the_privacy_page_name_the_limit(self):
+    # The pages that say the limit in other words, each with the words it uses.
+    REWORDED = {
+        "docs/review-and-compliance.md":
+            "on macOS a command can still ask the system for the environment that your other programs were started with, "
+            "your session's included, and no setting here stops that (if your session holds tokens, use the container)",
+        "plugins/bht-team-extras/skills/extras-scripts/SKILL.md":
+            "on macOS a command can still ask the system for the environment that the account's other programs were "
+            "started with, the session's included, and no setting here stops that (a session that holds tokens needs "
+            "the container)",
+        "plugins/bht-team-extras/scripts/codex-review.py":
+            "On macOS it can still ask the system for the starting environment of this account's other programs, this "
+            "session's included, and no setting here stops that.",
+    }
+
+    def test_every_text_about_the_run_without_the_container_names_the_limit(self):
         root = pathlib.Path(__file__).resolve().parent.parent
-        for page in ("plugins/bht-team/skills/setup-guides/guides/second-opinion.md", "PRIVACY.md"):
-            self.assertIn(self.LIMIT, (root / page).read_text(encoding="utf-8"), page)
+        exact = ("PRIVACY.md",
+                 "plugins/bht-team/skills/setup-guides/guides/second-opinion.md",
+                 "plugins/bht-team/skills/setup-project/SKILL.md",
+                 "plugins/bht-team/skills/setup-project/questions.md",
+                 "plugins/bht-team/templates/bht-profile.md.template",
+                 "plugins/bht-team/templates/bht-profile.schema.json",
+                 "plugins/bht-team-extras/scripts/codex-review.sh")
+        for page, words in {**dict.fromkeys(exact, self.LIMIT), **self.REWORDED}.items():
+            # One line, without the indent or the comment mark that a wrapped line starts with.
+            text = " ".join(line.lstrip("# ") for line in (root / page).read_text(encoding="utf-8").splitlines())
+            self.assertIn(words, text, page)
 
 
 class TheProbeLooksAtTheEnvironment(unittest.TestCase):
