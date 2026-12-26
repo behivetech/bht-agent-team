@@ -169,7 +169,7 @@ class MemoryOnThisComputer(Harness):
             return real_host_sandbox_problem("/nowhere/codex", "/t/export/tree", "/t/canary", run_=run_), calls
 
     def test_the_probe_runs_as_the_review_does_and_asks_no_model(self):
-        problem, calls = self.probe("read denied denied denied \n")
+        problem, calls = self.probe("read denied denied denied env:clean")
         self.assertIsNone(problem)
         cmd, kw = calls[0]
         self.assertEqual(cmd[:2], ["/nowhere/codex", "sandbox"])  # `codex sandbox` runs a command: no prompt, no model
@@ -182,8 +182,9 @@ class MemoryOnThisComputer(Harness):
         self.assertFalse(os.path.exists(kw["env"]["CODEX_HOME"]))  # an empty folder, removed after
 
     def test_anything_but_the_expected_line_sends_nothing(self):
-        for answer in ("read read read read\n", "read denied read denied\n", "denied denied denied denied\n", "",
-                       "read denied denied denied extra\n", "read denied denied\n", OSError("no such program")):
+        for answer in ("read read read read env:clean", "read denied read denied env:clean", "denied denied denied denied env:clean",
+                       "", "read denied denied denied env:clean extra", "read denied denied env:clean", "read denied denied denied",
+                       "read denied denied denied env:other", "read read denied denied env:leaked", OSError("no such program")):
             problem, _ = self.probe(answer)
             self.assertIn("Nothing was sent", problem or "", answer)
             self.assertIn("`secondOpinion.container`", problem)
@@ -195,7 +196,7 @@ class MemoryOnThisComputer(Harness):
                 f.write("x")
             out = cr.subprocess.run(["/bin/sh", "-c", cr.HOST_PROBE, "sh", tmp, note, os.path.join(tmp, "missing"), os.path.join(tmp, "a b")],
                                     capture_output=True, text=True).stdout
-        self.assertEqual(out.split(), ["read", "read", "denied", "denied"])
+        self.assertEqual(out.split(), ["read", "read", "denied", "denied", "env:clean"])
 
     def test_a_review_on_this_computer_is_probed_first_and_run_fenced(self):
         asked = []

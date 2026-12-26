@@ -327,7 +327,7 @@ class NamedCommand(Harness):
         env = {"GH_TOKEN": "x" * 30, "GITHUB_TOKEN": "y" * 30, "MY_API_KEY": "z", "PATH": "/usr/bin", "LC_ALL": "C", "HOME": "/h"}
         self.go(profile("command", command=["reviewer"]), CLEAN, env=env)
         got = self.env
-        self.assertLessEqual(set(got), set(cr.MINIMAL_ENV) | {"LC_ALL"})
+        self.assertLessEqual({k for k in got if not k.startswith("LC_")}, set(cr.MINIMAL_ENV))  # Python may set LC_CTYPE
         self.assertEqual({k: got[k] for k in ("HOME", "LC_ALL", "PATH")}, {"HOME": "/h", "LC_ALL": "C", "PATH": "/usr/bin"})
         self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "MY_API_KEY"} & set(got))
         self.go(profile("command", command=["reviewer"]), CLEAN, env={**env, "SECOND_OPINION_COMMAND_ENV": "MY_API_KEY, 1bad"})

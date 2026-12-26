@@ -20,6 +20,9 @@
 #   is a heuristic (it misses a path the program builds or looks up itself); the owner's allowing of the exact
 #   command is the control that holds. In the output check only the sign-in fragment test is robust: the
 #   long-encoded-run test can be dodged by spacing a run.
+#   Codex without the container: On macOS a command can still ask the system for the environment that other
+#   programs of your account were started with, your session's included, and no setting here stops that. If your
+#   session holds tokens, use the container.
 # Exit: 0 ran, 3 skipped (the first line says why), 2 bad arguments.
 # Tuning (environment): CODEX_BIN, CODEX_TIMEOUT (s, default 540; at most 440 in the container),
 #   SECOND_OPINION_TIMEOUT (s, a command's limit, default 540), CODEX_MAX_DIFF_BYTES,
@@ -29,7 +32,8 @@
 #   covers (health data only; the compliance doc's row is needed as well).
 # Your own environment only, never a repo file: SECOND_OPINION_COMMAND_ALLOWED (`<owner>/<repo>=<sha256 of
 #   the command list as compact JSON (no spaces)>`, comma-separated for several; the first skip prints the value),
-#   SECOND_OPINION_COMMAND_ENV (names of extra variables the command may see), BHT_CLI_ALLOWED_REPOS
+#   SECOND_OPINION_COMMAND_ENV (names of extra variables the command may see), SECOND_OPINION_CODEX_ENV (the same for
+#   Codex on this computer; never GH_TOKEN or GITHUB_TOKEN), BHT_CLI_ALLOWED_REPOS
 #   (repos other than this checkout's own that --repo may name).
 set -u
 exec python3 -I "$(dirname "$0")/codex-review.py" "$@"
