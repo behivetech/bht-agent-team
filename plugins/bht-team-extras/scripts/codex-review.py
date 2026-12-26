@@ -1049,9 +1049,13 @@ CODEX_PINS = ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"']
 # What a command the model runs inherits on this computer: Codex's small core set (path, home, language and temporary
 # folder names), still without names that look like a key, secret or token. And no shell snapshot or login shell:
 # for a snapshot Codex runs the login shell outside the sandbox and sources its functions and aliases, which can hold
-# a token, before each command. The probe cannot see the snapshot, so only these pins keep it off.
+# a token, before each command. The second snapshot feature (under development, off by default in 0.172.0) does not
+# follow the first one's switch, so it is pinned off too. The probe cannot see a snapshot, so only these pins keep it
+# off. These pins limit what a command inherits, not what it can ask for: on macOS it can still ask the system for the
+# starting environment of this account's other programs, this session's included, and no setting here stops that.
 HOST_ENV_PINS = ["-c", 'shell_environment_policy={inherit="core",ignore_default_excludes=false}',
-                 "-c", "features.shell_snapshot=false", "-c", "allow_login_shell=false"]
+                 "-c", "features.shell_snapshot=false", "-c", "features.shell_snapshot_v2=false",
+                 "-c", "allow_login_shell=false"]
 
 
 def temp_roots():
@@ -1074,12 +1078,13 @@ def host_sandbox(tree):
     sign-in file. Nothing is writable and there is no network. With it go CODEX_PINS (it never asks to leave the
     sandbox, no web search) and HOST_ENV_PINS (what a command inherits), so the probe and the review share one list.
     Names stay visible, not contents: `lsof` lists the files this account's other programs have open, and `stat`
-    answers for any path."""
+    answers for any path. And on macOS a command can still ask the system for the starting environment of this
+    account's other programs, this session's included: no setting here stops that (the container is the way out)."""
     tree = os.path.realpath(tree)
     entries = ['":minimal"="read"', json.dumps(tree, ensure_ascii=False) + '="read"']
     entries += [json.dumps(d, ensure_ascii=False) + '="none"' for d in temp_roots() if d != tree]
-    return ["-c", 'default_permissions="review"', "-c", "permissions.review.filesystem={" + ",".join(entries) + "}",
-            ] + CODEX_PINS + HOST_ENV_PINS
+    filesystem = "permissions.review.filesystem={" + ",".join(entries) + "}"
+    return ["-c", 'default_permissions="review"', "-c", filesystem] + CODEX_PINS + HOST_ENV_PINS
 
 
 # The probe: a system shell, because a program outside the system's own folders cannot start under the sandbox. One
@@ -1096,7 +1101,9 @@ def fenced_paths(canary):
     """What the probe must be refused: `canary` (a file the script wrote beside the export: outside the tree, inside the
     temporary folder), the home folder, Claude Code's folder and one memory file in it when there is one (a file is
     opened, a folder only listed), and the checkout the script runs in (its untracked files, local agent memory among
-    them, are not in the export), and on Linux this process's own environment in `/proc`."""
+    them, are not in the export), and on Linux this process's own environment in `/proc`. On macOS there is no path
+    to refuse for that: a command can still ask the system for the starting environment of this account's other
+    programs, this session's included, and no setting here stops that."""
     home = os.path.expanduser("~")
     claude = [os.path.join(home, ".claude")] + ([os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else [])
     paths = [canary, home]
@@ -1116,9 +1123,13 @@ def host_sandbox_problem(binary, tree, canary, run_=None):
     """Before anything is sent from this computer: a probe run under the same sandbox settings, from the same folder
     and without the user's Codex config, as the review is (`codex sandbox`, which asks no model and sends nothing),
     must list the exported tree, be refused every path of fenced_paths, and not see the marker variable added to
-    Codex's own environment (codex_env) for this one run. Its one line of output must be exactly that. Anything else (a Codex without permission profiles, a system where the fence does not hold, a tree inside
-    the home folder that makes the home folder listable) skips with the reason.
-    Not covered, as in the container: Codex's own file tools, which run in the Codex process and only a model calls."""
+    Codex's own environment (codex_env) for this one run. Its one line of output must be exactly that. Anything else
+    (a Codex without permission profiles, a system where the fence does not hold, a tree inside the home folder that
+    makes the home folder listable) skips with the reason.
+    Not covered, as in the container: Codex's own file tools, which run in the Codex process and only a model calls.
+    Not covered on this computer: on macOS a command can still ask the system for the starting environment of this
+    account's other programs, this session's included, and no setting here stops that. A probe that passes does not
+    say otherwise."""
     fenced = fenced_paths(canary)
     try:
         with tempfile.TemporaryDirectory() as empty:
@@ -1130,8 +1141,9 @@ def host_sandbox_problem(binary, tree, canary, run_=None):
     paths = ["read"] + ["denied"] * len(fenced)
     if answer == paths + ["env:leaked"]:
         return ("skipped: a command Codex runs on this computer would inherit this session's environment variables, which can "
-                "hold tokens: a probe's made-up variable reached it. Nothing was sent. Next step: update the Codex CLI, or ask "
-                "the owner to choose the container (`secondOpinion.container`)")
+                "hold tokens: a probe's made-up variable reached it. Nothing was sent, and a probe that passes would "
+                "still not mean no token can be reached. Next step: update the Codex CLI, or ask the owner to choose "
+                "the container (`secondOpinion.container`)")
     if answer != paths + ["env:clean"]:
         return ("skipped: Codex's sandbox does not hold on this computer: a probe run under it could read outside the pull "
                 "request's files (the home folder, Claude Code's folder and its agent memory, this checkout, or a temporary "
@@ -1153,8 +1165,8 @@ NEVER_CODEX = ("GH_TOKEN", "GITHUB_TOKEN")
 
 
 def codex_env():
-    """The environment the Codex program gets on this computer (a command it runs gets less: HOST_ENV_PINS): the short
-    list above and the names the person lists in SECOND_OPINION_CODEX_ENV, never GH_TOKEN or GITHUB_TOKEN."""
+    """The environment the Codex program gets on this computer (a command it runs inherits less: HOST_ENV_PINS): the
+    short list above and the names the person lists in SECOND_OPINION_CODEX_ENV, never GH_TOKEN or GITHUB_TOKEN."""
     wanted = set(MINIMAL_ENV + CODEX_ENV) | set(listed_names("SECOND_OPINION_CODEX_ENV"))
     return {k: v for k, v in os.environ.items() if (k in wanted or k.startswith("LC_")) and k not in NEVER_CODEX}
 
@@ -1174,7 +1186,9 @@ def sign_in_help():
 
 def run_codex(binary, tier, cwd, prompt, schema_path, out_path, budget):
     """Codex on this computer, under host_sandbox and with codex_env: a command it runs reads the contents of the
-    exported tree and of no other file of this account, and is given Codex's core set of environment variables only.
+    exported tree and of no other file of this account, and inherits Codex's core set of environment variables only.
+    On macOS it can still ask the system for the starting environment of this account's other programs, this
+    session's included, and no setting here stops that.
     Codex itself still runs as this account, which is why a repo can ask for the container instead."""
     cmd = [binary, "exec"] + CODEX_BASE + host_sandbox(cwd) + ["--json", "--output-schema", schema_path,
                                                               "-o", out_path, "-C", cwd]
@@ -1498,9 +1512,9 @@ def mixed_run(run_):
 def output_problem(text, auth_path):
     """Why the exact text about to be printed must not be (a skip line), or None. One gate for every tool, over
     all of the text and in the form printed: a secret-looking string, a line too long to scan, a long base64 or
-    hex run, or a piece of the sign-in file or of a sign-in variable (a model that read it could print it). A piece is any 24 characters
-    of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or hex run. It
-    catches plain copies and common encodings, not every encoding. A refusal drops the whole reply.
+    hex run, or a piece of the sign-in file or of a sign-in variable (a model that read it could print it). A piece is
+    any 24 characters of one of its strings, plain, reversed, spaced out or split across lines, or inside a base64 or
+    hex run. It catches plain copies and common encodings, not every encoding. A refusal drops the whole reply.
 
     What holds and what does not: the sign-in fragment check is the robust one (it needs no particular shape: any 24
     characters of a string of the file, in the forms above, refuse the reply). The long-encoded-run test is not: a run

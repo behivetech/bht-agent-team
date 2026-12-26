@@ -65,7 +65,8 @@ class Pins(unittest.TestCase):
     def test_the_pins(self):
         self.assertEqual(cr.CODEX_PINS, ["-c", 'approval_policy="never"', "-c", 'web_search="disabled"'])
         self.assertEqual(cr.HOST_ENV_PINS, ["-c", 'shell_environment_policy={inherit="core",ignore_default_excludes=false}',
-                                            "-c", "features.shell_snapshot=false", "-c", "allow_login_shell=false"])
+                                            "-c", "features.shell_snapshot=false", "-c", "features.shell_snapshot_v2=false",
+                                            "-c", "allow_login_shell=false"])
 
     def test_the_host_run_has_both_lists_and_the_container_run_is_unchanged(self):
         host = cr.host_sandbox(tempfile.gettempdir())
@@ -76,6 +77,17 @@ class Pins(unittest.TestCase):
         self.holds(container, cr.CODEX_PINS)
         for pin in cr.HOST_ENV_PINS[1::2]:
             self.assertNotIn(pin, container)
+
+
+class TheDocsSayWhatStaysOpen(unittest.TestCase):
+    LIMIT = ("On macOS a command can still ask the system for the environment that other programs of your account were "
+             "started with, your session's included, and no setting here stops that. If your session holds tokens, use "
+             "the container.")
+
+    def test_the_guide_and_the_privacy_page_name_the_limit(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for page in ("plugins/bht-team/skills/setup-guides/guides/second-opinion.md", "PRIVACY.md"):
+            self.assertIn(self.LIMIT, (root / page).read_text(encoding="utf-8"), page)
 
 
 class TheProbeLooksAtTheEnvironment(unittest.TestCase):
@@ -101,6 +113,7 @@ class TheProbeLooksAtTheEnvironment(unittest.TestCase):
         self.assertIn("would inherit this session's environment variables", problem)
         self.assertIn("Nothing was sent", problem)
         self.assertIn("`secondOpinion.container`", problem)
+        self.assertIn("would still not mean no token can be reached", problem)
 
     def test_a_fence_that_fails_too_is_reported_as_the_fence(self):
         problem, _ = self.probe("read read env:leaked")
