@@ -375,6 +375,14 @@ class UxSetupMode(unittest.TestCase):
         self.assertIn("There is no issue to claim, no label to set and no comment to post", self.MODE)
         self.assertIn("Never edit the profile", self.MODE)
 
+    def test_what_goes_to_figma_is_in_the_main_file(self):
+        """Never personal data holds in library use as in setup, and the ux agent preloads only the main file."""
+        said = "What goes to Figma in setup, and in library use:"
+        self.assertIn(said, self.SKILL)
+        rule = self.SKILL[self.SKILL.index(said):]
+        self.assertIn("never personal data", rule[:rule.index("\n")])
+        self.assertNotIn(said, self.SETUP)
+
     def test_it_builds_in_the_order_variables_styles_kit_audit(self):
         order = [self.MODE.index(word) for word in ("1. **The file.**", "2. **The library.**", "3. **Variables.**", "4. **Styles**",
                                                      "5. **The base kit.**", "6. **The audit**")]

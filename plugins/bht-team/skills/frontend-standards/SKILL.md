@@ -59,7 +59,7 @@ The rules for every UI change are in this file. The rest sit in the files below,
 
 ## Swapping a temporary component
 
-**Belongs to:** `components`, like the steps of "When no published component fits" in `component-source.md`, and no group of `standards.off`. **Reason:** a component built while the catalog lacked one has to be found again and swapped out, and this is the step that finds it. It is here because it runs at the start of any UI work.
+Only a repo whose `components` is `behivetech` runs this check: a repo on another component source, or on none, writes no `TEMPORARY(...)` marker, so there is nothing to search for. **Belongs to:** `components`, like the steps of "When no published component fits" in `component-source.md`, and no group of `standards.off`. **Reason:** a component built while the catalog lacked one has to be found again and swapped out, and this is the step that finds it. It is here because it runs at the start of any UI work.
 
 **3. Swap it when the package ships.** At the start of any UI work, `grep -rn "TEMPORARY(bht-agent-team#" --include="*.ts*" --include=package.json .` (it walks `node_modules` on purpose: with a registry, the installed package is the only place the marker shows up in the app) and check each hit's proposed name against the catalog. When the `@behivetech` package is published: install it, change the imports at every call site, adjust any prop that ended up different, delete the temporary component (in a registry, deprecate the temporary package instead of unpublishing it), and say so in the PR body. A `TEMPORARY(no proposal)` component isn't found by that search; it stays until someone files a proposal for it.
 

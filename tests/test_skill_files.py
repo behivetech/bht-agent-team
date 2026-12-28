@@ -13,7 +13,8 @@ CONVERTED = ("frontend-standards", "figma-design-system", "work-issue", "setup-p
 # The most words a converted main file holds: the story's target is about 2,000.
 MAIN_LIMIT = 2200
 # A main file that cannot reach it without losing a rule that every run needs, with the most words it holds and why.
-# work-issue: the status table (about 1,200 words), the gates, the audit after a builder and the verdict rule are every-run rules.
+# work-issue: the status table (about 1,200 words), the gates, the audit after a builder, the verdict rule, and what a report is, how a fix round is counted and where a second-opinion tool's words may go (about 290 words, which every step that reads a report needs, the in-review ones included) are every-run rules.
+# figma-design-system: the two hard rules, the screens, the audit before handoff, the tool rules and what goes to Figma (never personal data, which holds in library use as in setup) are read on every design run.
 # seams: its twelve numbered rules (about 2,400 words) are cited by number across the plugin and hold on every run of every agent that loads it, with the keys that choose the implementation, the closed branches, the fallbacks when access is missing and the two operation tables (about 390 words), which are read before any operation is called.
 # issue-spec: the issue format, the status table, "Rule groups" with what holds in every repo, the optional steps, the pull request base, the status rules, the handoff comment, and how to read an issue, change a status and name the seams operation of each step (about 400 words) are read on every run by every agent.
 # planning-breakdown: the types, their sizes and links, the board rules ("Projects", about 530 words, which every planning run that creates issues needs), the phases and the design step are read on every planning run; only the feature-branch rules moved out.
@@ -22,7 +23,7 @@ MAIN_LIMIT = 2200
 # qa-release: the profile check, the unverified-report stop, the claim, the post-then-verify list, the handoff and the blocked step (about 2,330 words) are one run of the release gate and hold on every run; only the QA-off explanation, the smoke sizing and the rerun note moved out.
 # setup-project: the order of the steps, every point where setup asks or waits for a yes, and the profile-writing rules of section 6 (the shape, the schema check, no secret) hold on every run (about 2,290 words); only the tables, the questions, the Node pin, the repo setup and the upgrade moved out.
 # frontend-standards: the accessibility rule that holds in every repo, the check for a temporary component that runs at the start of any UI work, and the tests rules read before any change that adds behavior (about 2,530 words) are rules every UI run needs, and the agents that preload the skill read only this file.
-MAIN_LIMITS = {"frontend-standards": 2600,"work-issue": 5100, "issue-spec": 4400, "seams": 4700, "planning-breakdown": 2600, "security-standards": 2800, "review-lessons": 2900, "qa-release": 2400, "setup-project": 2400}
+MAIN_LIMITS = {"frontend-standards": 2600, "figma-design-system": 2300, "work-issue": 5400, "issue-spec": 4400, "seams": 4700, "planning-breakdown": 2600, "security-standards": 2800, "review-lessons": 2900, "qa-release": 2400, "setup-project": 2400}
 # The form of the line that opens every subject file, under its heading: it says when to read the file.
 WHEN_TO_READ = "Read this when"
 # Skills whose pointers these tests do not hold, each with why. None yet: the four that already had extra files
@@ -54,32 +55,40 @@ def resolve(skill, each):
     in the skill's own folder, a path from the repo root, or a file of a skill that the sentence names and that holds
     it, in one of these forms: "`x.md` in the Y skill", "the Y skill's `x.md`", "Y's `x.md`", "(Y, `x.md`)",
     "Y `x.md`", "setup guide `x.md`" and "`x.md`, <a section heading that file has>". A bare file name that exists
-    somewhere else in the repo is not enough: names repeat across skills."""
+    somewhere else in the repo is not enough: names repeat across skills. Every place the main file names the file is
+    judged on its own, so one sentence that names a skill does not cover another that names none."""
     main = (skill / "SKILL.md").read_text()
-    name = re.escape(each)
-    if (skill / each).is_file():
-        return "the skill's own folder"
     if (ROOT / each).is_file():
         return "a path from the repo root"
     if "/" in each and (CORE / "skills" / each).is_file():
         return "a path from the skills folder, which names the skill (setup-guides/guides/x.md)"
-    # the sentence names a skill: "`x.md` in the Y skill", "the Y skill's `x.md`"
-    said = set(re.findall(rf"`{name}` in the ([\w-]+) skill", main)) | set(re.findall(rf"the ([\w-]+) skill's `{name}`", main))
-    # "work-issue's `child-prs.md`", "(work-issue, `supplied-design.md`)", "setup-guides `vercel.md`": a word before the name that is a skill
-    said |= {word for word in re.findall(rf"([a-z][a-z-]+)(?:'s|,)? `{name}`", main) if skill_named(word)}
-    if said:
-        missing = sorted(owner for owner in said if not (skill_named(owner) and any(skill_named(owner).rglob(each))))
-        return None if missing else "the skill named in the sentence"
-    # "The setup guide `release-train.md`": a guide of the setup-guides skill
-    if re.search(rf"setup guide `{name}`", main):
-        return "a setup guide" if (CORE / "skills" / "setup-guides" / "guides" / each).is_file() else None
-    # "(`tracker.md`, What the tracker stores)": a file of another skill, named with a section that file has
-    after = [main[found.end():] for found in re.finditer(rf"`{name}`, (?=[A-Z])", main)]
+    own = (skill / each).is_file()
     homes = "\n".join(path.read_text() for path in (CORE / "skills").rglob(each) if skill not in path.parents)
     headings = re.findall(r"^#{2,3} (.+)$", homes, re.M)
-    if after and all(any(rest.startswith(heading) for heading in headings) for rest in after):
-        return "a section of another skill's file"
-    return None
+    reasons = set()
+    for found in re.finditer(rf"`{re.escape(each)}`", main):
+        before, after = main[:found.start()], main[found.end():]
+        # the sentence names a skill: "`x.md` in the Y skill", "the Y skill's `x.md`"
+        owner = re.match(r" in the ([\w-]+) skill", after) or re.search(r"the ([\w-]+) skill's $", before)
+        # "work-issue's `child-prs.md`", "(work-issue, `supplied-design.md`)", "setup-guides `vercel.md`": a word before the name that is a skill
+        word = re.search(r"([a-z][a-z-]+)(?:'s|,)? $", before)
+        if owner or (word and skill_named(word.group(1))):
+            home = skill_named((owner or word).group(1))
+            if not (home and any(home.rglob(each))):
+                return None
+            reasons.add("the skill named in the sentence")
+        elif before.endswith("setup guide "):  # "The setup guide `release-train.md`": a guide of the setup-guides skill
+            if not (CORE / "skills" / "setup-guides" / "guides" / each).is_file():
+                return None
+            reasons.add("a setup guide")
+        elif own:
+            reasons.add("the skill's own folder")
+        # "(`tracker.md`, What the tracker stores)": a file of another skill, named with a section that file has
+        elif after.startswith(", ") and any(after[2:].startswith(heading) for heading in headings):
+            reasons.add("a section of another skill's file")
+        else:
+            return None
+    return ", ".join(sorted(reasons)) or None
 
 
 class EveryPointerLeadsSomewhere(unittest.TestCase):
@@ -128,6 +137,17 @@ class ConvertedSkillsAreShort(unittest.TestCase):
                 if not any(re.search(r"Read (?:it|its|only) ", line) for line in bullets):
                     unfit.append(f"{name}/{each}: " + (bullets[0][:90] if bullets else "no bullet starts with the name in backticks"))
         self.assertEqual(unfit, [], "main-file lines that do not say when to read the file:\n" + "\n".join(unfit))
+
+    def test_every_file_listed_under_subject_files_is_in_the_skills_own_folder(self):
+        """A line of "## Subject files" that starts with a file name lists a file of this skill. A file of the same name in
+        another skill does not stand in for it, so a deleted subject file is seen."""
+        for skill in SKILLS:
+            main = (skill / "SKILL.md").read_text()
+            if "\n## Subject files\n" not in main:
+                continue
+            listed = main.split("\n## Subject files\n", 1)[1].split("\n## ", 1)[0]
+            for each in re.findall(r"^- `([^`]+\.md)`", listed, re.M):
+                self.assertTrue((skill / each).is_file(), f"{skill.name}: Subject files lists {each}, which is not in its folder")
 
     def test_every_subject_file_starts_with_a_heading_and_says_when_to_read_it(self):
         for name in CONVERTED:

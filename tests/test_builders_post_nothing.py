@@ -8,7 +8,6 @@ SEAMS = CORE / "skills" / "seams"
 SKILL = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
 AUDIT = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### Counting a verdict")]  # both sections are in the main file; the rounds live in their own file
 VERDICT = SKILL[SKILL.index("### Counting a verdict"):SKILL.index("## 4. Report")]
-REVIEW = (CORE / "skills" / "work-issue" / "review-step.md").read_text()
 DOC = (ROOT / "docs" / "review-and-compliance.md").read_text()
 HOOKS_DOC = (ROOT / "docs" / "hooks.md").read_text()
 
@@ -59,8 +58,8 @@ class BuildersPostNothing(unittest.TestCase):
             self.assertIn(needed, counting, needed)
 
     def test_accounts_for_is_defined(self):
-        self.assertIn("A commit is accounted for when it is an ancestor of, or equal to, a head a builder returned", REVIEW)
-        self.assertIn("count as that head's one round", REVIEW)
+        self.assertIn("A commit is accounted for when it is an ancestor of, or equal to, a head a builder returned", SKILL)
+        self.assertIn("count as that head's one round", SKILL)
 
     def test_the_reviewer_finds_its_earlier_verdict_only_by_the_briefs_id(self):
         text = (CORE / "agents" / "reviewer.md").read_text()

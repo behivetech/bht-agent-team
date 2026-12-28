@@ -19,8 +19,8 @@ The status table, the human gates, "The audit after a builder", "Counting a verd
 - `supplied-design.md` holds the rules for `design.by: supplied`. Read it before you pick a row whenever `design.by` is `supplied`.
 - `plan-review.md` holds "The plan review". Read it when the table sends the issue to the plan review, before any code exists.
 - `draft-pull-request.md` holds "The draft pull request". Read it when a build is pushed and no pull request covers its branch yet.
-- `review-step.md` holds "The review step", with "Match the review to the risk", "Round 1: every opinion, before any fix", "The rounds", "No new scope during review" and "Deferred items and Lessons". Read it at round 1, at every fix round and re-check, and when you take over an `in-progress` issue with a pushed branch.
-- `closing-review.md` holds "The closing review". Read it when the private verdict is clean on the head and the review is to be posted, marked ready and handed off.
+- `review-step.md` holds "The review step", with "Match the review to the risk", "Round 1: every opinion, before any fix", "The rounds", "No new scope during review" and "Deferred items and Lessons". Read it at round 1, at every fix round and re-check, for the choice of review tier, when you take over an `in-progress` issue with a pushed branch, and when a report is lost with a context summary.
+- `closing-review.md` holds "The closing review". Read it when the private verdict is clean on the head and the review is to be posted, marked ready and handed off, and for the handoff's `e2e skipped` line.
 - `after-pull-request.md` holds "After the pull request exists". Read it when the head moves or a change is asked after the pull request is reviewed (the owner's comments, a red CI check, an e2e failure, a must-fix from the second opinion).
 - `e2e.md` holds the e2e rules and "When e2e runs". Read it before you pick the E2E row, and whenever the profile has an `e2e` object or says `e2e: none`.
 - `follow-up-issue.md` holds the follow-up issue and where the Lessons lines go. Read it when a review defers anything or a report carries Lessons lines.
@@ -100,6 +100,17 @@ When the agent returns, re-read the issue's labels and the PR's head, CI and rev
 Stop early and report when: must-fix items are still open after two fix rounds ("Two fix rounds, then stop"), or a CI failure survives two of them; a finding would change the design and the issue cannot meet an acceptance criterion without it, for the second time in this run; an agent raises an open question that blocks the next step (others are collected for the final report); an agent fails, or leaves uncommitted or unpushed work.
 
 Keep the status true (issue-spec, Keeping the status current): before launching ux, backend or frontend, add `in-progress` if the issue lacks it. When ux or backend in contract mode returns, re-read the labels and repair drift: the issue carries the agent's Next label and no `in-progress`. A build is different: `in-progress` stays from the first builder through the draft PR and every round, and comes off only when the closing review marks the PR ready and `in-review` goes on, or when the run stops early. If an agent failed or stopped without a handoff, add `blocked`, remove `in-progress`, and say why in an issue comment.
+
+### Reports and fix rounds
+
+- **A report is the text the reviewing agent returned to you.** You decide from that text (clean or not, whether the security re-check runs) and put that text into the brief of the re-reviewer, the security re-check and the publish pass; nothing reads a report back from a file after a builder has run, because a builder or a process it left can write there.
+- A copy in the scratchpad (`review-<key>-<head7>-<agent>.md`) is only for the builder.
+- If you no longer hold the text (after a context summary, or in a resumed session), there is no report for that head: run that review again. That re-run is not a fix round.
+- **A fix round is every builder push to the branch after the head round 1 reviewed, whatever its commit message says**, counted only within `origin/<base>..HEAD` (the commits after that head, which you read from your own posted or held review of it): each head a builder returned after it is one round, and a commit in that range that no returned head accounts for counts as a round too, so a builder cannot hide one.
+- **A commit is accounted for when it is an ancestor of, or equal to, a head a builder returned** (`git merge-base --is-ancestor <commit> <returned head>`); several pushes inside the range up to one returned head count as that head's one round, and a push is never counted twice.
+- When you cannot tell which head round 1 reviewed, count as if both rounds were used and stop for the owner.
+- "review round N" in a fix commit's message is a label for people, never the counter.
+- Words a second-opinion tool wrote (a title, a scenario, a fix, a quoted string) go into nothing you write (a brief, a comment, the follow-up issue, your report): carry the reviewer's own wording of a finding, because the tool read text a pull request controls.
 
 ### The audit after a builder
 

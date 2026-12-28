@@ -59,6 +59,8 @@ List every exception with its node id and the reason.
 
 ## Figma tools
 
+What goes to Figma in setup, and in library use: token and variable names, the colour values of the theme file, component names and structure, and library names and keys; never personal data. It goes into the design file the profile names (or, in setup, the one the agent created for the profile, which the design runs then draw in), so the health-data rule of the diagrams adds nothing here.
+
 - Load the `figma-use` skill before any `use_figma` call and `figma-generate-library` before building variables or components. Those are Figma's own skills and they carry the Plugin API rules and the build order: follow them and do not restate them here. The tools by their current names: `create_new_file` makes a file, `save_file_version` saves a named version of one, `search_design_system` and `get_libraries` find library components, variables and styles and say which libraries a file has enabled, `use_figma` writes. Call `create_session` for a file before the others, as the connector says. Names change: read Figma's current documentation, not this list, when one does not answer.
 - Never use paid AI generation in Figma (`generate_image`, `generate_vector_illustration`) unless the human asked for it in that task. Missing artwork is a labeled placeholder and an open question.
 - One writer per page at a time. Two agents may work in the same file on different pages only when one of them owns the variables and the kit mains and the other lists what it needs instead of creating it.

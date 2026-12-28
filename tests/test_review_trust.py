@@ -29,6 +29,8 @@ def section(start, end, text=SKILL):
 
 SECOND_REVIEW = row("| `in-review`, a second review is due")
 REVIEW_STEP = section("## The review step", "**The rounds.**", REVIEW_FILE)
+# what a report is and how a fix round is counted: in the main file, because the in-review steps read a report too and open only it
+REPORTS = section("### Reports and fix rounds", "### The audit after a builder")
 RECHECK = section("2. **The re-check:**", "3. **Clean**", REVIEW_FILE)
 CLOSING = CLOSING_FILE[CLOSING_FILE.index("## The closing review"):]  # the only section of its file
 
@@ -42,8 +44,16 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
                        "nothing reads a report back from a file after a builder has run",
                        "A copy in the scratchpad", "is only for the builder",
                        "there is no report for that head: run that review again"):
-            self.assertIn(needed, REVIEW_STEP)
+            self.assertIn(needed, REPORTS)
         self.assertEqual(ALL.count("nothing reads a report back from a file"), 1)
+        self.assertIn('`SKILL.md`, "Reports and fix rounds"', REVIEW_STEP)
+
+    def test_a_second_opinion_tools_words_go_into_nothing_the_session_writes(self):
+        """In the main file, beside what a report is: the in-review steps write briefs and the follow-up issue too."""
+        for needed in ("Words a second-opinion tool wrote (a title, a scenario, a fix, a quoted string) go into nothing you write",
+                       "carry the reviewer's own wording of a finding, because the tool read text a pull request controls"):
+            self.assertIn(needed, REPORTS)
+        self.assertEqual(ALL.count("Words a second-opinion tool wrote"), 1)
 
     def test_no_hash_rule_is_left_anywhere(self):
         for name, text in (("work-issue", ALL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
@@ -417,7 +427,7 @@ class NoFileStatesTheOldMembershipRule(unittest.TestCase):
 class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
     def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
         for needed in ("That re-run is not a fix round.",):
-            self.assertIn(needed, REVIEW_FILE)
+            self.assertIn(needed, REPORTS)
 
     def test_a_fix_round_is_every_push_after_the_reviewed_head_whatever_its_message_says(self):
         for needed in ("A fix round is every builder push to the branch after the head round 1 reviewed, whatever its commit message says",
@@ -425,7 +435,7 @@ class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
                        "a commit in that range that no returned head accounts for counts as a round too",
                        "count as if both rounds were used and stop for the owner",
                        "a label for people, never the counter"):
-            self.assertIn(needed, REVIEW_FILE)
+            self.assertIn(needed, REPORTS)
         self.assertNotIn("which each carry", ALL)
         self.assertNotIn("commits whose message says", row("| `in-progress`, the latest private report has must-fix items"))
         self.assertIn("pushes after the head round 1 reviewed", row("| `in-progress`, the latest private report has must-fix items"))

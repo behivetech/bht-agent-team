@@ -12,10 +12,10 @@ Waiting on CI is the team's most expensive habit. Every rule here exists so a ch
 
 The defaults, the usage budget and the review checklist are in this file. The rest sit in the files below, with their group marks and reasons. Other files cite a section by its name: find the name here. A rule in a file you did not open is still a rule.
 
-- `release-train.md` holds "The release train". Read it when a change touches branches, the release pull request, versions, publishing, or what deploys where.
+- `release-train.md` holds "The release train". Read it for how a release moves: branches, the release pull request, versions and publishing, what deploys where, or `branches.flow` set to `release-train` or `main-only`.
 - `run-once.md` holds "Each check runs once, at one point in the flow", "Labels never start work they are not for" and "Pushes". Read it when you add, move or remove a workflow, a hook, a scanner step or a label trigger, and before you push to an open pull request.
 - `turbo-scoping.md` holds "Scope every check to what changed (Turborepo)" and "Gate expensive setup on the same selection". Read it when a hook or a CI step selects what to check, when `turbo.json` or a task's `inputs` change, and when a slow setup step is added.
-- `e2e.md` holds "e2e". Read it when an end-to-end trigger or suite selection changes, or the e2e harness does.
+- `e2e.md` holds "e2e". Read it for an end-to-end trigger, workflow or suite selection, whether e2e runs on a pull request, a release pull request or a schedule, and the e2e harness.
 - `toolchain-pins.md` holds "One pin for the toolchain". Read it when Node or the package manager is pinned or upgraded, or a version is hardcoded.
 
 Reviewing a change to workflows, hooks, `turbo.json`, `vercel.json` or the toolchain: read every file whose subject the diff touches, then walk "Reviewing a CI/CD change" below.
