@@ -7,7 +7,7 @@ the issue, then the rules that hold for all five steps. What the Codex script do
 held by running it, in test_scripts.py (ScanMode)."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -328,13 +328,13 @@ class E2eNone(unittest.TestCase):
         self.assertIn("With `e2e: none` (or no key) write none", text("agents/frontend.md"))
 
     def test_the_frontend_standards_ask_for_a_spec_only_with_an_e2e_step(self):
-        rule = line("skills/frontend-standards/SKILL.md", "- When the profile has an `e2e` step, every user flow")
+        rule = line("skills/frontend-standards/tests.md", "- When the profile has an `e2e` step, every user flow")
         for phrase in ["written for the tool `e2e.tool` names (Playwright when the key is missing)",
                        "a preview the owner deployed (`hosting.previewCommand` in the profile)",
                        "With `e2e: none`, or no `e2e` key, no spec is written and none is asked for",
                        "`e2e skipped: the profile names no end-to-end tool`"]:
             self.assertIn(phrase, rule, phrase)
-        self.assertNotIn("gets a Playwright spec", text("skills/frontend-standards/SKILL.md"))
+        self.assertNotIn("gets a Playwright spec", skill_text("skills/frontend-standards/SKILL.md"))
 
     def test_the_address_comes_from_the_profile_and_no_label_starts_e2e(self):
         self.assertIn("\"Ready for e2e\" means: run e2e-runner locally, or against a preview the owner deployed", text("skills/work-issue/e2e.md"))

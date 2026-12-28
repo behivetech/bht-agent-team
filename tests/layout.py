@@ -4,6 +4,7 @@ The tests were written when the repo root was the one plugin, and name files by 
 (`skills/seams/SKILL.md`, `scripts/codex-review.py`). `locate` maps such a path to the file's folder now.
 """
 import pathlib
+import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORE = ROOT / "plugins" / "bht-team"
@@ -32,3 +33,19 @@ def locate(rel):
     if first == "scripts" and rel.count("/") == 1:
         return script(rel.split("/", 1)[1])
     return ROOT / rel
+
+
+def skill_files(rel):
+    """The files of a skill, from its `skills/<name>/SKILL.md` path: the main file, then each subject file it lists
+    (a `name.md` in backticks that sits beside it), in the order the main file lists them."""
+    main = locate(rel)
+    named = []
+    for each in re.findall(r"`([a-z0-9-]+\.md)`", main.read_text()):
+        if each != "SKILL.md" and each not in named and (main.parent / each).is_file():
+            named.append(each)
+    return [main] + [main.parent / each for each in named]
+
+
+def skill_text(rel):
+    """A skill's whole text: the main file, then its subject files in the order the main file lists them."""
+    return "\n\n".join(each.read_text() for each in skill_files(rel))

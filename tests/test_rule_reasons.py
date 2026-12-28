@@ -10,7 +10,7 @@ import itertools, json, pathlib, re, unittest
 
 from test_profile_contract import changed, problems  # the repo's own check of a profile against the schema
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -53,7 +53,7 @@ SECTIONS = {
     PERF: {"A page loads only what it renders": "performance", "Every instance is a whole app": "performance",
            "Mobile WebKit is the bar": "performance", "Budgets live in CI": "performance", "The PR states the numbers": "performance"},
 }
-NO_RULES = {FRONT: ("Checklist before handing off UI",)}
+NO_RULES = {FRONT: ("Checklist before handing off UI", "Subject files")}  # the checklist and the list of subject files hold no rule of their own
 # Sections that carry out a rule stated elsewhere, or list the values of a key: the section gives the reason once.
 STEPS = {FRONT: ("Text with Lingui", "The repo's component source first", "Published components first", "When no published component fits")}
 # What the rules of each section belong to, in the order they are written. A rule with two entries has a part
@@ -91,8 +91,11 @@ RULES = {
 }
 
 
+SPLIT = (FRONT,)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
+
+
 def text(rel):
-    return locate(rel).read_text()
+    return skill_text(rel) if rel in SPLIT else locate(rel).read_text()
 
 
 def line(rel, start):
@@ -122,7 +125,10 @@ def reason(group):
 def sections(rel):
     """A file's `## ` sections: heading to text."""
     parts = re.split(r"^## (.+)$", text(rel), flags=re.M)
-    return dict(zip(parts[1::2], parts[2::2]))
+    found = {}
+    for heading, body in zip(parts[1::2], parts[2::2]):
+        found[heading] = found.get(heading, "") + body  # a section split across the files of a skill reads as one
+    return found
 
 
 def opening(body):

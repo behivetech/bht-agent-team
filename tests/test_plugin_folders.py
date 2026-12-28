@@ -226,7 +226,7 @@ class ThePluginsMeet(unittest.TestCase):
         # api.github.com: the GitHub seam through gh; registry.npmjs.org: the frontend's catalog search. The hooks reach none.
         hosts = json.loads((CORE / ".claude-plugin" / "plugin.json").read_text())["network"]["hosts"]
         self.assertEqual(hosts, ["api.github.com", "registry.npmjs.org"])
-        self.assertIn("registry.npmjs.org/-/v1/search", (CORE / "skills" / "frontend-standards" / "SKILL.md").read_text())
+        self.assertIn("registry.npmjs.org/-/v1/search", (CORE / "skills" / "frontend-standards" / "component-source.md").read_text())
         self.assertIn("make no network call", json.loads((CORE / "hooks" / "hooks.json").read_text())["description"])
 
     def test_every_grant_names_the_server_by_the_extras_plugin(self):

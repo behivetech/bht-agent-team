@@ -108,7 +108,7 @@ class CommandsLiveInOnePlace(unittest.TestCase):
     def test_the_two_calls_that_are_not_operations_are_in_the_reference_too(self):
         self.assertIn("## Not an operation: a component proposal", REFERENCE[1].read_text())
         self.assertIn("## Not an operation: the second opinion's own calls", REFERENCE[2].read_text())
-        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/SKILL.md"))
+        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/component-source.md"))
         # The App path's steps moved to a side file of the seams skill (#89); its citation moved with them.
         self.assertEqual(text("agents/reviewer.md").count("The second opinion's own calls"), 1)
         self.assertEqual(text("skills/seams/codex-app.md").count("The second opinion's own calls"), 1)

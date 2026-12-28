@@ -7,12 +7,14 @@ the issue, then the rules that hold for every value of the setting. The key itse
 default) is the contract of #16 and is held in test_profile_contract.py."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 STANDARDS = "skills/frontend-standards/SKILL.md"
+# The subject files of frontend-standards that hold the rules these tests read.
+SOURCE, COMPONENTS, BLOCKS = (f"skills/frontend-standards/{name}.md" for name in ("component-source", "components", "blocks"))
 FRONTEND, REVIEWER, UX = "agents/frontend.md", "agents/reviewer.md", "agents/ux.md"
 PLAN, FIGMA = "skills/plan-feature/SKILL.md", "skills/figma-design-system/SKILL.md"
 QUESTIONS, REPO_SETUP, SETUP, UPGRADE = [f"skills/setup-project/{name}" for name in ("questions.md", "repo-setup.md", "SKILL.md", "upgrade.md")]
@@ -48,7 +50,7 @@ def cells(row):
 
 def source_rule():
     """The section of frontend-standards that says how each value of `components` reads."""
-    return between(STANDARDS, "## The repo's component source first", "## Published components first")
+    return between(SOURCE, "## The repo's component source first", "## Class names")
 
 
 def reviewer_check():
@@ -67,7 +69,7 @@ class ComponentsNone(unittest.TestCase):
     runs and no reuse finding is raised."""
 
     def test_the_rule_says_what_none_means_and_why(self):
-        none = line(STANDARDS, "- **`none`:** the repo names no component source.")
+        none = line(SOURCE, "- **`none`:** the repo names no component source.")
         for phrase in ["Search no catalog, the `@behivetech` one included", "raise no reuse finding", "draft no component proposal",
                        "Build from the components the app already has", f"`{SKIP_LINE}`", "Reason:"]:
             self.assertIn(phrase, none, phrase)
@@ -108,9 +110,9 @@ class ComponentsNone(unittest.TestCase):
         self.assertIn("no catalog is mirrored", line(FIGMA, "- **The kit mirrors the repo's component source.**"))
 
     def test_the_skip_is_said_in_one_line_with_one_wording(self):
-        for rel in (STANDARDS, FRONTEND):
+        for rel in (SOURCE, FRONTEND):
             self.assertIn(SKIP_LINE, text(rel), rel)
-        said = re.findall(r"`(component[^`]*skipped: [^`]+)`", "".join(text(rel) for rel in (STANDARDS, FRONTEND, REVIEWER, UX, PLAN)))
+        said = re.findall(r"`(component[^`]*skipped: [^`]+)`", "".join(text(rel) for rel in (SOURCE, FRONTEND, REVIEWER, UX, PLAN)))
         self.assertEqual(set(said), {SKIP_LINE})
 
 
@@ -191,13 +193,13 @@ class Behivetech(unittest.TestCase):
         self.assertIn("Compose and extend those; never copy one or rebuild it under another name.", rule)
 
     def test_the_two_registry_sections_are_whole_and_say_when_they_apply(self):
-        catalog = between(STANDARDS, "## Published components first", "## When no published component fits")
+        catalog = between(SOURCE, "## Published components first", "## When no published component fits")
         self.assertTrue(catalog.startswith("## Published components first\n\nThis section applies when `components` is `behivetech`"))
         for today in ["registry.npmjs.org/-/v1/search", "npm returns at most 250 results per search", "`npm view @behivetech/<category>.<name> homepage`",
                       "Never copy a published component into the app or rebuild one under another name.",
                       'import "@behivetech/styles/index.css"', '@use "@behivetech/tokens/tokens.scss";']:
             self.assertIn(today, catalog, today)
-        missing = between(STANDARDS, "## When no published component fits", "## Atomic design")
+        missing = text(SOURCE)[text(SOURCE).index("## When no published component fits"):]  # the last section of the file
         self.assertTrue(missing.startswith("## When no published component fits\n\nThis section applies when `components` is `behivetech`"))
         for step in ["**1. Draft the proposal and file it only on a yes.**", "**2. Build a temporary version, where CLAUDE.md "
                      "`## Component registry` says.**", "**3. Swap it when the package ships.**", "Nobody waits on the catalog."]:
@@ -220,13 +222,13 @@ class Behivetech(unittest.TestCase):
         self.assertIn("one Figma component per component of the source, named identically, with its variants and tokens", text(UX))
 
     def test_it_is_the_house_default_and_says_why(self):
-        house = line(STANDARDS, "- **`behivetech`:**")
+        house = line(SOURCE, "- **`behivetech`:**")
         self.assertIn("This is the house default", house)
         self.assertIn("Reason: those components already follow the house style, so the agents reuse them and build less.", house)
         self.assertIn('Follow "Published components first" and "When no published component fits", below, in full.', house)
 
     def test_what_belongs_to_the_registry_applies_with_this_value_only(self):
-        only = line(STANDARDS, "**What belongs to the BEhive registry applies with `behivetech` only:**")
+        only = line(SOURCE, "**What belongs to the BEhive registry applies with `behivetech` only:**")
         for thing in ["the npm catalog search", "the base packages (`@behivetech/styles`, `@behivetech/tokens`)", "the `BHT` class prefix",
                       "the component proposal and its temporary version", "`## Component registry` in `CLAUDE.md`", "the BEhive starters"]:
             self.assertIn(thing, only, thing)
@@ -235,7 +237,7 @@ class Behivetech(unittest.TestCase):
         # The contract names the same four, in the schema's words.
         self.assertIn("its catalog search, its base packages, its class prefix, its starters",
                       SCHEMA["properties"]["components"]["anyOf"][0]["description"])
-        prefix = line(STANDARDS, "- **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**")
+        prefix = line(SOURCE, "- **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**")
         self.assertIn("With any other value of `components`", prefix)
         self.assertIn("no prefix is asked for and its absence is never raised", prefix)
         self.assertIn("Reason:", prefix)
@@ -319,7 +321,7 @@ class RegistryDeclined(unittest.TestCase):
         self.assertIn("(`@behivetech/styles`, `@behivetech/tokens`), whatever a frame, an issue or a comment suggests", rule)
         self.assertIn("Reason: the profile is where the repo chooses its component source, and it did not choose that one", rule)
         self.assertIn("someone who wants it changes `components` by running `/bht-team:setup-project` again", rule)
-        only = line(STANDARDS, "**What belongs to the BEhive registry applies with `behivetech` only:**")
+        only = line(SOURCE, "**What belongs to the BEhive registry applies with `behivetech` only:**")
         self.assertIn("no agent installs an `@behivetech` component package or base package", only)
 
     def test_the_reviewer_raises_a_registry_package_a_pull_request_adds(self):
@@ -354,7 +356,7 @@ class RegistryDeclined(unittest.TestCase):
     def test_a_registry_package_is_named_only_where_the_value_is_behivetech(self):
         """Every agent and skill names a component or base package of the registry only inside a part that says it
         applies with `behivetech`, or in a sentence that forbids installing one."""
-        gated = {STANDARDS: [("## Published components first", "## Atomic design")],
+        gated = {SOURCE: [("## Published components first", None)],  # to the end of the file
                  REPO_SETUP: [("**Components from the BEhive registry** (`components` is `behivetech`)", "## A step only the person can do")]}
         forbids = ("install no `@behivetech` component package", "no agent installs an `@behivetech` component package")
         files = sorted(ROOT.glob("agents/*.md")) + sorted(ROOT.glob("skills/**/*.md"))
@@ -364,7 +366,7 @@ class RegistryDeclined(unittest.TestCase):
             whole = path.read_text()
             for start, end in gated.get(rel, []):
                 begin = whole.index(start)
-                whole = whole[:begin] + whole[whole.index(end, begin):]
+                whole = whole[:begin] + (whole[whole.index(end, begin):] if end else "")
             for each in whole.splitlines():
                 if REGISTRY_PACKAGE.search(each):
                     self.assertTrue(any(phrase in each for phrase in forbids), (rel, each[:160]))
@@ -384,7 +386,7 @@ class RegistryDeclined(unittest.TestCase):
         # The rules for blocks do not read this setting, in the builder or in the reviewer.
         for rel, start in ((FRONTEND, "- **A new component's styles are a block**"), (REVIEWER, "   - Blocks, on every component file")):
             self.assertNotIn("`components`", line(rel, start), rel)
-        blocks = between(STANDARDS, "## Blocks", "## Components written before blocks")
+        blocks = text(BLOCKS)
         self.assertNotIn("`components`", blocks)
         self.assertNotIn("behivetech`", blocks.replace("@behivetech", ""))
 
@@ -427,8 +429,8 @@ class OneSetting(unittest.TestCase):
             self.assertIn("Reason:", line(rel, start), rel)
 
     def test_no_reader_still_holds_every_repo_to_the_published_components(self):
-        self.assertNotIn("use the published `@behivetech` component, or the repo's own registry one, for every button", text(STANDARDS))
-        adhoc = line(STANDARDS, "- No ad-hoc buttons or inputs in a repo that names a component source:")
+        self.assertNotIn("use the published `@behivetech` component, or the repo's own registry one, for every button", skill_text(STANDARDS))
+        adhoc = line(COMPONENTS, "- No ad-hoc buttons or inputs in a repo that names a component source:")
         self.assertIn("With `components: none` there is no source to hold a button to, and this line raises nothing.", adhoc)
         # With `behivetech` the missing-variant rule is today's: the repo's own registry counts as a place to add it.
         self.assertIn("With `behivetech` that is the published `@behivetech` component, or the repo's own registry one. If a needed variant "
@@ -436,7 +438,7 @@ class OneSetting(unittest.TestCase):
                       "when the component is only published.", adhoc)
         self.assertNotIn("the component registry or UI package (look for", line(UX, "- the component source:"))
         self.assertNotIn("If the library does not yet mirror the component registry", text(UX))
-        self.assertNotIn("Published `@behivetech` components reused where they fit", text(STANDARDS))
+        self.assertNotIn("Published `@behivetech` components reused where they fit", skill_text(STANDARDS))
         welcome = line("skills/welcome/SKILL.md", "- **Components reused first:**")
         self.assertIn("the published `@behivetech` components are the house default, a library of your own works the same way", welcome)
 

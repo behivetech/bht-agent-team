@@ -155,7 +155,8 @@ class RepoCommands(unittest.TestCase):
         # Every file that still names either word, with why. A new mention in another file, or of another kind, fails here.
         self.assertEqual(kinds, {
             "skills/turborepo/SKILL.md": {"tool's own skill"},
-            "skills/frontend-standards/SKILL.md": {"reasoned suggestion"},
+            "skills/frontend-standards/component-source.md": {"reasoned suggestion"},
+            "skills/frontend-standards/legacy-styles.md": {"reasoned suggestion"},
             "skills/setup-project/questions.md": {"reasoned suggestion"},
             "skills/setup-project/repo-setup.md": {"reasoned suggestion", "every manager named"},
             "skills/setup-project/SKILL.md": {"every manager named"},
@@ -236,7 +237,7 @@ class RepoCommands(unittest.TestCase):
             for key in re.findall(r"`hosting\.([A-Za-z0-9]+)`", text(rel)):
                 self.assertIn(key, hosting, rel)
         # Where a skill named a deploy script, it now names the profile's key for it.
-        for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/SKILL.md"):  # the e2e rules of work-issue live in e2e.md
+        for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/tests.md"):  # the e2e rules live in e2e.md and in tests.md
             self.assertIn("a preview the owner deployed (`hosting.previewCommand` in the profile)", text(rel), rel)
         self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/SKILL.md"))
 

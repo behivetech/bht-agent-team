@@ -1475,10 +1475,11 @@ class ComponentsFirst(unittest.TestCase):
         return locate(rel).read_text()
 
     def test_frontend_standards_has_the_catalog_and_atomic_sections(self):
-        t = self.text("skills/frontend-standards/SKILL.md")
-        catalog = t[t.index("## Published components first"):t.index("## Atomic design")]
+        t = self.text("skills/frontend-standards/component-source.md")
+        catalog = t[t.index("## Published components first"):t.index("## When no published component fits")]
         self.assertIn("registry.npmjs.org/-/v1/search", catalog)
-        atomic = t[t.index("## Atomic design"):t.index("## Tests")]
+        t = self.text("skills/frontend-standards/components.md")
+        atomic = t[t.index("## Atomic design"):]  # the last section of the file
         for level in ["Atom", "Molecule", "Organism", "Template", "Page"]:
             self.assertIn(f"| {level} |", atomic, level)
         for example in ["atoms.button", "molecules.empty-state", "organisms.site-header", "templates.page"]:
@@ -1617,8 +1618,8 @@ class ComponentProposals(unittest.TestCase):
         return locate(rel).read_text()
 
     def section(self):
-        t = self.text("skills/frontend-standards/SKILL.md")
-        return t[t.index("## When no published component fits"):t.index("## Atomic design")]
+        t = self.text("skills/frontend-standards/component-source.md")
+        return t[t.index("## When no published component fits"):]  # the last section of the file
 
     def test_the_proposal_template_has_every_field_and_the_label(self):
         t = self.text(".github/ISSUE_TEMPLATE/component-proposal.yml")
@@ -1740,7 +1741,7 @@ class GeneratorsFirst(unittest.TestCase):
                 self.assertIn(phrase, t, (rel, phrase))
         pm = self.text("agents/pm.md")
         self.assertIn("names the generator that scaffolds it", pm)
-        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/components.md"]:
             t = self.text(rel)
             self.assertIn("then extends a generator or adds one" if rel == "agents/pm.md" else "then extend a generator or add one", t, rel)
             for old in ["stop and ask the owner", "stop and say so in your return: name what you were about to create", "never write a new generator", "Never write a new generator", "The owner decides; never write"]:
@@ -1758,7 +1759,7 @@ class GeneratorsFirst(unittest.TestCase):
         for phrase in ["Never run the generator command with no generator named", "Never rename or move a generated file",
                        "copy an existing package", "`create-bht-component-registry`", "`create-bht-app`"]:
             self.assertIn(phrase, section, phrase)
-        self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/SKILL.md"))
+        self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/components.md"))
 
     def test_setup_offers_the_matching_starter_with_an_explanation(self):
         t = self.text("skills/setup-project/questions.md")
@@ -1775,9 +1776,18 @@ class BlocksAndLingui(unittest.TestCase):
     def text(self, rel):
         return locate(rel).read_text()
 
+    HOMES = {"## Class names": STANDARDS, "## Blocks": "skills/frontend-standards/blocks.md",
+             "## Components written before blocks": "skills/frontend-standards/legacy-styles.md",
+             "## Text with Lingui": "skills/frontend-standards/lingui.md"}  # the file of the skill that holds each section
+
     def section(self, start, end):
-        t = self.text(self.STANDARDS)
-        return t[t.index(start):t.index(end)]
+        """The section that starts at `start`, read in the file that holds it, up to `end` or the next section."""
+        t = self.text(self.HOMES[start])
+        begin = t.index(start) + len(start)
+        stop = t.find(end, begin)
+        if stop == -1:  # the section after it sits in another file, so this one ends at the next heading of its own
+            stop = t.find("\n## ", begin)
+        return t[t.index(start):stop if stop != -1 else len(t)]
 
     def line(self, rel, marker):
         return next(l for l in self.text(rel).splitlines() if marker in l)
@@ -1789,13 +1799,13 @@ class BlocksAndLingui(unittest.TestCase):
         note = self.section("## Components written before blocks", "## Stylesheets")
         self.assertIn("`getClassName`", note)
         self.assertIn("`block convert <name>.module.scss`", note)
-        catalog = self.line(self.STANDARDS, "The catalog's other categories map onto the levels")
+        catalog = self.line("skills/frontend-standards/components.md", "The catalog's other categories map onto the levels")
         # The only places an old name may stand: the conversion note, the reviewer's check that tells old
         # components from new ones, and the list of catalog packages that are not components.
         example = '    "i18n": "react-intl"\n'
         allowed = {"react-intl": {"skills/setup-project/upgrade.md": example},  # a value in the upgrade example, not a rule
-                   "getClassName": {self.STANDARDS: note, "agents/reviewer.md": self.blocks_check()},
-                   "get-class-name": {self.STANDARDS: catalog}}
+                   "getClassName": {self.HOMES["## Components written before blocks"]: note, "agents/reviewer.md": self.blocks_check()},
+                   "get-class-name": {"skills/frontend-standards/components.md": catalog}}
         for folder in ["skills", "agents"]:
             for path in sorted((REPO_ROOT / folder).rglob("*.md")):
                 rel = str(path.relative_to(REPO_ROOT))

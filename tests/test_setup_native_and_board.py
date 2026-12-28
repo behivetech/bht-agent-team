@@ -8,7 +8,7 @@ from layout import CORE
 TEXT = {name: (CORE / path).read_text() for name, path in {
     "setup": "skills/setup-project/SKILL.md", "questions": "skills/setup-project/questions.md",
     "repo": "skills/setup-project/repo-setup.md", "welcome": "skills/welcome/SKILL.md",
-    "front": "skills/frontend-standards/SKILL.md", "reviewer": "agents/reviewer.md",
+    "front": "skills/frontend-standards/SKILL.md", "blocks": "skills/frontend-standards/blocks.md", "reviewer": "agents/reviewer.md",
     "template": "templates/CLAUDE.md.template", "tools": "skills/setup-guides/guides/dev-tools.md",
     "schema": "templates/bht-profile.schema.json", "guide": "templates/bht-profile.md.template",
 }.items()}
@@ -65,7 +65,7 @@ class ReactNative(unittest.TestCase):
         self.assertIn(STYLING, (CORE.parent.parent / "README.md").read_text())
 
     def test_the_skill_shows_the_native_twin_from_the_installed_package(self):
-        front = TEXT["front"]
+        front = TEXT["blocks"]
         for needed in ['from "@behivetech/blocks.core/native"', "status-chip.native.tsx", "{ style, styles }", 'from "./status-chip.block.native"', 'from "./status-chip.block.web"',
                        "the web `useBlock` refuses `style`"]:
             self.assertIn(needed, front, needed)
@@ -78,13 +78,13 @@ class ReactNative(unittest.TestCase):
         self.assertIn("React Native is not the web", TEXT["reviewer"])
 
     def test_the_skill_says_how_a_stock_expo_app_meets_the_module_requirement(self):
-        front = TEXT["front"]
+        front = TEXT["blocks"]
         for needed in ["could not run the file", "its own `package.json` of `{ \"type\": \"module\" }`", "every CommonJS config file needs the `.cjs` name",
                        "renaming it is the owner's step", "run the app once after adding the folder"]:
             self.assertIn(needed, front, needed)
 
     def test_a_native_only_app_writes_a_plain_tsx_because_tsc_cannot_resolve_a_lone_native_tsx(self):
-        self.assertIn("fails with TS2307 where only the `.native.tsx` does", TEXT["front"])
+        self.assertIn("fails with TS2307 where only the `.native.tsx` does", TEXT["blocks"])
         self.assertIn("never a `.native.tsx` alone", (CORE / "agents/frontend.md").read_text())
 
     def test_the_title_rule_is_split_between_the_firm_outline_and_the_code_shape_convention(self):

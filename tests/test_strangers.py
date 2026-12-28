@@ -7,7 +7,7 @@ statements agreeing, and each skill's description saying what it is for and when
 criterion (a stranger's repo taken from plan to an open pull request) is a walk, recorded in the PR body."""
 import json, os, pathlib, re, subprocess, tempfile, unittest
 
-from layout import CORE, EXTRAS, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, script as find_script, skill_text  # noqa: E402
 
 # Every file an agent reads as instructions: both plugins' skills and agents, and the core's templates.
 RULE_FILES = sorted(
@@ -87,7 +87,7 @@ class NoLeftoversInRuleText(unittest.TestCase):
         self.assertNotIn("BHT__", lessons)
         self.assertNotIn("our own PRs", lessons)
         self.assertIn("it is never a file of the repo under review", lessons)
-        generators = next(l for l in (CORE / "skills/frontend-standards/SKILL.md").read_text().splitlines() if l.startswith("- **A new component is generated"))
+        generators = next(l for l in (CORE / "skills/frontend-standards/components.md").read_text().splitlines() if l.startswith("- **A new component is generated"))
         self.assertNotIn("Every registry repo ships plop generators", generators)
         self.assertIn("for example, a registry made from the house starter", generators)
         self.assertIn("A repo whose profile lists no generator for components is asked for none", generators)
@@ -242,15 +242,15 @@ class AStrangersRepo(unittest.TestCase):
     """The behaviour the paper walk of a stranger's repo (criterion 4) changed, each held where it is written."""
 
     def test_an_older_component_without_getclassname_keeps_its_own_way_in_every_place_that_reads_styles(self):
-        note = core("skills/frontend-standards/SKILL.md")
+        note = core("skills/frontend-standards/legacy-styles.md")
         note = note[note.index("## Components written before blocks"):note.index("## Stylesheets")]
         for phrase in ["**What \"its own way\" covers for a component that never had a `getClassName` call**", "how it builds its classes, the shape of its stylesheet, and the values that stylesheet already uses",
                        "they do not apply to such a component", "uses the repo's design tokens where the repo has them",
                        "Accessibility holds whatever its way, contrast included, in every repo", "A component the change adds is still a block while `styling` is on"]:
             self.assertIn(phrase, note, phrase)
         places = {
-            "frontend-standards, Stylesheets": line_starting("skills/frontend-standards/SKILL.md", "These are for the BEM `.module.scss`"),
-            "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/SKILL.md", "- **Fix what you open.**"),
+            "frontend-standards, Stylesheets": line_starting("skills/frontend-standards/legacy-styles.md", "These are for the BEM `.module.scss`"),
+            "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/legacy-styles.md", "- **Fix what you open.**"),
             "frontend-standards, tokens": line_starting("skills/frontend-standards/SKILL.md", "- **Colors only through design tokens**"),
             "frontend agent": line_starting("agents/frontend.md", "- A component written before blocks keeps its own way"),
             "reviewer, Blocks": line_starting("agents/reviewer.md", "- Blocks, on every component file"),
@@ -266,14 +266,14 @@ class AStrangersRepo(unittest.TestCase):
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             for phrase in KIND:
                 self.assertIn(phrase, core(rel), (rel, phrase))
-        self.assertIn("Where the repo has generators for components and none fits", core("skills/frontend-standards/SKILL.md"))
+        self.assertIn("Where the repo has generators for components and none fits", core("skills/frontend-standards/components.md"))
         item_10 = line_starting("agents/reviewer.md", "10. **Generators**")
         self.assertIn("A repo with no generator for that kind gets no finding here at all", item_10)
         self.assertNotIn("When no generator fits the thing added, the PR body", item_10)
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             self.assertNotIn("When no generator fits, stop", core(rel), rel)
         for rel in ["skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
-            text = core(rel)
+            text = skill_text(rel) if rel == "skills/frontend-standards/SKILL.md" else core(rel)  # the whole skill, not only its main file
             for old in ["none fits, stop", "none fits, tell the owner only", "Never write a new generator", "only the owner can set"]:
                 self.assertNotIn(old, text, (rel, old))
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md"]:
@@ -297,7 +297,7 @@ class AStrangersRepo(unittest.TestCase):
         self.assertEqual({n for n in names if n != n.lower()}, set(), "a component file name that is not kebab-case")
 
     def test_the_block_example_imports_the_module_the_builder_wrote_for_the_platform(self):
-        text = core("skills/frontend-standards/SKILL.md")
+        text = core("skills/frontend-standards/blocks.md")
         self.assertIn('import { statusChip } from "./status-chip.block.web";', text)
         self.assertIn('import { statusChip } from "./status-chip.block.native";', text)
         self.assertNotIn('from "./status-chip.block";', text)
