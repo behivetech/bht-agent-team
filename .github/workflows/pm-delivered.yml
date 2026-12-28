@@ -9,9 +9,11 @@
 #
 # This is this repository's own setup. The plugin does not install it for anyone.
 #
-# Off until the owner turns it on: the job runs only while the repository variable PM_DELIVERED is `on`,
-# so no run binds the Environment `pm-ateam` before the owner created it with its deployment branch rule
-# (`main` only) and its secret PM_TOKEN_ATEAM.
+# Off until the owner turns it on: the job runs only while the repository variable PM_DELIVERED is `on`.
+# The owner first creates the Environment `pm-ateam` (or checks that an existing one has exactly one
+# deployment branch rule, `main`) and adds its secret PM_TOKEN_ATEAM. The variable does not guard the
+# Environment: a copy of this file on another branch could create it empty before then, so the
+# deployment branch rule is what keeps the secret to `main`. docs/pm-delivered.md says what stays open.
 name: pm-delivered
 
 on:
@@ -37,7 +39,7 @@ jobs:
     environment: pm-ateam
     permissions:
       contents: read # the checkout of the pushed commit
-      pull-requests: read # the one GraphQL read of the merged pull request
+      pull-requests: read # the GraphQL read of the merged pull request and the REST read of the commit's pull requests
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

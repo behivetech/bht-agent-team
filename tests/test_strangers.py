@@ -280,6 +280,11 @@ class AStrangersRepo(unittest.TestCase):
             self.assertIn("extend a generator or add one", core(rel), rel)
         self.assertIn("then extend a generator or add one and use it; do not stop and wait", core("skills/coding-standards/SKILL.md"))
         self.assertIn("the PR must carry the generator extended or added for it", line_starting("agents/reviewer.md", "10. **Generators**"))
+        # A copied package was banned outright before this story, and still is, in the skill as in the agents and the reviewer.
+        self.assertIn("Never hand-build the skeleton or copy an existing package as a starting point. Reason:", core("skills/coding-standards/SKILL.md"))
+        self.assertNotIn("where a generator should carry it", core("skills/coding-standards/SKILL.md"))
+        self.assertIn("a new package that is a copy of an existing one", line_starting("agents/reviewer.md", "10. **Generators**"))
+        self.assertIn("A thing of a kind the repo has generators for, added with no generator extended or added for it, is must-fix, like the hand-built skeleton above; the missing note in the PR body stays a should-fix.", line_starting("agents/reviewer.md", "10. **Generators**"))
 
     def test_a_new_component_file_is_kebab_case_and_an_existing_convention_wins(self):
         rule = line_starting("skills/coding-standards/SKILL.md", "- Files:")
@@ -298,13 +303,21 @@ class AStrangersRepo(unittest.TestCase):
         self.assertNotIn('from "./status-chip.block";', text)
         self.assertIn("`block build` writes `<name>.block.css`, `<name>.block.web.ts` and `<name>.block.native.ts` beside every `<name>.block.ts`", text)
         self.assertIn("(`definition-in-renderer`)", text)
+        # The reviewer checks the same two things the builder writes and a renderer imports (item 9, Blocks).
+        blocks = next(l for l in core("agents/reviewer.md").splitlines() if l.strip().startswith("- Blocks,"))
+        self.assertIn("(`<name>.block.css`, `<name>.block.web.ts`, and `<name>.block.native.ts` unless the package's `package.json` sets", blocks)
+        self.assertIn("a renderer the diff adds or edits that imports the definition itself, `./<name>.block`, in any form", blocks)
+        self.assertIn("where it imports `./<name>.block.web`, or `./<name>.block.native` in a native file (`block lint` names it `definition-in-renderer`)", blocks)
 
     def test_a_workaround_is_said_undone_and_its_cause_fixed_or_asked_once(self):
         text = core("skills/coding-standards/SKILL.md")
         section = text[text.index("## Workarounds"):]
         for phrase in ["**In every repo:**", "**Reason:**", "what you worked around and why", "Then undo the workaround",
-                       "fix the cause in the same task, or raise the cause as one clear ask to the owner"]:
+                       "fix the cause in the same task, or raise the cause as one clear ask to the owner",
+                       "a hook's refusal, a missing permission, a refused operation, a failing check or scanner and a firm rule are never gone around, not even for a while; stop and report (seams, rule 3)",
+                       '"Do not fix unrelated files" (Existing code, above) still holds']:
             self.assertIn(phrase, section, phrase)
+        self.assertIn("A failure is never worked around", core("skills/seams/SKILL.md"))
         self.assertEqual(sum(1 for rel in ["agents/frontend.md", "agents/backend.md", "agents/reviewer.md", "skills/work-issue/SKILL.md"] if "undo the workaround" in core(rel)), 0)
 
     def test_the_follow_up_issue_is_a_story_that_planning_says_is_one_pr(self):

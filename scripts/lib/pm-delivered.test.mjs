@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ACTIVITY_CAP,
   COMMENT_CAP,
   GITHUB_BASE,
   markDelivered,
@@ -40,6 +41,33 @@ const item = (extra = {}) => ({
   comments: [],
   ...extra,
 });
+const COMMENT_AT = "2026-12-24T10:00:05Z";
+/** This pull request's comment as pm lists it, with its time. */
+const posted = (extra = {}) => ({
+  body_md: `${LINE}\n\nPull request #7`,
+  authored_at: COMMENT_AT,
+  ...extra,
+});
+const commentRow = {
+  action: "comment.added",
+  occurred_at: COMMENT_AT,
+  before: null,
+  after: null,
+};
+/** An activity row that changed the item's status, at the given time. */
+const statusRow = (at) => ({
+  action: "item.updated",
+  occurred_at: at,
+  before: { status_id: "s-old" },
+  after: { status_id: "s-new" },
+});
+/** An item that already has this pull request's comment, with activity that shows no status change since. */
+const commented = (extra = {}) =>
+  item({
+    comments: [posted()],
+    activity: [commentRow, statusRow("2026-12-24T09:00:00Z")],
+    ...extra,
+  });
 const project = () => ({
   statuses: [
     { id: "s-review", name: "In review", category: "review" },
@@ -81,6 +109,7 @@ const harness = (routes = {}) => {
       method: options.method,
       path,
       headers: options.headers,
+      redirect: options.redirect,
       body: options.body === undefined ? undefined : JSON.parse(options.body),
       timeout: options.signal instanceof AbortSignal,
     };
@@ -125,11 +154,26 @@ const pmCalls = (h) =>
   h.calls.filter((call) => call.host === new URL(PM_BASE).host);
 
 describe("with no token", () => {
-  it("does nothing, says so, and makes no request", async () => {
+  it("fails, names the secret and the Environment, and makes no request", async () => {
+    for (const PM_TOKEN_ATEAM of ["", "   ", undefined]) {
+      const h = harness();
+      assert.equal(await h.run({ PM_TOKEN_ATEAM }), 1);
+      assert.equal(h.printed.length, 1);
+      assert.match(h.printed[0], /no-token/u);
+      assert.match(h.printed[0], /PM_TOKEN_ATEAM/u);
+      assert.match(h.printed[0], /Environment pm-ateam/u);
+      assert.equal(h.calls.length, 0);
+    }
+  });
+});
+
+describe("redirects", () => {
+  it("are an error on every request, to pm and to GitHub", async () => {
     const h = harness();
-    assert.equal(await h.run({ PM_TOKEN_ATEAM: "" }), 0);
-    assert.deepEqual(h.printed, ["pm-delivered: nothing done: no token"]);
-    assert.equal(h.calls.length, 0);
+    await h.run();
+    assert.ok(h.calls.some((call) => call.host === new URL(PM_BASE).host));
+    assert.ok(h.calls.some((call) => call.host === new URL(GITHUB_BASE).host));
+    assert.ok(h.calls.every((call) => call.redirect === "error"));
   });
 });
 
@@ -317,7 +361,9 @@ describe("writing to pm", () => {
   it("writes no second comment when the first line is there, and still moves the item", async () => {
     const h = harness({
       "GET /items/ATEAM-9": {
-        data: item({ comments: [{ body_md: `${LINE}\n\nPull request #7: x` }] }),
+        data: commented({
+          comments: [posted({ body_md: `${LINE}\n\nPull request #7: x` })],
+        }),
       },
     });
     await h.run();
@@ -333,14 +379,113 @@ describe("writing to pm", () => {
     assert.equal(commentCalls(first).length, 1);
     const second = harness({
       "GET /items/ATEAM-9": {
-        data: item({
-          comments: [{ body_md: commentCalls(first)[0].body.body_md }],
+        data: commented({
+          comments: [
+            posted({ body_md: commentCalls(first)[0].body.body_md }),
+          ],
         }),
       },
     });
     assert.equal(await second.run(), 0);
     assert.equal(commentCalls(second).length, 0);
     assert.equal(bulkCalls(second).length, 1);
+  });
+
+  describe("an item that already has this pull request's comment", () => {
+    const left = (data) => harness({ "GET /items/ATEAM-9": { data } });
+
+    it("is left alone, with a fixed reason, when its status changed after the comment (reopened on purpose)", async () => {
+      for (const at of ["2026-12-24T10:30:00Z", COMMENT_AT]) {
+        const h = left(
+          commented({
+            activity: [statusRow(at), commentRow],
+            status_category: "active",
+          }),
+        );
+        assert.equal(await h.run(), 0, at);
+        assert.equal(h.writes().length, 0, at);
+        assert.match(h.printed.join("\n"), /pm-reopened-since-comment/u, at);
+      }
+    });
+
+    it("is left alone when the change row has an unreadable time or the camel-case key", async () => {
+      for (const row of [
+        { ...statusRow("x"), occurred_at: "not a time" },
+        { ...statusRow(COMMENT_AT), before: {}, after: { statusId: "s" } },
+      ]) {
+        const h = left(commented({ activity: [row, commentRow] }));
+        assert.equal(await h.run(), 0);
+        assert.equal(h.writes().length, 0);
+        assert.match(h.printed.join("\n"), /pm-reopened-since-comment/u);
+      }
+    });
+
+    it("moves when only labels or other fields changed since the comment", async () => {
+      const h = left(
+        commented({
+          activity: [
+            {
+              action: "labels.set",
+              occurred_at: "2026-12-24T11:00:00Z",
+              after: { added: ["l1"] },
+              before: { removed: [] },
+            },
+            {
+              action: "item.updated",
+              occurred_at: "2026-12-24T11:00:00Z",
+              before: { title: "a" },
+              after: { title: "b" },
+            },
+            commentRow,
+          ],
+        }),
+      );
+      assert.equal(await h.run(), 0);
+      assert.equal(bulkCalls(h).length, 1);
+    });
+
+    it("is left alone, with a fixed reason, when its activity cannot settle it", async () => {
+      const full = Array.from({ length: ACTIVITY_CAP }, () => ({
+        action: "comment.added",
+        occurred_at: "2026-12-24T12:00:00Z",
+      }));
+      for (const [name, data] of Object.entries({
+        "a list cut short": commented({ activity: full }),
+        "no activity list": commented({ activity: undefined }),
+        "a comment with no time": commented({
+          comments: [posted({ authored_at: undefined })],
+        }),
+        "a comment with an unreadable time": commented({
+          comments: [posted({ authored_at: "soon" })],
+        }),
+      })) {
+        const h = left(data);
+        assert.equal(await h.run(), 0, name);
+        assert.equal(h.writes().length, 0, name);
+        assert.match(h.printed.join("\n"), /pm-activity-unclear/u, name);
+      }
+    });
+
+    it("moves when a full activity list still reaches back before the comment", async () => {
+      const full = Array.from({ length: ACTIVITY_CAP }, (_, index) => ({
+        action: "comment.added",
+        occurred_at: index === ACTIVITY_CAP - 1 ? "2026-12-24T09:00:00Z" : "2026-12-24T12:00:00Z",
+      }));
+      const h = left(commented({ activity: full }));
+      assert.equal(await h.run(), 0);
+      assert.equal(bulkCalls(h).length, 1);
+    });
+
+    it("reads the earliest of two copies of the comment", async () => {
+      const h = left(
+        commented({
+          comments: [posted({ authored_at: "2026-12-24T11:00:00Z" }), posted()],
+          activity: [statusRow("2026-12-24T10:30:00Z"), commentRow],
+        }),
+      );
+      assert.equal(await h.run(), 0);
+      assert.equal(h.writes().length, 0);
+    });
   });
 
   it("a second run on a Done item with its comment changes nothing", async () => {
@@ -360,7 +505,7 @@ describe("writing to pm", () => {
     const filler = Array.from({ length: COMMENT_CAP - 1 }, () => ({
       body_md: "x",
     }));
-    const withLine = [...filler, { body_md: LINE }];
+    const withLine = [...filler, posted({ body_md: LINE })];
 
     it("with the line and a Done item does nothing and exits 0", async () => {
       const h = harness({
@@ -374,7 +519,7 @@ describe("writing to pm", () => {
 
     it("with the line and an item not yet moved moves it without a second comment", async () => {
       const h = harness({
-        "GET /items/ATEAM-9": { data: item({ comments: withLine }) },
+        "GET /items/ATEAM-9": { data: commented({ comments: withLine }) },
       });
       assert.equal(await h.run(), 0);
       assert.equal(commentCalls(h).length, 0);
@@ -504,11 +649,18 @@ describe("a body edited after the merge", () => {
   });
 
   it("acts as before on an edit made before the merge, or none", async () => {
-    for (const lastEditedAt of ["2026-12-24T09:59:59Z", MERGED_AT, null]) {
+    for (const lastEditedAt of ["2026-12-24T09:59:59Z", null]) {
       const h = harness({ "POST /graphql": gql({ lastEditedAt }) });
       assert.equal(await h.run(), 0, String(lastEditedAt));
       assert.equal(commentCalls(h).length, 1, String(lastEditedAt));
     }
+  });
+
+  it("counts an edit in the same second as the merge as edited (fails closed)", async () => {
+    const h = harness({ "POST /graphql": gql({ lastEditedAt: MERGED_AT }) });
+    assert.equal(await h.run(), 0);
+    assert.equal(pmCalls(h).length, 0);
+    assert.match(h.printed.join("\n"), /edited-after-merge/u);
   });
 
   it("fails closed, with no pm call, on a time it cannot read", async () => {

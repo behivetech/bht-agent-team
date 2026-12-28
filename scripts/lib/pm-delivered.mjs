@@ -33,6 +33,8 @@ export const PM_TOKEN_NAME = "PM_TOKEN_ATEAM";
 export const REMOVABLE_LABELS = ["in-progress", "in-review"];
 /** pm lists at most this many comments on an item; a list this long may be cut short. */
 export const COMMENT_CAP = 200;
+/** pm lists at most this many activity rows (the newest) on an item; a list this long may be cut short. */
+export const ACTIVITY_CAP = 50;
 const TIMEOUT_MS = 15_000;
 const LIST_WAITS_MS = [2000, 5000, 10_000];
 const CANDIDATE_LIMIT = 5;
@@ -64,6 +66,8 @@ const send = async (
           ? headers
           : { ...headers, "Content-Type": "application/json" },
       body: payload === undefined ? undefined : JSON.stringify(payload),
+      // A redirect is an error: it would carry the token header to a host nobody named.
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   let response = await once();
@@ -158,7 +162,7 @@ const snapshot = async (ctx, number) => {
 /**
  * The pull request when it is merged into the base branch of this repository by exactly the pushed
  * commit (for a merge commit and a squash alike, GitHub's `mergeCommit` is the commit that landed),
- * with `edited`: its body was last edited after the merge, so its text is not what was reviewed
+ * with `edited`: its body was last edited at or after the merge, so its text is not what was reviewed
  * and merged and must not decide anything (an unreadable edit time is a Stop).
  */
 const confirmed = async (ctx, number) => {
@@ -177,8 +181,9 @@ const confirmed = async (ctx, number) => {
     if (!("lastEditedAt" in pull)) {
       throw new Stop("github-time-unreadable");
     }
+    // At or after the merge counts as edited: a tie is never read as "not edited".
     const edited =
-      pull.lastEditedAt !== null && timeOf(pull.lastEditedAt) > mergedAt;
+      pull.lastEditedAt !== null && timeOf(pull.lastEditedAt) >= mergedAt;
     result = { number, body: String(pull.body ?? ""), edited };
   }
   return result;
@@ -266,6 +271,53 @@ const needsMove = (item) =>
   item.status_category !== "release" &&
   item.status_category !== "done";
 
+/** Whether an activity row changed the item's status (`status_id` on the wire, in `after` or `before`). */
+const changedStatus = (entry) =>
+  entry?.action === "item.updated" &&
+  [entry.after, entry.before].some(
+    (side) =>
+      side !== null &&
+      typeof side === "object" &&
+      ("status_id" in side || "statusId" in side),
+  );
+
+/**
+ * Whether an item that already has this pull request's comment may still be moved: only when its
+ * activity shows no status change at or after that comment (a first run whose move failed). A
+ * status change after the comment means the owner moved it on purpose (`reopened`); an activity
+ * list that cannot show the whole time since the comment, or a time it cannot read, settles
+ * nothing (`unclear`). Both leave the item alone.
+ * @returns {"clear" | "reopened" | "unclear"}
+ */
+const settledSince = (item, matching) => {
+  const times = matching.map((comment) => Date.parse(comment.authored_at));
+  const activity = item.activity;
+  let verdict = "clear";
+  if (
+    times.length === 0 ||
+    times.some(Number.isNaN) ||
+    !Array.isArray(activity)
+  ) {
+    verdict = "unclear";
+  } else {
+    const since = Math.min(...times);
+    const at = (entry) => Date.parse(entry?.occurred_at);
+    if (
+      activity
+        .filter(changedStatus)
+        .some((entry) => Number.isNaN(at(entry)) || at(entry) >= since)
+    ) {
+      verdict = "reopened";
+    } else if (
+      activity.length >= ACTIVITY_CAP &&
+      !activity.some((entry) => at(entry) < since)
+    ) {
+      verdict = "unclear";
+    }
+  }
+  return verdict;
+};
+
 /** The comment, once, then the move; each one decided from what pm holds now. */
 const writeToPm = async (ctx, key, pull) => {
   const { data: item } = await pm(ctx, { path: `/items/${key}` }, "pm-item");
@@ -279,17 +331,22 @@ const writeToPm = async (ctx, key, pull) => {
     throw new Stop("pm-item-mismatch");
   }
   const line = repeatLine(BASE_BRANCH, pull.url);
-  const present = comments.some(
+  const matching = comments.filter(
     (comment) => firstLine(comment.body_md) === line,
   );
+  const present = matching.length > 0;
   if (!present && comments.length >= COMMENT_CAP) {
     throw new Stop("pm-comments-cut-short");
   }
-  const move = needsMove(item);
-  const statusId = move ? releaseStatusId(project) : undefined;
-  if (move && statusId === undefined) {
+  const wanted = needsMove(item);
+  const statusId = wanted ? releaseStatusId(project) : undefined;
+  if (wanted && statusId === undefined) {
     throw new Stop("pm-no-release-status");
   }
+  // This pull request's comment is already there: a first run wrote it. The item moves only if its
+  // activity shows no status change since; a change since means it was reopened on purpose.
+  const settled = wanted && present ? settledSince(item, matching) : "clear";
+  const move = wanted && settled === "clear";
   if (!present) {
     await pm(
       ctx,
@@ -317,9 +374,13 @@ const writeToPm = async (ctx, key, pull) => {
       "pm-move",
     );
   }
+  const left = {
+    reopened: "left-alone pm-reopened-since-comment",
+    unclear: "left-alone pm-activity-unclear",
+  };
   return {
     comment: present ? "present" : "written",
-    status: move ? "moved" : "unchanged",
+    status: move ? "moved" : (left[settled] ?? "unchanged"),
   };
 };
 
@@ -379,12 +440,17 @@ const deliver = async (env, io) => {
  * Marks the item of the pull request merged by the pushed commit, or says why nothing was done.
  * @param {Record<string, string | undefined>} env PUSHED_SHA, REPOSITORY, GH_TOKEN, PM_TOKEN_ATEAM.
  * @param {{ fetchFn: typeof fetch, sleep: (ms: number) => Promise<void>, print: (line: string) => void }} io
- * @returns {Promise<number>} The exit code: 0 for done or deliberately nothing, 1 for a failure.
+ * @returns {Promise<number>} The exit code: 0 for done or deliberately nothing, 1 for a failure (a missing token too).
  */
 export const markDelivered = async (env, io) => {
   let code = 0;
   if (String(env[PM_TOKEN_NAME] ?? "").trim() === "") {
-    io.print("pm-delivered: nothing done: no token");
+    // The workflow runs only while the owner has turned it on, so a missing secret is a setup
+    // failure the owner must see, never a green run.
+    code = 1;
+    io.print(
+      `pm-delivered: stopped: no-token (the secret ${PM_TOKEN_NAME} is missing from the Environment pm-ateam)`,
+    );
   } else {
     try {
       code = await deliver(env, io);

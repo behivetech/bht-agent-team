@@ -87,6 +87,59 @@ class TheMergeWorkflow(unittest.TestCase):
         for phrase in ("`pm-ateam`", "`main` only", "`PM_TOKEN_ATEAM`", "`PM_DELIVERED`", "`on`", "`Merged into main: <pull request URL>`"):
             self.assertIn(phrase, doc, phrase)
 
+    def test_the_pull_request_read_scope_names_both_reads(self):
+        self.assertIn("pull-requests: read # the GraphQL read of the merged pull request and the REST read of the commit's pull requests", TEXT)
+        self.assertNotIn("the one GraphQL read", TEXT)
+
+    def test_the_header_and_the_doc_say_the_variable_does_not_guard_the_environment(self):
+        doc = (ROOT / "docs" / "pm-delivered.md").read_text()
+        self.assertNotIn("so no run binds", doc)
+        self.assertNotIn("so no run binds", TEXT)
+        self.assertIn("a copy of this file on another branch could create it empty", re.sub(r"\n# ", " ", TEXT))
+        for phrase in ["Create the Environment `pm-ateam`, or if it already exists check that it has exactly one deployment branch rule, `main`",
+                       "## What stays open", "Every merge into `main` runs `main`'s code with the token, whoever merged.",
+                       "could send the token elsewhere", "should carry an expiry", "the owner merges every pull request and agents never merge",
+                       "a required reviewer on the Environment, as the `npm-release` Environment has"]:
+            self.assertIn(phrase, doc, phrase)
+
+    def test_the_doc_says_only_a_checked_key_goes_in_a_url(self):
+        doc = (ROOT / "docs" / "pm-delivered.md").read_text()
+        self.assertIn("only a key that passed the key pattern goes in a pm URL and the log", doc)
+        self.assertNotIn("it never goes in a `run:` line, a URL", doc)
+
+    def test_the_script_the_doc_the_adapter_and_claude_md_say_one_thing_about_the_after_merge_step(self):
+        doc = (ROOT / "docs" / "pm-delivered.md").read_text()
+        adapter = (ROOT / ".claude" / "bht-adapters" / "tracker-pm.md").read_text()
+        claude = (ROOT / "CLAUDE.md").read_text()
+        closing = next(line for line in adapter.splitlines() if line.startswith("Closing."))
+        for phrase in ["The session's own step below always runs too", "it changes nothing when the workflow already did it",
+                       "one read of the pull request: its merge time, its last-edit time and its body", "exactly as the script counts them",
+                       "inside a code fence or an HTML comment does not count", "edited at or after the merge",
+                       "goes on only for an item this same session delivered", "names the item, asks the owner and writes nothing",
+                       "the comment first", "A Feature or an Epic gets the comment only",
+                       "A reopened item is left alone, by the workflow and by the session alike"]:
+            self.assertIn(phrase, closing, phrase)
+        for text, name in [(doc, "doc"), (claude, "CLAUDE.md")]:
+            self.assertNotIn("until then", text.lower(), name)
+            self.assertNotIn("Until then", text, name)
+            self.assertIn("Closing paragraph of", text, name)
+        self.assertIn("status change at or after that comment", doc)
+        self.assertIn("A re-run replays the old commit's code with today's secret, so old runs are not re-run.", doc)
+        self.assertNotIn("never re-run an old run for such an item", doc)
+        self.assertNotIn("moves an item reopened since back", doc + adapter)
+
+    def test_the_adapter_checks_a_parent_id_before_it_is_used(self):
+        adapter = (ROOT / ".claude" / "bht-adapters" / "tracker-pm.md").read_text()
+        self.assertIn("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", adapter)
+        self.assertIn("matches the id shape checked in Setup (References), GET", adapter)
+
+    def test_claude_md_links_the_profile_and_does_not_repeat_its_values(self):
+        claude = (ROOT / "CLAUDE.md").read_text()
+        profile = json.loads((ROOT / ".claude" / "bht-profile.json").read_text())
+        self.assertEqual(profile["commands"]["test"], "npm run test:all")
+        self.assertNotIn("npm run test:all", claude)
+        self.assertNotIn("base and production branch", claude)
+
 
 if __name__ == "__main__":
     unittest.main()
