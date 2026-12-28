@@ -15,6 +15,15 @@ SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text()
 GUIDE = (ROOT / "templates" / "bht-profile.md.template").read_text()
 SKILL = ROOT / "skills" / "setup-project"
 SETUP, QUESTIONS, REPO_SETUP, UPGRADE = [(SKILL / name).read_text() for name in ("SKILL.md", "questions.md", "repo-setup.md", "upgrade.md")]
+# The setup skill is a short main file and subject files. A section that stayed in SKILL.md with the rest of its text
+# in a subject file (PART), and a section that moved whole (WHOLE), are read through `setup_section` below.
+SUBJECTS = {name: (SKILL / name).read_text() for name in ("read-repo.md", "first-message.md", "ask-list.md", "house-style.md",
+                                                           "write-profile.md", "branch-and-pr.md", "rerun.md")}
+SETUP_ALL = SETUP + "\n".join(SUBJECTS.values())
+PART = {"1. Read the repo": "read-repo.md", "2. Show what you read": "first-message.md", "3. Ask what you could not read": "ask-list.md",
+        "4. The house style": "house-style.md", "6. Show the profile, and write on a yes": "write-profile.md",
+        "8. Put the files on a branch, with a pull request": "branch-and-pr.md"}
+WHOLE = {"Running it again": "rerun.md"}
 
 ANNOTATIONS = {"$schema", "$id", "title", "description", "$defs"}
 ASSERTIONS = {"$ref", "type", "const", "enum", "pattern", "minLength", "maxLength", "properties", "required", "additionalProperties",
@@ -133,6 +142,13 @@ def section(heading, text=GUIDE):
     return text[start:end if end != -1 else len(text)]
 
 
+def setup_section(heading):
+    """A section of the setup skill with all its text: its part in SKILL.md and the part in the subject file that holds the rest."""
+    if heading in WHOLE:
+        return section(heading, SUBJECTS[WHOLE[heading]])
+    return section(heading, SETUP) + "\n" + SUBJECTS[PART[heading]] if heading in PART else section(heading, SETUP)
+
+
 def rows(text):
     """The rows of the tables in `text` whose first cell names a key: a list of cell lists."""
     return [[cell.strip() for cell in line.strip().strip("|").split("|")]
@@ -206,7 +222,7 @@ class Schema(unittest.TestCase):
         self.assertEqual([e.get("version") for e in examples(UPGRADE)], [1, 2])
         for profile in examples() + examples(UPGRADE)[1:]:
             self.assertEqual(problems(SCHEMA, profile), [])
-        for text in (SETUP, QUESTIONS, REPO_SETUP):
+        for text in (SETUP_ALL, QUESTIONS, REPO_SETUP):
             self.assertEqual(examples(text), [])
 
     def test_an_unknown_key_is_rejected_wherever_it_is_put(self):
@@ -230,7 +246,7 @@ class Schema(unittest.TestCase):
         self.assertTrue(problems(SCHEMA, generator))
 
     def test_text_meant_for_the_public_keeps_the_rules(self):
-        for text in [json.dumps(SCHEMA, ensure_ascii=False), GUIDE, SETUP, QUESTIONS, REPO_SETUP, UPGRADE]:
+        for text in [json.dumps(SCHEMA, ensure_ascii=False), GUIDE, SETUP_ALL, QUESTIONS, REPO_SETUP, UPGRADE]:
             self.assertIsNone(re.search(r"#\d", text), "an issue named by its number")
             self.assertIsNone(re.search(r"[$€£]\s?\d", text), "a price")
             self.assertNotIn("Internet Explorer", text)
@@ -371,8 +387,8 @@ class FirmRules(unittest.TestCase):
         self.assertIn(permission, off)
         self.assertIn(permission, SCHEMA["properties"]["hosting"]["description"])
         self.assertIn(permission, section("The house style"))
-        self.assertIn(permission, section("4. The house style", SETUP))
-        self.assertIn("`manualDeploys` off only stops the reviewer flagging the host's own automatic deploys", SETUP)
+        self.assertIn(permission, setup_section("4. The house style"))
+        self.assertIn("`manualDeploys` off only stops the reviewer flagging the host's own automatic deploys", SUBJECTS["house-style.md"])
         self.assertIn(permission, section("Hosting", QUESTIONS))
         for path, value in [("hosting.agentDeploys", True), ("standards.agentsDeploy", True), ("deploy", "agent")]:
             self.assertTrue(problems(SCHEMA, changed(path, value)), path)
@@ -421,7 +437,7 @@ class Guide(unittest.TestCase):
     def test_keeping_the_repo_s_own_conventions_turns_the_style_groups_off(self):
         style = list(choices("styleGroup"))
         self.assertTrue(any(e.get("standards", {}).get("off") == style for e in examples()))
-        question = section("4. The house style", SETUP)
+        question = setup_section("4. The house style")
         for group in style:
             self.assertIn(f"(`{group}`)", question)
         for phrase in ["**Adopt:**", "**Keep:**", "adopt the house style, or keep the repo's own conventions?",
@@ -431,13 +447,14 @@ class Guide(unittest.TestCase):
         for default in choices("defaultGroup"):
             self.assertIn(f"`{default}`", question)
         # The registry is recommended to a repo that adopts the style: "keeps" is the other answer's word.
-        self.assertIn("When the repo adopts the house style, or is new, recommend `behivetech`", SETUP)
+        self.assertIn("When the repo adopts the house style, or is new, recommend `behivetech`", SUBJECTS["ask-list.md"])
         self.assertIn("a repo that adopts the house style, or is new, and has no UI library", QUESTIONS)
-        for text in (SETUP, QUESTIONS):
+        for text in (SETUP_ALL, QUESTIONS):
             self.assertNotIn("keeps the house style", text)
 
     def test_each_setup_question_has_its_key_its_options_and_its_default(self):
-        asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", section("3. Ask what you could not read", SETUP), re.M)
+        # A question's sentences after its default may be sub-bullets under it: read the question as one line.
+        asked = re.findall(r"^\d+\. \*\*(.+?)\*\* \((.+?)\)\. (.+)$", setup_section("3. Ask what you could not read").replace("\n   - ", " "), re.M)
         self.assertEqual([name for name, _, _ in asked],
                          ["Branch flow", "Data", "Design", "Second opinion", "QA", "Hosting", "House style", "Components", "Scanners"])
         for name, filled, rest in asked:
@@ -454,10 +471,15 @@ class Guide(unittest.TestCase):
                                     "A profile in the old format", "Hooks", "Examples", "Keeping it true"])
         for moved in ["Renamed (", "Is this right?", "Write this?", "| Version 1 key |"]:
             self.assertNotIn(moved, GUIDE)
-        self.assertEqual(re.findall(r"^## (.+)$", SETUP, re.M),
-                         ["1. Read the repo", "2. Show what you read", "3. Ask what you could not read", "4. The house style",
-                          "5. What you refuse to turn off", "6. Show the profile, and write on a yes",
-                          "7. Then the rest of the setup", "8. Put the files on a branch, with a pull request", "Running it again"])
+        # Each section has its heading in SKILL.md or in the subject file that holds it whole (the other `## ` headings of
+        # the subject files are parts of a section and are not in this list).
+        expected = ["1. Read the repo", "2. Show what you read", "3. Ask what you could not read", "4. The house style",
+                    "5. What you refuse to turn off", "6. Show the profile, and write on a yes",
+                    "7. Then the rest of the setup", "8. Put the files on a branch, with a pull request", "Running it again"]
+        main = [heading for heading in re.findall(r"^## (.+)$", SETUP, re.M) if heading != "Subject files"]
+        moved = [heading for heading in WHOLE if f"\n## {heading}\n" in SUBJECTS[WHOLE[heading]]]
+        self.assertEqual(sorted(main + moved, key=expected.index), expected)
+        self.assertEqual(main, [heading for heading in expected if heading not in WHOLE])
 
     def test_an_old_format_profile_is_read_at_safe_defaults_with_one_line(self):
         old = section("A profile in the old format")
@@ -473,7 +495,7 @@ class Guide(unittest.TestCase):
             self.assertIn("`compliance.a11y` in a profile in the old format", line, agent)
         kept = [named(key)[0] for key, outcome, _, _ in Upgrade().table() if outcome == "kept"]
         self.assertEqual(sorted(named(old.split("\n- reads")[1].split(";")[0])), sorted(set(kept) - {"$schema", "version"}))
-        for text in (SETUP, UPGRADE):
+        for text in (SUBJECTS["rerun.md"], UPGRADE):
             self.assertIn('("A profile in the old format")', text)
         # Every key new in version 2 has a default that skips or keeps the stricter side, so reading it absent is safe.
         for step in ("design", "secondOpinion", "e2e", "qa", "hosting"):
@@ -602,7 +624,7 @@ class Upgrade(unittest.TestCase):
         self.assertTrue(problems(SCHEMA, old), "a profile that still names the label is refused")
         self.assertIn("e2e.label", UPGRADE)
         # A version 2 profile never reaches upgrade.md: "Running it again" drops the key itself.
-        again = section("Running it again", SETUP)
+        again = setup_section("Running it again")
         self.assertIn("A key the schema no longer accepts:** `e2e.label`", again)
         self.assertIn("say so in one line", again)
 
@@ -715,28 +737,28 @@ class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
 class Setup(unittest.TestCase):
     """The setup-project skill is the conversation the contract describes. One test per acceptance criterion
     of the Story, then what the skill creates once the profile is written."""
-    FILES = {"SKILL.md": SETUP, "questions.md": QUESTIONS, "repo-setup.md": REPO_SETUP, "upgrade.md": UPGRADE}
+    FILES = {"SKILL.md": SETUP, "questions.md": QUESTIONS, "repo-setup.md": REPO_SETUP, "upgrade.md": UPGRADE, **SUBJECTS}
 
     def test_a_repo_with_a_lockfile_and_no_profile_is_read_before_anything_is_asked(self):
-        reading = section("1. Read the repo", SETUP)
+        reading = setup_section("1. Read the repo")
         self.assertIn("- **No file:** a first run.", reading)
         self.assertIn("- **A file that cannot be read:** it is not valid JSON, or its `version` is neither 1 nor 2. "
                       "Show the error and where it is, change nothing, and stop. Never treat it as a first run", reading)
         self.assertIn("When none of the three answers, leave `github` out of the list and ask in section 2", reading)
         self.assertIn("do not assume a connector that is not there", reading)
-        self.assertIn("I found no access to GitHub in this session", section("2. Show what you read", SETUP))
+        self.assertIn("I found no access to GitHub in this session", setup_section("2. Show what you read"))
         for phrase in ["`package-lock.json` is npm", "The `scripts` of the root `package.json`", "the repo's own script names",
                        "(`npm run lint`, `npm test`)", "The `origin` remote", "`codeHost`, and `tracker` with it",
                        "Do not guess a command"]:
             self.assertIn(phrase, reading, phrase)
         self.assertEqual(set(key for row in rows(reading) for key in named(row[1]) if key in keys()) - set(keys()), set())
-        self.assertIn("Is this right?", section("2. Show what you read", SETUP))
-        self.assertIn("only the questions whose answer was not read", section("3. Ask what you could not read", SETUP))
+        self.assertIn("Is this right?", setup_section("2. Show what you read"))
+        self.assertIn("only the questions whose answer was not read", setup_section("3. Ask what you could not read"))
         self.assertIn("**Read before you ask.**", SETUP)
 
     def test_none_for_every_optional_step_is_an_answer_the_schema_accepts(self):
         self.assertIn("**`none` is an answer.**", SETUP)
-        asked = section("3. Ask what you could not read", SETUP)
+        asked = setup_section("3. Ask what you could not read")
         for step in ("design", "secondOpinion", "qa", "hosting"):
             self.assertRegex(asked, rf"\(`{step}`\)\.[^\n]*Options:[^\n]*`none`", step)
         self.assertIn("`e2e` is what the repo shows, or `none`", asked)
@@ -744,7 +766,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(problems(SCHEMA, answers), [])
 
     def test_an_existing_repo_is_told_the_style_and_asked_to_adopt_it_or_keep_its_own(self):
-        style = section("4. The house style", SETUP)
+        style = setup_section("4. The house style")
         self.assertLess(style.index("State the style in these lines, each with its reason"), style.index("Then ask: **adopt the house style"))
         self.assertIn('say so first ("this repo styles with Tailwind and has no i18n library")', style)
         self.assertIn("**Keep:** `standards.off` lists the five style groups.", style)
@@ -776,14 +798,14 @@ class Setup(unittest.TestCase):
         self.assertIn('argument-hint: "[<owner/repo>] [--refresh]"', front)
 
     def test_setup_checks_the_tools_the_work_needs_and_offers_the_walkthrough(self):
-        read = section("1. Read the repo", SETUP)
+        read = setup_section("1. Read the repo")
         for check in ["`git --version`", "`git config user.email`", "`node --version`", "`pnpm --version`"]:
             self.assertIn(check, read, check)
-        shown = section("2. Show what you read", SETUP)
+        shown = setup_section("2. Show what you read")
         self.assertIn("When git, Node or the package manager did not answer", shown)
         self.assertIn("`guides/dev-tools.md`", shown)
         self.assertIn("Setup itself never waits on them.", shown)
-        self.assertIn("**A missing tool:**", section("Running it again", SETUP))
+        self.assertIn("**A missing tool:**", setup_section("Running it again"))
         self.assertIn("Either starter needs Node", QUESTIONS)
         self.assertIn("walk them through `guides/dev-tools.md`", QUESTIONS)
         guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
@@ -791,15 +813,15 @@ class Setup(unittest.TestCase):
             self.assertIn(step, guide, step)
 
     def test_setup_ends_by_opening_a_branch_and_a_pull_request_for_every_file_it_wrote(self):
-        ending = section("8. Put the files on a branch, with a pull request", SETUP)
+        ending = setup_section("8. Put the files on a branch, with a pull request")
         for phrase in ["Every file setup wrote or changed", "this step asks nothing more", "no branch, no pull request", "`open-pull-request`", "`list-pull-requests`",
                        "`read-default-branch`", "Never merge it", "never `git add -A`", "Switch back to the branch the person started on",
                        "merging it is their step", "how to push the branch and open the pull request"]:
             self.assertIn(phrase, ending)
-        self.assertNotIn("that is the person's step", SETUP)
+        self.assertNotIn("that is the person's step", SETUP_ALL)
 
     def test_setup_sets_repos_up_for_node_26(self):
-        read = section("1. Read the repo", SETUP)
+        read = setup_section("1. Read the repo")
         for pin in ["`devEngines.runtime`", "`engines.node`", "`.nvmrc`", "`.node-version`"]:
             self.assertIn(pin, read, pin)
         # Detection order, and the rule for comparing a range or an alias with the team's Node.
@@ -808,20 +830,20 @@ class Setup(unittest.TestCase):
                        "A published package's `engines.node` minimum (such as `>=18`)", "leave it alone"]:
             self.assertIn(phrase, read, phrase)
         self.assertIn("only when the repo has a `package.json`", read)
-        shown = section("2. Show what you read", SETUP)
+        shown = setup_section("2. Show what you read")
         self.assertIn("the Node named in `ci-cd-standards`", shown)
-        proposal = section("6. Show the profile, and write on a yes", SETUP)
+        proposal = setup_section("6. Show the profile, and write on a yes")
         self.assertIn("Never show it for a repo without a `package.json`", proposal)
         for phrase in ['"devEngines": { "runtime": { "name": "node", "version": "26" } }', "updated in place", "`26.x`", "remove `.nvmrc`",
                        "run the repo's own install", "setup runs no install itself", "never when the person declines it"]:
             self.assertIn(phrase, proposal, phrase)
         self.assertIn("`package.json` (and remove `.nvmrc` or `.node-version`)", proposal)
         # Repos that are already set up see the pin too.
-        self.assertIn("**The Node pin:**", section("Running it again", SETUP))
-        self.assertIn("only when the Node pin is also in order", section("Running it again", SETUP))
+        self.assertIn("**The Node pin:**", setup_section("Running it again"))
+        self.assertIn("only when the Node pin is also in order", setup_section("Running it again"))
         self.assertIn("Node pin line", (ROOT / "skills" / "setup-project" / "upgrade.md").read_text())
         # The version is named once, in ci-cd-standards.
-        ci = (ROOT / "skills" / "ci-cd-standards" / "SKILL.md").read_text()
+        ci = (ROOT / "skills" / "ci-cd-standards" / "toolchain-pins.md").read_text()  # the pin section sits in its subject file
         self.assertIn("**The team's Node is 26, the current LTS**", ci)
         guide = (ROOT / "skills" / "setup-guides" / "guides" / "dev-tools.md").read_text()
         for phrase in ["**Node 26**", "nvm install 26", "older than what the team sets repos up for"]:
@@ -834,7 +856,7 @@ class Setup(unittest.TestCase):
         self.assertIn("const MIN_NODE = [18, 0];", preflight)
 
     def test_a_no_to_the_proposed_profile_writes_nothing(self):
-        proposal = section("6. Show the profile, and write on a yes", SETUP)
+        proposal = setup_section("6. Show the profile, and write on a yes")
         self.assertIn("Show the whole profile you would write", proposal)
         self.assertIn("one line for each step that is `none`", proposal)
         self.assertIn("**No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed", proposal)
@@ -869,7 +891,7 @@ class Setup(unittest.TestCase):
         self.assertIn("This section is the only place where setup talks to GitHub itself", direct)
         # The seams skill (issue #18) leaves the labels and the board to setup, on purpose, and says so; setup says it back.
         self.assertIn("the tracker seam leaves them out on purpose (the seams skill, What is outside the seams)", direct)
-        outside_the_seams = (ROOT / "skills" / "seams" / "SKILL.md").read_text()
+        outside_the_seams = (ROOT / "skills" / "seams" / "outside.md").read_text()  # the section moved to its subject file
         self.assertIn("- **Setup.** Creating the labels and listing or creating a board happen once, in the setup conversation, and its commands stay there.", outside_the_seams)
         self.assertIn("with an adapter, skip it with one line", direct)
         for command in ["gh label list", "gh label create", "gh project list"]:
@@ -882,7 +904,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(set(re.findall(r"`(gh [a-z]+ [a-z]+)`", outside)), {"gh auth status"})
 
     def test_running_it_again_fills_what_is_missing_and_never_overwrites_an_answer(self):
-        again = section("Running it again", SETUP)
+        again = setup_section("Running it again")
         for phrase in ["**Missing keys:**", "**Drift:**", "change only the ones the person confirms", "The person's answers win."]:
             self.assertIn(phrase, again)
         self.assertIn("`--refresh` means the same as running this again", SETUP)

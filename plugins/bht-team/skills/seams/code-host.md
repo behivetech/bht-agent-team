@@ -1,6 +1,30 @@
 # Code-host operations, one by one
 
+Read this when you call, plan around or check a code-host operation, when a step needs the list of code-host operations and which are required, and before a merge, a push or a pull request's base is in question.
+
 What each code-host operation takes, gives back and does when it cannot be done. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`. The branches no agent merges or pushes to are listed there too (Branches no agent writes to).
+
+## Code-host operations
+
+Each one in full: `code-host.md`.
+
+| Operation | Required or optional | Meaning |
+| --- | --- | --- |
+| `read-default-branch` | Required | Read the name of the repository's default branch. |
+| `find-branch` | Required | Find pushed branches by name or pattern, with the commit each one is at and whether the host protects it. |
+| `compare-branches` | Required | Say how two branches or commits relate, and which files differ. |
+| `list-pull-requests` | Required | List pull requests by state, head branch, base branch or label. |
+| `open-pull-request` | Required | Open a pull request, draft or ready, from a head branch against a base branch. |
+| `read-pull-request` | Required | Read one pull request with its files, commits, reviews and comments. |
+| `read-diff` | Required | Read the diff of a pull request, whole or since a commit. |
+| `read-checks` | Required | Read the state of every check on a pull request's head commit. |
+| `read-security-alerts` | Optional | Read what the repo's scanners found for a pull request: known-vulnerable packages it adds, open secret alerts by location, open code alerts. |
+| `post-review` | Required | Post one review that comments and never approves. |
+| `comment-on-pull-request` | Required | Post one comment on a pull request. |
+| `update-pull-request` | Required | Replace the title, the body or the base branch of a pull request. |
+| `label-pull-request` | Optional | Add and remove labels on a pull request. |
+| `mark-ready` | Optional | Turn a draft pull request into one that is ready for review. |
+| `merge-pull-request` | Optional | Merge a pull request into a feature branch, only where the owner allowed it. |
 
 ## What git does is not in the seam
 

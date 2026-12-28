@@ -180,7 +180,7 @@ class HandoverItems(unittest.TestCase):
             self.assertNotRegex(path.read_text(), re.compile(r"daily update notice|update notice (once a day|every day)", re.I), rel(path))
 
     def test_a_draft_that_cannot_be_marked_ready_is_said_and_in_review_agrees(self):
-        work = (CORE / "skills/work-issue/SKILL.md").read_text()
+        work = (CORE / "skills/work-issue/closing-review.md").read_text()  # the closing review lives in its own file
         self.assertIn("the PR stays a draft, and the rest of this run is unchanged", work)
         self.assertIn("the issue still goes to `in-review` in step 4", work)
         spec = (CORE / "skills/issue-spec/SKILL.md").read_text()

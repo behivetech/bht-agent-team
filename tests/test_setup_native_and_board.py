@@ -3,15 +3,17 @@ plans without a board, and the component source. These hold the shipped text; th
 Run: python3 -I -m unittest discover -s tests"""
 import json, unittest
 
-from layout import CORE
+from layout import CORE, skill_text
 
 TEXT = {name: (CORE / path).read_text() for name, path in {
-    "setup": "skills/setup-project/SKILL.md", "questions": "skills/setup-project/questions.md",
+    "questions": "skills/setup-project/questions.md",
     "repo": "skills/setup-project/repo-setup.md", "welcome": "skills/welcome/SKILL.md",
     "front": "skills/frontend-standards/SKILL.md", "blocks": "skills/frontend-standards/blocks.md", "reviewer": "agents/reviewer.md",
     "template": "templates/CLAUDE.md.template", "tools": "skills/setup-guides/guides/dev-tools.md",
     "schema": "templates/bht-profile.schema.json", "guide": "templates/bht-profile.md.template",
 }.items()}
+# The setup skill's main file and its subject files: the rules these tests read sit in several of them.
+TEXT["setup"] = skill_text("skills/setup-project/SKILL.md")
 STYLING = "built to CSS with BEM class names on the web and to native styles on React Native"
 
 

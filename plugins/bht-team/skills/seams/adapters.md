@@ -1,5 +1,7 @@
 # Adapters
 
+Read this when the repo's `tracker` or `codeHost` is anything but `github`, before the first operation, and when an adapter file is written, read or checked.
+
 An adapter is how a team uses a tracker or a code host that is not GitHub. The plugin ships none. A team's own session writes one, following `adapter-guide.md`, which copies one of the two templates, `${CLAUDE_PLUGIN_ROOT}/templates/adapter-tracker.md.template` or `${CLAUDE_PLUGIN_ROOT}/templates/adapter-code-host.md.template`. The shape they follow is below. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 ## How an adapter is named and found

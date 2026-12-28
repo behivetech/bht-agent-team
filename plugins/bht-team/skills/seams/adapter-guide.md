@@ -1,5 +1,7 @@
 # Writing an adapter, one operation at a time
 
+Read this when the owner asks for an adapter to be written, and only then.
+
 For a session whose repo's profile names a tracker or a code host that is not `github` (`tracker: jira`, `codeHost: gitlab`). It walks the owner through writing the adapter file. Read `adapters.md` first: it says how an adapter is named, found and read, what the file holds, how "not supported" is told, and the refusals the file repeats. This guide does not say them again. The rules cited by number are the numbered rules of `SKILL.md`.
 
 Reason it goes one operation at a time: each operation has its own failures and its own refusals, and an adapter written all at once is one where the tenth section was guessed.

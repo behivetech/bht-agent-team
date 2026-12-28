@@ -3,28 +3,31 @@ re-checked by the security-reviewer beside the re-reviewer, the cap says who act
 Run: python3 -I -m unittest discover -s tests"""
 import re, unittest
 
-from layout import CORE, EXTRAS, ROOT
+from layout import CORE, EXTRAS, ROOT, skill_text
 
 SKILL = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+ALL = skill_text("skills/work-issue/SKILL.md")  # the main file and every subject file it lists
+REVIEW_FILE = (CORE / "skills" / "work-issue" / "review-step.md").read_text()  # the rounds and the closing review live in their own files
+CLOSING_FILE = (CORE / "skills" / "work-issue" / "closing-review.md").read_text()
 SECURITY = (CORE / "agents" / "security-reviewer.md").read_text()
 RE_REVIEWER = (CORE / "agents" / "re-reviewer.md").read_text()
 GUIDE = (ROOT / "docs" / "the-team.md").read_text()
 
 
-def item(start, end):
-    begin = SKILL.index(start)
-    return SKILL[begin:SKILL.index(end, begin)]
+def item(start, end, text=SKILL):
+    begin = text.index(start)
+    return text[begin:text.index(end, begin)]
 
 
-RECHECK = item("2. **The re-check:**", "3. **Clean**")
-CLEAN = item("3. **Clean**", "**Two fix rounds, then stop.**")
-CLOSING = item("### The closing review", "### After the pull request exists")
+RECHECK = item("2. **The re-check:**", "3. **Clean**", REVIEW_FILE)
+CLEAN = item("3. **Clean**", "**No new scope during review.**", REVIEW_FILE)  # the cap sits in SKILL.md, so this ends at the next paragraph of the file
+CLOSING = CLOSING_FILE[CLOSING_FILE.index("## The closing review"):]  # the only section of its file
 ROUTING = next(line for line in SKILL.splitlines() if line.startswith("| `in-progress`, a fix round has pushed"))
 CLEAN_ROW = next(line for line in SKILL.splitlines() if line.startswith("| `in-progress`, the latest private report is clean"))
 REVIEWER = (CORE / "agents" / "reviewer.md").read_text()
 CHILD = (CORE / "skills" / "work-issue" / "child-prs.md").read_text()
 REVIEW_DOC = (ROOT / "docs" / "review-and-compliance.md").read_text()
-CAP = item("**Two fix rounds, then stop.**", "**No new scope during review.**")
+CAP = item("**Two fix rounds, then stop.**", "When the agent returns, re-read")
 
 
 class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
@@ -38,7 +41,7 @@ class AFixRoundOnAHighRiskPullRequestGetsASecurityRecheck(unittest.TestCase):
         self.assertIn("Any other fix round gets the re-reviewer alone", RECHECK)
 
     def test_the_old_rule_that_it_runs_once_is_gone_everywhere(self):
-        self.assertNotIn("only when the fix changed the design", SKILL)
+        self.assertNotIn("only when the fix changed the design", ALL)
         self.assertNotIn("run once beside the reviewer in round 1", SECURITY)
         self.assertNotIn("You run once, in round 1", SECURITY)
         self.assertNotIn("once, in round 1", GUIDE)
@@ -139,7 +142,7 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         self.assertIn("in a repo's own copy of the team, read it from the base branch", REVIEWER)
 
     def test_the_seams_skill_does_not_call_the_file_in_its_own_folder_outside_it(self):
-        seams = (CORE / "skills" / "seams" / "SKILL.md").read_text()
+        seams = (CORE / "skills" / "seams" / "outside.md").read_text()  # "What is outside the seams" moved to its subject file
         outside = seams.split("## What is outside the seams")[1]
         self.assertIn("`codex-app.md`", outside)
         self.assertIn("is not an operation of the seams", outside)

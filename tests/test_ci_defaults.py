@@ -9,7 +9,7 @@ under, and `raised` applies the reading rule to it: one class per acceptance cri
 lines handed over to it and the decisions that bind it."""
 import itertools, json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -19,8 +19,9 @@ REVIEWER = "agents/reviewer.md"
 BUILDERS = ("agents/frontend.md", "agents/backend.md")
 # The three defaults this issue owns. `performance` is the fourth default, and the style groups are the rest.
 OWNED = ("ciBudget", "manualDeploys", "toolchainPins")
-# The sections of the skill that hold no rule of their own: the reading rule, and the checklist that repeats it.
-NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change")
+# The sections of the skill that hold no rule of their own: the reading rule, the checklist that repeats it, and the
+# list of subject files.
+NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change", "Subject files")
 # The one rule for reading a rule group. Issue #25 moved it out of this skill, to a skill every reader of a group loads.
 HOME = "skills/issue-spec/SKILL.md"
 PERMISSION = "an agent deploys only when the owner's own message to the main session gives permission for that one deploy"
@@ -42,7 +43,8 @@ KEPT = {
 
 
 def text(rel):
-    return locate(rel).read_text()
+    # The CI skill is a short main file and its subject files: its text is the whole of them.
+    return skill_text(rel) if rel == SKILL else locate(rel).read_text()
 
 
 def line(rel, start):

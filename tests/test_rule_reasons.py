@@ -91,7 +91,7 @@ RULES = {
 }
 
 
-SPLIT = (FRONT,)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
+SPLIT = (FRONT, FIGMA, SPEC, CI)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
 
 
 def text(rel):
@@ -736,7 +736,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
 
     def test_what_goes_with_a_group_is_said_the_same_in_the_contract_the_guide_and_setup(self):
         described = choices("styleGroup")
-        asked = sections("skills/setup-project/SKILL.md")["4. The house style"]
+        asked = text("skills/setup-project/house-style.md")  # the text of setup's section 4 sits in this subject file
         for group, carried in WITH.items():
             self.assertIn(f"{carried}. Reason:", described[group], group)
             self.assertIn(f"{carried}. |", line(GUIDE, f"| `{group}` | style |"), group)
@@ -863,7 +863,7 @@ class OneHomeForTheReadingRule(unittest.TestCase):
         self.assertIn("with `performance` in the list these rules are not applied and not raised, in any form, and no number is asked for", text(PERF))
         # Off only on request: setup's question about the style does not turn it off.
         self.assertIn("The four defaults (`performance`, `ciBudget`, `manualDeploys`, `toolchainPins`) are not part of the question, and \"keep\" does not turn them off.",
-                      text("skills/setup-project/SKILL.md"))
+                      text("skills/setup-project/house-style.md"))
 
     def test_the_designer_reads_dark_first(self):
         dark = line(UX, "Design dark first (")

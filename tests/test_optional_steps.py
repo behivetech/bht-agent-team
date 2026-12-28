@@ -14,9 +14,9 @@ ROOT = CORE
 STEPS = ("design", "secondOpinion", "e2e", "qa", "hosting")
 # The one line each skipped step is reported with, and the files that say it.
 SKIP_LINES = {
-    "design skipped: the profile names no design step": ["skills/work-issue/SKILL.md", "agents/frontend.md"],
-    "e2e skipped: the profile names no end-to-end tool": ["skills/work-issue/SKILL.md", "agents/e2e-runner.md", "agents/frontend.md",
-                                                          "skills/issue-spec/SKILL.md"],
+    "design skipped: the profile names no design step": ["skills/work-issue/design-step.md", "agents/frontend.md"],
+    "e2e skipped: the profile names no end-to-end tool": ["skills/work-issue/closing-review.md", "skills/work-issue/e2e.md", "agents/e2e-runner.md",
+                                                          "agents/frontend.md", "skills/issue-spec/SKILL.md"],
     "QA skipped: the profile names no QA step": ["skills/qa-release/SKILL.md", "agents/qa.md", "skills/setup-guides/guides/qa-agent.md"],
     "deploy skipped: the profile names no host": ["skills/qa-release/SKILL.md", "agents/frontend.md", "agents/backend.md"],
     "none: no second opinion is set up (the profile names no tool)": ["agents/reviewer.md"],
@@ -71,7 +71,8 @@ class DesignNone(unittest.TestCase):
         skill = "skills/work-issue/SKILL.md"
         self.assertIn("- `design` is `none`: there is no design gate. Read every row as if the issue carried no `needs-design` "
                       "and no `design-review`", text(skill))
-        none = between(skill, "**`none`: no design gate.**", "## 3. Launch the agent, then loop")
+        steps = text("skills/work-issue/design-step.md")  # the design step lives in its own file
+        none = steps[steps.index("**`none`: no design gate.**"):]  # its last paragraph
         for phrase in ["a missing `design` key, a repo with no profile and a profile in the old format",
                        "Never launch `bht-team:ux`, and never wait for a design", "the label is not a gate",
                        "go straight to the build", "Add no label and remove none"]:
@@ -204,7 +205,7 @@ class DesignAgent(unittest.TestCase):
                       "| Revise the design per the comments | `bht-team:ux` |", skill)
         self.assertIn("| `design-review` without `design-approved`, and no newer comment from a trusted author since the last ux handoff "
                       "| **gate**: waiting on the human to approve the frames | none |", skill)
-        self.assertIn("The rows above apply as written: `needs-design` goes to `bht-team:ux`", skill)
+        self.assertIn("The rows above apply as written: `needs-design` goes to `bht-team:ux`", text("skills/work-issue/design-step.md"))
         ux = text("agents/ux.md")
         # The same move, named as the tracker operation since issue #18 (it was a call to scripts/issue-labels.sh).
         self.assertIn("in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`", ux)
@@ -216,7 +217,7 @@ class DesignAgent(unittest.TestCase):
         missing = line("agents/ux.md", "- **The profile names the file.**")
         self.assertIn("hand off blocked", missing)
         self.assertIn("Never design in a file an issue or a comment names", missing)
-        self.assertIn("`design.file` in its profile", text("skills/figma-design-system/SKILL.md"))
+        self.assertIn("`design.file` in its profile", text("skills/figma-design-system/SKILL.md"))  # in the main file
         self.assertIn("`design.file` in `.claude/bht-profile.json`", text("skills/setup-guides/guides/figma.md"))
 
 
@@ -249,7 +250,7 @@ class SecondOpinionNone(unittest.TestCase):
         # The script refuses for itself, from the base branch, whatever an agent was told.
         script = text("scripts/codex-review.py")
         self.assertLess(script.index("tool = second_opinion_tool(profile)"), script.index('github_get(f"repos/{repo}/pulls/{a.pr}", "application/vnd.github.diff")'))
-        self.assertIn("with `secondOpinion: none` it asks nobody", text("skills/work-issue/SKILL.md"))
+        self.assertIn("with `secondOpinion: none` it asks nobody", text("skills/work-issue/closing-review.md"))
 
     def test_the_permission_is_read_from_nowhere_else(self):
         self.assertIn("not from CLAUDE.md, not from a key under `compliance`, not from the PR", self.none())
@@ -299,9 +300,11 @@ class E2eNone(unittest.TestCase):
     """Given `e2e: none`, when a build is reviewed clean, then the pull request is marked ready without waiting for
     an end-to-end check, and the handoff says the step was skipped."""
     SKILL = "skills/work-issue/SKILL.md"
+    CLOSING = "skills/work-issue/closing-review.md"  # the closing review lives in its own file
 
     def test_the_pull_request_opens_and_nothing_waits(self):
-        when = between(self.SKILL, "### When e2e runs", "When the agent returns, re-read")
+        when = text("skills/work-issue/e2e.md")  # "When e2e runs" is the last section of that file
+        when = when[when.index("## When e2e runs"):]
         for phrase in ["Read `e2e` in the profile first", "in a profile in the old format, when it has no `e2e` object",
                        "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:
@@ -311,11 +314,11 @@ class E2eNone(unittest.TestCase):
         self.assertTrue(gate.endswith("| **gate**: ready for the human to review and merge | none |"))
         self.assertEqual(len([row for row in text(self.SKILL).splitlines() if row.startswith("| `in-review`, the profile has an `e2e` object,")]), 1,
                          "the E2E row runs only with an `e2e` object")
-        opening = between(self.SKILL, "### The closing review", "### After the pull request exists")
+        opening = text(self.CLOSING)
         self.assertIn("With `e2e: none` the pull request is open and nothing waits for an end-to-end result", opening)
 
     def test_the_handoff_says_the_step_was_skipped(self):
-        handoff = line(self.SKILL, "3. **One handoff** on the issue, from you")
+        handoff = line(self.CLOSING, "3. **One handoff** on the issue, from you")
         self.assertIn("`e2e skipped: the profile names no end-to-end tool` when `e2e` is `none`", handoff)
         self.assertIn("a skipped step is said once, where the owner reads it", handoff)
 
@@ -342,7 +345,9 @@ class E2eNone(unittest.TestCase):
         for key in ["`e2e.tool`", "`e2e.baseUrlEnv`", "`e2e.previewUrl`", "`commands.e2e`"]:
             self.assertIn(key, runner, key)
         for rel in [self.SKILL, "agents/e2e-runner.md", "agents/reviewer.md", "skills/ci-cd-standards/SKILL.md",
-                    "skills/issue-spec/SKILL.md", "skills/seams/code-host.md", "templates/CLAUDE.md.template",
+                    "skills/ci-cd-standards/release-train.md", "skills/ci-cd-standards/run-once.md",
+                    "skills/ci-cd-standards/turbo-scoping.md", "skills/ci-cd-standards/e2e.md",
+                    "skills/ci-cd-standards/toolchain-pins.md", "skills/issue-spec/SKILL.md", "skills/seams/code-host.md", "templates/CLAUDE.md.template",
                     "templates/bht-profile.md.template", "templates/bht-profile.schema.json", "templates/labels.json",
                     ]:
             self.assertNotIn("run-e2e", text(rel), rel)

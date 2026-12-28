@@ -1,5 +1,7 @@
 # Code-host operations on GitHub
 
+Read this when a code-host operation is to be done on GitHub, after `github.md`: it holds the exact command or tool for each, form by form, and the second opinion's own calls.
+
 How GitHub does each code-host operation in each of its three forms. Read `github.md` first: it says how a session knows which form it has, how to read this table, and what to do when a form cannot do an operation. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 | Operation | `gh` | `connector` | `server` |

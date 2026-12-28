@@ -1,6 +1,26 @@
 # Tracker operations, one by one
 
+Read this when you call, plan around or check a tracker operation, when a step needs the list of tracker operations and which are required, and when a line of an issue body may be a guarded line (rule 5).
+
 What each tracker operation takes, gives back and does when it cannot be done. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
+
+## Tracker operations
+
+Each one in full: `tracker.md`.
+
+| Operation | Required or optional | Meaning |
+| --- | --- | --- |
+| `read-issue` | Required | Read one issue with its statuses, type, phase, parent, children and every comment. |
+| `list-issues` | Required | List issues by state, status, type, phase or words in their text. |
+| `create-issue` | Required | Create an issue with a title, a body and a type, and optionally a parent, statuses and a phase. |
+| `update-issue` | Required | Replace the title, the body or the type of an issue. |
+| `read-label-events` | Optional | List the statuses added and removed on an issue, by whom and when, for the audit after a builder. |
+| `set-status` | Required | Add and remove status names on an issue, refusing the gate statuses. |
+| `comment-on-issue` | Required | Post one comment on an issue. |
+| `link-child` | Optional | Make one issue the child of another in the tracker's own hierarchy. |
+| `list-phases` | Optional | List the phases the tracker knows. |
+| `set-phase` | Optional | Put an issue in a phase, or take it out. |
+| `place-on-board` | Optional | Put issues on a board and set board fields on them. |
 
 ## What the tracker stores
 

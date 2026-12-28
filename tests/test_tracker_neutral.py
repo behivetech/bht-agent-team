@@ -4,7 +4,7 @@ an adapter works end to end, and GitHub's own forms stay as they were.
 Run: python3 -I -m unittest discover -s tests"""
 import re, unittest
 
-from layout import CORE
+from layout import CORE, skill_text
 
 SEAMS = (CORE / "skills" / "seams" / "SKILL.md").read_text()
 ADAPTERS = (CORE / "skills" / "seams" / "adapters.md").read_text()
@@ -15,9 +15,14 @@ def text(*parts):
     return (CORE.joinpath(*parts)).read_text()
 
 
+def whole(*parts):
+    """A file's text; for a main SKILL.md that has subject files beside it, the main file and each subject file it lists (for a rule that must hold in none of them)."""
+    return skill_text("/".join(parts)) if parts[-1] == "SKILL.md" else text(*parts)
+
+
 class TrackerNeutral(unittest.TestCase):
     def test_rule_12_defines_the_four_forms_once(self):
-        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Tracker operations")]
+        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Branches no agent writes to")]
         for needed in ("**In text**", "**Branch key.**", "**Closing line.**", "**Mention line.**", "**After the merge.**",
                        "`Closes #<n>`", "`Delivers <issue>`", "`Refs <issue>`", "`feat/gal-12-<slug>`", "`*/<key>-*`", "`none, done status <name>`"):
             self.assertIn(needed, rule)
@@ -31,14 +36,14 @@ class TrackerNeutral(unittest.TestCase):
         for path in [("agents", "backend.md"), ("agents", "frontend.md"), ("agents", "reviewer.md"), ("agents", "qa.md"),
                      ("skills", "work-issue", "SKILL.md"), ("skills", "issue-spec", "SKILL.md"), ("skills", "qa-release", "SKILL.md"),
                      ("skills", "planning-breakdown", "SKILL.md")]:
-            body = text(*path)
+            body = whole(*path)
             for old in ("Closes #<issue>", "Closes #<n>", "Refs #<issue>", "Refs #<n>", "Refs #n"):
                 self.assertNotIn(old, body, f"{'/'.join(path)}: {old}")
 
     def test_a_branch_is_found_by_its_key_and_never_by_a_number(self):
         for path in [("agents", "backend.md"), ("agents", "frontend.md"), ("skills", "status", "SKILL.md"), ("skills", "work-issue", "SKILL.md"),
                      ("skills", "planning-breakdown", "SKILL.md")]:
-            body = text(*path)
+            body = whole(*path)
             self.assertNotIn("<issue>-<slug>", body, "/".join(path))
             self.assertNotIn("*/<n>-*", body, "/".join(path))
             self.assertNotIn("*/$0-*", body, "/".join(path))
@@ -105,7 +110,7 @@ class FilledAdapter(unittest.TestCase):
         self.assertEqual(reading("- Closing line: none, auto-closed by the tracker\n", "PROJ-7"), ("Delivers PROJ-7", None))
         with self.assertRaises(ValueError):
             reading("- Closing line: Closes the issue\n", "PROJ-7")
-        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Tracker operations")]
+        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Branches no agent writes to")]
         for needed in ("The older forms read as follows", "starts with `none`", "is refused with one line that points to `adapter-guide.md`"):
             self.assertIn(needed, rule)
 
@@ -120,7 +125,7 @@ class FilledAdapter(unittest.TestCase):
             self.assertFalse(re.fullmatch(pattern, bad), bad)
 
     def test_the_done_status_is_set_only_after_a_merge_into_the_base_branch(self):
-        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Tracker operations")]
+        rule = SEAMS[SEAMS.index("\n12. **"):SEAMS.index("\n## Branches no agent writes to")]
         self.assertIn("merged into `branches.base`", rule)
         self.assertIn("by an account of the team, does not count", rule)
         self.assertIn("merged into `branches.base`", text("skills", "work-issue", "SKILL.md"))

@@ -159,7 +159,8 @@ class RepoCommands(unittest.TestCase):
             "skills/frontend-standards/legacy-styles.md": {"reasoned suggestion"},
             "skills/setup-project/questions.md": {"reasoned suggestion"},
             "skills/setup-project/repo-setup.md": {"reasoned suggestion", "every manager named"},
-            "skills/setup-project/SKILL.md": {"every manager named"},
+            "skills/setup-project/read-repo.md": {"every manager named"},
+            "skills/setup-project/write-profile.md": {"every manager named"},
             "skills/seams/adapters.md": {"every manager named"},
             "skills/seams/adapter-self-test.md": {"every manager named"},
             "skills/setup-project/upgrade.md": {"example profile"},
@@ -239,7 +240,7 @@ class RepoCommands(unittest.TestCase):
         # Where a skill named a deploy script, it now names the profile's key for it.
         for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/tests.md"):  # the e2e rules live in e2e.md and in tests.md
             self.assertIn("a preview the owner deployed (`hosting.previewCommand` in the profile)", text(rel), rel)
-        self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/SKILL.md"))
+        self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/release-train.md"))  # the main-only rule sits in this subject file
 
     def test_no_agent_looks_for_a_command_outside_the_profile(self):
         for rel in AGENTS:
@@ -293,8 +294,8 @@ class RepoCommands(unittest.TestCase):
                 self.assertIn(phrase, rule, (rel, phrase))
 
     def test_pnpm_s_own_toolchain_notes_sit_in_the_skill_written_with_it(self):
-        pins = text("skills/ci-cd-standards/SKILL.md")
-        pins = pins[pins.index("## One pin for the toolchain"):pins.index("## Reviewing a CI/CD change")]
+        pins = text("skills/ci-cd-standards/toolchain-pins.md")  # the section sits in its subject file, and ends it
+        pins = pins[pins.index("## One pin for the toolchain"):]
         self.assertIn("- Node is pinned once, in `package.json#devEngines.runtime`.", pins)
         self.assertIn("in `packageManager` in `package.json`: the one the profile's `packageManager` names", pins)
         self.assertIn('is in the turborepo skill ("Toolchain")', pins)
@@ -304,10 +305,10 @@ class RepoCommands(unittest.TestCase):
             self.assertIn(phrase, notes, phrase)
         # The rule about parsing the dry run is written once, in ci-cd-standards; the pnpm note points at it.
         rule = "Parse `--dry=json` from the turbo binary itself"
-        self.assertEqual((text("skills/ci-cd-standards/SKILL.md").count(rule), turbo.count(rule)), (1, 0))
+        self.assertEqual((text("skills/ci-cd-standards/turbo-scoping.md").count(rule), turbo.count(rule)), (1, 0))
         self.assertIn("That is why ci-cd-standards has `--dry=json` parsed from the turbo binary itself.", notes)
         self.assertIn("These rules are for a repo that uses Turborepo; the turborepo skill, loaded there, says how turbo itself works.",
-                      text("skills/ci-cd-standards/SKILL.md"))
+                      text("skills/ci-cd-standards/turbo-scoping.md"))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ Run: python3 -I -m unittest discover -s tests
 test_seams_contract.py holds the skill's own files. This file holds what the rest of the plugin does with them."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_files  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -13,7 +13,8 @@ SEAMS = ROOT / "skills" / "seams"
 CORE = (SEAMS / "SKILL.md").read_text()
 REFERENCE = [SEAMS / "github.md", SEAMS / "github-tracker.md", SEAMS / "github-code-host.md"]
 REPO_SETUP = ROOT / "skills" / "setup-project" / "repo-setup.md"
-OPERATIONS = re.findall(r"^\| `([a-z]+(?:-[a-z]+)+)` \| (?:Required|Optional) \|", CORE, re.M)
+OPERATIONS = re.findall(r"^\| `([a-z]+(?:-[a-z]+)+)` \| (?:Required|Optional) \|",  # the summary tables sit in the two files of the operations
+                        (SEAMS / "tracker.md").read_text() + (SEAMS / "code-host.md").read_text(), re.M)
 VERB = re.compile(r"^(?:read|list|create|update|set|comment-on|edit|link|place-on|find|compare|open|post|label|mark|merge)-[a-z-]+$")
 COMMAND = re.compile(r"(?<![\w-])gh (?:api|issue|pr)(?![\w-])")
 SETUP_COMMAND = re.compile(r"(?<![\w-])gh (?:label|project)(?![\w-])")
@@ -134,13 +135,14 @@ class EveryActionIsAnOperation(unittest.TestCase):
             self.assertEqual(bool(names_one), "  - bht-team:seams\n" in markdown, path.name)
 
     def test_every_skill_that_names_an_operation_points_at_the_seams_skill(self):
+        # A skill is its main file and the subject files beside it: an operation named in any of them needs the pointer.
         for path in sorted(ROOT.glob("skills/*/SKILL.md")):
-            markdown = path.read_text()
-            if path.parent.name != "seams" and set(named(body_of(markdown))) & set(OPERATIONS):
-                self.assertIn("seams", body_of(markdown), path.parent.name)
+            whole = body_of(path.read_text()) + "".join("\n\n" + each.read_text() for each in skill_files(f"skills/{path.parent.name}/SKILL.md")[1:])
+            if path.parent.name != "seams" and set(named(whole)) & set(OPERATIONS):
+                self.assertIn("seams", whole, path.parent.name)
 
     def test_issue_spec_maps_each_need_to_its_operation_and_writes_no_command(self):
-        spec = text("skills/issue-spec/SKILL.md")
+        spec = "\n\n".join(each.read_text() for each in skill_files("skills/issue-spec/SKILL.md"))  # the table is in operations.md
         table = section("The tracker and the code host, by operation", spec)
         mapped = [name for name in named(table) if name in OPERATIONS]
         self.assertGreaterEqual(len(mapped), 12)
@@ -172,7 +174,7 @@ class TheGatesStayTheOwners(unittest.TestCase):
         self.assertEqual(gates, ["design-approved", "contract-approved"])
 
     def test_the_agents_that_set_statuses_are_told(self):
-        self.assertIn("It refuses the two gate statuses unless the owner asked for the change in the conversation", text("skills/issue-spec/SKILL.md"))
+        self.assertIn("It refuses the two gate statuses unless the owner asked for the change in the conversation", (locate("skills/issue-spec/operations.md")).read_text())  # "Changing a status" is in operations.md
         self.assertIn("make the change with `set-status` and `byOwnerRequest` (seams, rule 5)", text("skills/issue-spec/SKILL.md"))
         pm = text("agents/pm.md")
         self.assertIn("you never pass `byOwnerRequest`", pm)
@@ -259,7 +261,7 @@ class TheCodeHost(unittest.TestCase):
     def test_a_pull_request_targets_the_profiles_base_branch(self):
         work = text("skills/work-issue/SKILL.md")
         self.assertIn("Resolve the base branch once: `branches.base` in `.claude/bht-profile.json`, else the repository's default branch (`read-default-branch`).", work)
-        self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", work)
+        self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", text("skills/work-issue/draft-pull-request.md"))
         self.assertIn("never a hardcoded `main`", text("skills/issue-spec/SKILL.md"))
         self.assertIn("the orchestrator opens the draft PR", text("agents/backend.md"))
         self.assertIn("The caller always passes `base`", (SEAMS / "code-host.md").read_text())
@@ -267,10 +269,10 @@ class TheCodeHost(unittest.TestCase):
             self.assertNotRegex(body, r"base[= ]main\b", rel)
 
     def test_a_second_pull_request_is_never_opened_for_a_branch(self):
-        work = text("skills/work-issue/SKILL.md")
+        work = text("skills/work-issue/draft-pull-request.md")  # the draft pull request and the closing review live in their own files
         self.assertIn("after `list-pull-requests` for the branch shows none is open", work)
         self.assertIn("that is the PR: replace its body with `update-pull-request`, never open a second one", work)
-        self.assertIn("2. **Mark it ready** with `mark-ready`, after the verdict is posted", work)
+        self.assertIn("2. **Mark it ready** with `mark-ready`, after the verdict is posted", text("skills/work-issue/closing-review.md"))
 
     def test_an_agent_that_cannot_reach_the_code_host_hands_its_writes_back(self):
         rule = section("An agent that cannot reach the implementation", CORE)
@@ -292,13 +294,13 @@ class TheCodeHost(unittest.TestCase):
         self.assertLess(out.index("second-opinion requests first (the Codex App's request comments with `comment-on-pull-request`, or the Copilot review request)"), out.index("then its review (`post-review`)"))
         self.assertNotIn("e2e", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
-        publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
+        publish = next(line for line in text("skills/work-issue/closing-review.md").splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("you post it", publish)
         self.assertIn("the second-opinion requests the reviewer handed back first (comments or the Copilot review request)", publish)
         self.assertIn("and then the review with `post-review`, the body unchanged", publish)
 
     def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
-        publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("1. **One review.**"))
+        publish = next(line for line in text("skills/work-issue/closing-review.md").splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("check with `read-pull-request` that the review with that id is there, that its last line is the marker", publish)
         self.assertIn("its author is exactly that login", publish)
 
@@ -383,9 +385,9 @@ class TheSkillShips(unittest.TestCase):
 
     def test_every_file_it_names_is_beside_it(self):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
-        table = CORE[CORE.index("| File | What it holds |"):CORE.index("## Words used here")]
-        self.assertEqual(sorted(re.findall(r"^\| `([a-z-]+\.md)` \|", table, re.M)), beside)
-        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
+        listed = CORE[CORE.index("## Subject files"):CORE.index("## Words used here")]
+        self.assertEqual(sorted(re.findall(r"^- `([a-z-]+\.md)`", listed, re.M)), beside)
+        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "outside.md", "tracker.md"])
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")
@@ -397,7 +399,7 @@ class TheSkillShips(unittest.TestCase):
     def test_the_readme_and_the_profile_guide_name_it(self):
         # The skills paragraph moved from the README to docs/the-team.md (#31).
         self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("docs/the-team.md"))
-        self.assertIn("the seams skill's `adapters.md` says how", text("skills/setup-project/SKILL.md"))
+        self.assertIn("the seams skill's `adapters.md` says how", text("skills/setup-project/read-repo.md"))
 
 
 if __name__ == "__main__":

@@ -725,7 +725,7 @@ class ProfileText(unittest.TestCase):
         for phrase in ["never choose for them", "`none`** (the default)", "`copilot`", "Docker installed and running",
                        "the contents of no other file of your account"]:
             self.assertIn(phrase, questions, phrase)
-        setup = (CORE / "skills" / "setup-project" / "SKILL.md").read_text()
+        setup = (CORE / "skills" / "setup-project" / "ask-list.md").read_text()
         self.assertIn("The owner picks: never pick for them", setup)
 
     def test_the_consent_variable_is_documented_everywhere_it_is_named(self):

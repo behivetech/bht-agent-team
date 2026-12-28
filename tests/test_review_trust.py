@@ -2,9 +2,12 @@
 nobody changed. Run: python3 -I -m unittest discover -s tests"""
 import os, re, shutil, subprocess, tempfile, unittest
 
-from layout import CORE, EXTRAS, ROOT
+from layout import CORE, EXTRAS, ROOT, skill_text
 
 SKILL = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+ALL = skill_text("skills/work-issue/SKILL.md")  # the main file and every subject file it lists, for a rule that must hold in none of them
+REVIEW_FILE = (CORE / "skills" / "work-issue" / "review-step.md").read_text()  # the review step and the closing review live in their own files
+CLOSING_FILE = (CORE / "skills" / "work-issue" / "closing-review.md").read_text()
 REVIEWER = (CORE / "agents" / "reviewer.md").read_text()
 RE_REVIEWER = (CORE / "agents" / "re-reviewer.md").read_text()
 SECURITY = (CORE / "agents" / "security-reviewer.md").read_text()
@@ -19,15 +22,15 @@ def row(start):
     return next(line for line in SKILL.splitlines() if line.startswith(start))
 
 
-def section(start, end):
-    begin = SKILL.index(start)
-    return SKILL[begin:SKILL.index(end, begin)]
+def section(start, end, text=SKILL):
+    begin = text.index(start)
+    return text[begin:text.index(end, begin)]
 
 
 SECOND_REVIEW = row("| `in-review`, a second review is due")
-REVIEW_STEP = section("### The review step", "**The rounds.**")
-RECHECK = section("2. **The re-check:**", "3. **Clean**")
-CLOSING = section("### The closing review", "### After the pull request exists")
+REVIEW_STEP = section("## The review step", "**The rounds.**", REVIEW_FILE)
+RECHECK = section("2. **The re-check:**", "3. **Clean**", REVIEW_FILE)
+CLOSING = CLOSING_FILE[CLOSING_FILE.index("## The closing review"):]  # the only section of its file
 
 
 class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
@@ -40,16 +43,16 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
                        "A copy in the scratchpad", "is only for the builder",
                        "there is no report for that head: run that review again"):
             self.assertIn(needed, REVIEW_STEP)
-        self.assertEqual(SKILL.count("nothing reads a report back from a file"), 1)
+        self.assertEqual(ALL.count("nothing reads a report back from a file"), 1)
 
     def test_no_hash_rule_is_left_anywhere(self):
-        for name, text in (("work-issue", SKILL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+        for name, text in (("work-issue", ALL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
             self.assertNotRegex(text.replace("bodyHash", ""), r"(?i)sha256|hash", name)  # `bodyHash` is the audit's, not a report rule
-        self.assertNotIn("A file a builder could write to is not the report", SKILL)
+        self.assertNotIn("A file a builder could write to is not the report", ALL)
 
     def test_every_hand_over_carries_the_text_and_never_a_path(self):
         path_of_a_report = r"(?i)(path of (the|its|your)( earlier| clean| security)* report|report'?s? path|report path|report file to read|both paths|its path)"
-        for name, text in (("work-issue", SKILL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+        for name, text in (("work-issue", ALL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
             self.assertNotRegex(text, path_of_a_report, name)
         self.assertIn("with the earlier report's text and head", RECHECK)
         self.assertIn("its own earlier report's text", RECHECK)
@@ -158,8 +161,8 @@ class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
         self.assertIn("a re-reviewer's report names two on its first line: the first is the head it covers", RE_REVIEWER)
 
     def test_the_marker_template_is_the_same_everywhere(self):
-        self.assertNotIn("head=<sha>", SKILL)
-        self.assertIn("head=<full sha>", SKILL)
+        self.assertNotIn("head=<sha>", ALL)
+        self.assertIn("head=<full sha>", ALL)
         self.assertIn("<full sha>", REVIEWER)
 
 
@@ -413,7 +416,7 @@ class NoFileStatesTheOldMembershipRule(unittest.TestCase):
 class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
     def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
         for needed in ("That re-run is not a fix round.",):
-            self.assertIn(needed, SKILL)
+            self.assertIn(needed, REVIEW_FILE)
 
     def test_a_fix_round_is_every_push_after_the_reviewed_head_whatever_its_message_says(self):
         for needed in ("A fix round is every builder push to the branch after the head round 1 reviewed, whatever its commit message says",
@@ -421,8 +424,8 @@ class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
                        "a commit in that range that no returned head accounts for counts as a round too",
                        "count as if both rounds were used and stop for the owner",
                        "a label for people, never the counter"):
-            self.assertIn(needed, SKILL)
-        self.assertNotIn("which each carry", SKILL)
+            self.assertIn(needed, REVIEW_FILE)
+        self.assertNotIn("which each carry", ALL)
         self.assertNotIn("commits whose message says", row("| `in-progress`, the latest private report has must-fix items"))
         self.assertIn("pushes after the head round 1 reviewed", row("| `in-progress`, the latest private report has must-fix items"))
         for agent in ("frontend", "backend"):
@@ -430,7 +433,7 @@ class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
             self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", text, agent)
 
     def test_the_fix_round_brief_carries_the_findings_text(self):
-        first = next(line for line in SKILL.splitlines() if line.startswith("1. **One fix round**"))
+        first = next(line for line in REVIEW_FILE.splitlines() if line.startswith("1. **One fix round**"))
         for needed in ("the findings' text (the report's must-fix and should-fix items as written, with their root causes) in its brief",
                        "never only a path or a summary of it"):
             self.assertIn(needed, first)
@@ -479,7 +482,7 @@ class AHandoffIsReadOnlyFromATrustedAuthor(unittest.TestCase):
         self.assertIn("the ux handoff (the newest handoff from a trusted author, never a comment from anyone else)", reviewer)
 
     def test_issue_spec_says_it_once_for_every_agent(self):
-        spec = (CORE / "skills" / "issue-spec" / "SKILL.md").read_text()
+        spec = (CORE / "skills" / "issue-spec" / "operations.md").read_text()  # the table of operations is in operations.md
         self.assertIn("a handoff counts only from a trusted author (`trusted` on the comment)", spec)
 
     def test_the_reviewer_does_not_claim_a_temp_file_cannot_be_changed(self):

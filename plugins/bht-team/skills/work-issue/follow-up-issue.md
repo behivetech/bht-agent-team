@@ -1,5 +1,7 @@
 # The follow-up issue
 
+Read this when a review defers anything (a should-fix, a nit, a theoretical finding, a turned-away design suggestion), when a report carries Lessons lines, and when a follow-up issue already exists for the issue.
+
 Read from `skills/work-issue/SKILL.md` (section 2) when a review defers anything or a report carries Lessons lines.
 
 **The follow-up issue** holds everything deferred: should-fix items and nits left at a clean verdict or after round 2, the theoretical findings the security-reviewer marked as such, and the design suggestions "No new scope" turned away. One per issue (per epic where it has one), created the first time there is something to put in it (`create-issue`) and appended to after that (`update-issue`), never a second one; a later issue under another Feature of the same epic appends to that same Story:

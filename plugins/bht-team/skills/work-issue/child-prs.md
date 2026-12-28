@@ -1,5 +1,7 @@
 # Child pull requests into a feature branch
 
+Read this when the pull request's base is not `branches.base`: before you pick a row, set a review tier, ask for a second opinion, wait on CI or e2e, or merge.
+
 Read from `skills/work-issue/SKILL.md` ("The review step") only when the pull request's base is not `branches.base` (section 2).
 
 A child PR is one whose base is not `branches.base`: a Feature's Stories (or an epic's issues) building on a feature branch, which the Feature's Decisions (`Feature branch: ...`), the epic or the user names; the child's branch starts from it and its PR targets it. The final PR of the feature branch into the base gets CI, e2e and the owner's review, so a child does not get release-grade treatment:

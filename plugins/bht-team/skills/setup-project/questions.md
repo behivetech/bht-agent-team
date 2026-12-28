@@ -1,5 +1,7 @@
 # What to say before each question
 
+Read this when you are about to ask one of the questions of section 3 of `SKILL.md`, or to suggest a stack for a new repo.
+
 The setup conversation (`SKILL.md`, section 3) asks at most eight questions. Each is one message: explain the choice first, in plain words for someone who may not be technical, then end with the question and its default. This file has the explanation for each question and what each answer records in the profile. Nothing is written until the person has seen the whole profile and said yes; what an answer sets in motion afterwards is in `repo-setup.md`.
 
 ### Tracker

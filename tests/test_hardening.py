@@ -149,7 +149,7 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
         self.assertNotIn("a commit an agent makes itself is the one gap", hooks)
 
     def test_setup_says_the_guard_blocks_an_existing_profile_and_the_two_ways_through(self):
-        for rel in ("skills/setup-project/SKILL.md", "skills/setup-project/upgrade.md"):
+        for rel in ("skills/setup-project/write-profile.md", "skills/setup-project/upgrade.md"):
             text = (CORE / rel).read_text()
             for phrase in ("the lint-config guard will block the write", "`BHT_ALLOW_LINT_CONFIG=1`", "or they save the profile you showed themselves",
                            "must be merged on the base branch and fetched before the lint hook uses it", "`git update-ref refs/remotes/origin/main ...`"):

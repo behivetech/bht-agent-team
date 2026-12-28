@@ -92,10 +92,10 @@ class Picking(unittest.TestCase):
         self.assertIn("the branch found by seams rule 7, never from the working tree", self.UX)
         self.assertIn("Steps 1 and 2 are also how any agent finds the base branch before it reads another profile key from it", text("skills/seams/SKILL.md"))
         base = "the profile on the base branch could not be read"
-        for rel in ("agents/backend.md", "skills/figma-design-system/SKILL.md", "skills/work-issue/SKILL.md"):
+        for rel in ("agents/backend.md", "skills/figma-design-system/figjam.md", "skills/work-issue/design-step.md"):
             self.assertIn("`diagram skipped: " + base + "`", text(rel), rel)
         self.assertIn("seams rule 7, steps 1 and 2", text("agents/backend.md"))
-        self.assertIn("seams skill's rule 7, steps 1 and 2", text("skills/figma-design-system/SKILL.md"))
+        self.assertIn("seams skill's rule 7, steps 1 and 2", text("skills/figma-design-system/figjam.md"))
         self.assertIn("`design` in the profile on the base branch is an object", self.UX)
 
     def test_labels_decide_first(self):
@@ -155,7 +155,7 @@ class Diagrams(unittest.TestCase):
     """A FigJam flow or data-model diagram: optional, only with a design step, generated once, linked from the issue."""
 
     SKILL = text("skills/figma-design-system/SKILL.md")
-    SECTION = SKILL[SKILL.index("## FigJam diagrams"):]
+    SECTION = text("skills/figma-design-system/figjam.md")
 
     def test_it_is_optional_and_needs_a_design_step(self):
         self.assertIn("Only when asked, and only with a design step", self.SECTION)
@@ -178,7 +178,7 @@ class Diagrams(unittest.TestCase):
         self.assertIn("never make a diagram a gate", self.SECTION)
 
     def test_a_line_is_offered_only_where_an_agent_will_draw_it(self):
-        spec = text("skills/issue-spec/SKILL.md")
+        spec = text("skills/issue-spec/diagrams.md")  # "Diagrams" is in diagrams.md
         self.assertIn("`Diagram: flow` is for an issue that carries `needs-design` with `design.by: agent`", spec)
         self.assertIn("`Diagram: data model` is for an issue that carries `needs-contract`", spec)
         plan = text("skills/plan-feature/SKILL.md")
@@ -189,13 +189,13 @@ class Diagrams(unittest.TestCase):
         self.assertIn("When the issue carries `needs-contract` and a `Diagram: data model` line", text("agents/backend.md"))
 
     def test_work_issue_reports_a_line_it_could_not_route(self):
-        self.assertIn("is reported once as `diagram skipped: <reason>`", text("skills/work-issue/SKILL.md"))
+        self.assertIn("is reported once as `diagram skipped: <reason>`", text("skills/work-issue/design-step.md"))
 
     def test_work_issue_routes_a_diagram_from_the_base_branch_profile(self):
         self.assertIn(
             "For this routing, read `design` from the profile on the base branch, found by seams rule 7, "
             "steps 1 and 2, never from the working tree",
-            text("skills/work-issue/SKILL.md"),
+            text("skills/work-issue/design-step.md"),
         )
 
     def test_where_it_is_created_and_how_a_new_one_replaces_an_old_one(self):
@@ -238,11 +238,11 @@ class Diagrams(unittest.TestCase):
         backend = text("agents/backend.md")
         self.assertIn("`Diagram: data model`", backend)
         self.assertIn("Return `Diagram (data model): <link>`", backend)
-        self.assertIn("## Diagrams", text("skills/issue-spec/SKILL.md"))
+        self.assertIn("## Diagrams", text("skills/issue-spec/diagrams.md"))
         plan = text("skills/plan-feature/SKILL.md")
         self.assertIn("`Diagram: flow`", plan)
         self.assertIn("only on the owner's yes", plan)
-        self.assertIn("adds no row and no gate", text("skills/work-issue/SKILL.md"))
+        self.assertIn("adds no row and no gate", text("skills/work-issue/design-step.md"))
 
 
 if __name__ == "__main__":

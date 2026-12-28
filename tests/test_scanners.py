@@ -20,7 +20,7 @@ REVIEWER = read("agents", "reviewer.md")
 SECURITY_REVIEWER = read("agents", "security-reviewer.md")
 STANDARDS = read("skills", "security-standards", "SKILL.md")
 GUIDE = read("skills", "setup-guides", "guides", "scanners.md")
-SETUP = read("skills", "setup-project", "SKILL.md")
+SETUP = read("skills", "setup-project", "ask-list.md")  # the questions of setup's section 3 sit in this subject file
 QUESTIONS = read("skills", "setup-project", "questions.md")
 PROFILE_GUIDE = read("templates", "bht-profile.md.template")
 SEAMS = CORE / "skills" / "seams"
@@ -249,7 +249,8 @@ class SetupOffersTheFreeScanners(unittest.TestCase):
     """Given setup on a public repo it offers the free scanners and names the guide; on a private repo, the free stand-ins and which GitHub features are paid."""
 
     def test_setup_asks_public_or_private_and_names_the_guide(self):
-        item = next(line for line in SETUP.splitlines() if line.startswith("9. **Scanners**"))
+        # The question and its sub-bullets, up to the paragraph that follows the list.
+        item = SETUP[SETUP.index("9. **Scanners**"):SETUP.index("\n\nOne key is written without a question")]
         for phrase in ("whether the repo is public or private", "setup-guides `scanners.md`", "Dependabot alerts, GitHub secret scanning with push protection, and CodeQL",
                        "secret scanning and CodeQL code scanning are paid add-ons", "gitleaks and Semgrep as the free stand-ins",
                        "setup never changes a repo setting or adds a scanner workflow without their yes", "per-release step",
@@ -301,7 +302,7 @@ class OneTableInTheSecurityStandards(unittest.TestCase):
         self.assertIn("see \"Scanners: who does each check\"", STANDARDS)
 
     def test_the_ci_standards_keep_one_tool_for_each_kind_of_check(self):
-        ci = read("skills", "ci-cd-standards", "SKILL.md")
+        ci = read("skills", "ci-cd-standards", "run-once.md")  # the scanner rule sits in this subject file
         self.assertIn("one tool for each kind of check, run once", ci)
         self.assertIn("never on a draft", ci)
 
@@ -311,13 +312,15 @@ class TheOperationThatReadsAlerts(unittest.TestCase):
 
     def test_it_follows_read_checks_in_every_list_that_names_the_operations(self):
         places = {
-            "SKILL.md": r"^\| `(read-checks|read-security-alerts|post-review)` \|",
             "code-host.md": r"^## `(read-checks|read-security-alerts|post-review)`$",
             "github-code-host.md": r"^\| `(read-checks|read-security-alerts|post-review)` \|",
             "adapters.md": r"^## (read-checks|read-security-alerts|post-review)$",
         }
         for name, pattern in places.items():
             self.assertEqual(re.findall(pattern, (SEAMS / name).read_text(), re.M), ["read-checks", OPERATION, "post-review"], name)
+        # The summary table of the operations moved from SKILL.md to code-host.md, above the sections.
+        table = re.findall(r"^\| `(read-checks|read-security-alerts|post-review)` \|", (SEAMS / "code-host.md").read_text(), re.M)
+        self.assertEqual(table, ["read-checks", OPERATION, "post-review"], "code-host.md table")
         template = (CORE / "templates" / "adapter-code-host.md.template").read_text()
         order = re.findall(r"^## (read-checks|read-security-alerts|post-review)$", template, re.M)
         self.assertEqual(order, ["read-checks", OPERATION, "post-review"])

@@ -1447,7 +1447,7 @@ class FigmaOptIn(unittest.TestCase):
         self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
         self.assertIn("`design.by` is `agent`", agent)
         self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
-        self.assertEqual(t.count("Never launch `bht-team:ux`"), 1, "in SKILL.md once, for none; the supplied copy is in supplied-design.md")
+        self.assertEqual(self.text("skills/work-issue/design-step.md").count("Never launch `bht-team:ux`"), 1, "in design-step.md once, for none; the supplied copy is in supplied-design.md")
         self.assertEqual(self.text("skills/work-issue/supplied-design.md").count("Never launch `bht-team:ux`"), 1)
 
     def test_ux_reports_a_missing_connector_with_the_guide(self):
@@ -1466,7 +1466,7 @@ class FigmaOptIn(unittest.TestCase):
         supplied = next(l for l in t.splitlines() if l.startswith("| `needs-design`") and "`supplied`" in l)
         self.assertNotIn("**gate**", supplied)
         self.assertIn("`needs-contract` row below", supplied)
-        self.assertIn("the contract step still runs this time", t)
+        self.assertIn("the contract step still runs this time", self.text("skills/work-issue/design-step.md"))
 
 
 class ComponentsFirst(unittest.TestCase):
@@ -1559,7 +1559,8 @@ class Leftovers(unittest.TestCase):
         self.assertIn("The reviewer's Leftovers check (reviewer, section 5, item 13) is the one list",
                       self.text("skills/coding-standards/SKILL.md"))
         self.assertIn("Removed / Left behind", self.text("README.md"))
-        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/coding-standards/SKILL.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/work-issue/review-step.md",
+                    "skills/work-issue/closing-review.md", "skills/coding-standards/SKILL.md"]:
             self.assertNotIn("**Replaced but not removed.**", self.text(rel), rel)
 
 
@@ -2816,7 +2817,8 @@ class VercelDeploy(unittest.TestCase):
     def test_no_preview_per_pr_is_assumed_and_the_git_author_error_is_covered(self):
         for rel in ["skills/setup-project/SKILL.md", "skills/setup-project/questions.md", "skills/setup-project/repo-setup.md",
                     "skills/setup-project/upgrade.md", "templates/bht-profile.schema.json", "templates/bht-profile.md.template",
-                    "skills/work-issue/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
+                    "skills/work-issue/SKILL.md", "skills/work-issue/e2e.md", "skills/work-issue/closing-review.md",
+                    "skills/work-issue/review-step.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
             t = self.text(rel)
             for stale in ["vercel-bot-comment", "preview URL pattern", "the Vercel preview", "against the preview)"]:
                 self.assertNotIn(stale, t, (rel, stale))
@@ -2824,7 +2826,7 @@ class VercelDeploy(unittest.TestCase):
 
     def test_ci_cd_standards_has_the_usage_budget_and_the_reviewer_enforces_it(self):
         ci = self.text("skills/ci-cd-standards/SKILL.md")
-        budget = ci[ci.index("## Usage budget"):ci.index("## Each check runs once")]
+        budget = ci[ci.index("## Usage budget"):ci.index("## Reviewing a CI/CD change")]  # the next section of the main file
         for phrase in ["every push", "draft", "`workflow_dispatch`", "`timeout-minutes`",
                        "`cancel-in-progress: true`", "Local hooks are the gate", "No automatic deploys", "owner's yes", "Usage"]:
             self.assertIn(phrase, budget, phrase)
@@ -2859,8 +2861,8 @@ class ReleaseTrain(unittest.TestCase):
         self.assertNotIn("git push origin <production>:refs/heads/dev", t)
 
     def test_ci_cd_standards_documents_the_flow(self):
-        ci = self.text("skills/ci-cd-standards/SKILL.md")
-        train = ci[ci.index("## The release train"):ci.index("## Each check runs once")]
+        ci = self.text("skills/ci-cd-standards/release-train.md")  # the section sits in its subject file
+        train = ci[ci.index("## The release train"):]
         for phrase in ["`dev`", "`release/<version>`", "`staging`", "squash-merged", "full e2e suite", "QA agent",
                        "nightly", "changesets", "9 packages", "10 minutes 20 seconds", "nothing deploys on a merge",
                        "`cancel-in-progress: false`", "`timeout-minutes`", "**Main only**"]:
@@ -3831,7 +3833,7 @@ class NpmPublishing(unittest.TestCase):
         for phrase in ["not a limit npm documents", "learned from experience", "costs minutes", "which costs days"]:
             self.assertIn(phrase, skill, phrase)
         self.assertNotIn("npm locks accounts that publish too fast", skill)
-        versions = " ".join(self.text("skills/ci-cd-standards/SKILL.md").split())
+        versions = " ".join(self.text("skills/ci-cd-standards/release-train.md").split())
         self.assertIn("a safe pace learned from experience, not a limit npm documents", versions)
         extras = " ".join((EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text().split())
         self.assertIn("a safe pace learned from experience, not a limit npm documents", extras)
@@ -3840,7 +3842,7 @@ class NpmPublishing(unittest.TestCase):
         t = self.text("templates/CLAUDE.md.template")
         self.assertIn("- Publishes to npm:", t)
         self.assertIn("load `bht-team:npm-publishing`", t)
-        self.assertIn("npm-publishing", self.text("skills/ci-cd-standards/SKILL.md"))
+        self.assertIn("npm-publishing", self.text("skills/ci-cd-standards/release-train.md"))
 
 
 class Welcome(unittest.TestCase):

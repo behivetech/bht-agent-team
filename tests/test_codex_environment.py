@@ -102,7 +102,7 @@ class TheDocsSayWhatStaysOpen(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parent.parent
         exact = ("PRIVACY.md",
                  "plugins/bht-team/skills/setup-guides/guides/second-opinion.md",
-                 "plugins/bht-team/skills/setup-project/SKILL.md",
+                 "plugins/bht-team/skills/setup-project/ask-list.md",
                  "plugins/bht-team/skills/setup-project/questions.md",
                  "plugins/bht-team/templates/bht-profile.md.template",
                  "plugins/bht-team/templates/bht-profile.schema.json",

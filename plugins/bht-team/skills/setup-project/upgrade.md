@@ -1,5 +1,7 @@
 # Upgrading a profile written by plugin 2.x
 
+Read this when the profile has `"version": 1` or no `version`.
+
 Plugin 2.x wrote profile version 1. A profile with `"version": 1`, or with no `version`, is upgraded here, in the setup conversation. It is never rejected and never rewritten without a yes. Until then no agent is blocked: an old profile is read at safe defaults with a one-line notice, as the guide says ("A profile in the old format").
 
 Read the repo first, as section 1 of `SKILL.md` says. Then, in this order:

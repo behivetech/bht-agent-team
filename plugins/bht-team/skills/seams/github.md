@@ -1,5 +1,7 @@
 # GitHub, built in
 
+Read this when the repo's `tracker` or `codeHost` is `github`, before the first operation on GitHub in a session, and when a session lacks the form the profile names.
+
 How a session reaches GitHub, which needs no adapter for either seam. Read this before the first operation on GitHub, then the table the step needs: `github-tracker.md` or `github-code-host.md`. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 ## The three forms

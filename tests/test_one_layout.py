@@ -13,8 +13,9 @@ LIBRARY = "https://www.figma.com/design/lib123/behivetech"
 UX = locate("agents/ux.md").read_text()
 SKILL = locate("skills/figma-design-system/SKILL.md").read_text()
 SCREENS = SKILL[SKILL.index("## Screens"):SKILL.index("## Before handoff")]
-LIB = SKILL[SKILL.index("## The `@behivetech` library"):SKILL.index("## New file and setup")]
-SETUP = SKILL[SKILL.index("## New file and setup"):SKILL.index("## FigJam diagrams")]
+LIB = locate("skills/figma-design-system/library.md").read_text()
+SETUP = locate("skills/figma-design-system/setup.md").read_text()
+AUDIT_FILE = locate("skills/figma-design-system/audit.md").read_text()
 GUIDE = locate("templates/bht-profile.md.template").read_text()
 QUESTIONS = locate("skills/setup-project/questions.md").read_text()
 
@@ -129,7 +130,7 @@ class NamedVersion(unittest.TestCase):
         self.assertIn("Reason: a change that turns out wrong is undone by restoring the version.", skill)
         ux = line(UX, "Before the first write to a file in a run, save a named version of it")
         self.assertIn("and name it under Done (figma-design-system, \"Screens\", \"A named version first\"", ux)
-        self.assertIn("`save_file_version` saves a named version of one", SKILL[SKILL.index("## Figma tools"):SKILL.index("## The theme export")])
+        self.assertIn("`save_file_version` saves a named version of one", SKILL[SKILL.index("## Figma tools"):])
         self.assertIn("Before the first write to the file, save a named version of it, `Before setup`", line(UX, "Build in this order,"))
 
     def test_without_a_version_nothing_already_in_the_file_changes(self):
@@ -162,7 +163,7 @@ class ThemeOnThePage(unittest.TestCase):
             self.assertNotIn("first few layouts", text)
 
     def test_the_audit_counts_a_screen_with_a_mode_of_its_own_and_the_proof_switches_the_page(self):
-        audit = SKILL[SKILL.index("## Before handoff"):SKILL.index("## Figma tools")]
+        audit = SKILL[SKILL.index("## Before handoff"):SKILL.index("## Figma tools")] + AUDIT_FILE  # the list is in the main file, the script and the proof in audit.md
         self.assertIn("- screens that set a Theme mode on the frame itself (`ownMode`; not a finding with `darkFirst` off)", audit)
         self.assertIn("(n.parent.type === 'PAGE' || n.parent.type === 'SECTION') && Object.keys(n.explicitVariableModes || {}).length) { c.ownMode++;", audit)
         self.assertIn("ownMode: 0 }", audit)
@@ -232,7 +233,7 @@ class OwnedLibrary(unittest.TestCase):
         """Each place that sends a component to the kit page says where it goes when the team owns the library."""
         self.assertIn("Not for a component in a repo whose team owns the library: **Owned**, below.", line(LIB, "- **A miss.**"))
         self.assertIn("An unreachable library the team owns: **Owned**, below.", line(LIB, "- **Declined or unreachable.**"))
-        self.assertIn("In a repo whose team owns its library, a component of the component source is not built on the kit page", SKILL[:SKILL.index("## Variables")])
+        self.assertIn("In a repo whose team owns its library, a component of the component source is not built on the kit page", SKILL[:SKILL.index("## Screens")])
         self.assertIn("With a library the team owns (\"The `@behivetech` library\", **Owned**), build none of those either and name them in the handoff.",
                       line(SETUP, "5. **The base kit**"))
         self.assertIn("In setup mode, step 5 builds none of them and names them under Done, and the other steps carry on.", line(LIB, "- **Owned.**"))
