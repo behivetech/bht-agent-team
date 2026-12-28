@@ -218,8 +218,9 @@ class Behivetech(unittest.TestCase):
         missing = text(SOURCE)[text(SOURCE).index("## When no published component fits"):]  # the last section of the file
         self.assertTrue(missing.startswith("## When no published component fits\n\nThis section applies when `components` is `behivetech`"))
         for step in ["**1. Draft the proposal and file it only on a yes.**", "**2. Build a temporary version, where CLAUDE.md "
-                     "`## Component registry` says.**", "**3. Swap it when the package ships.**", "Nobody waits on the catalog."]:
+                     "`## Component registry` says.**", "Nobody waits on the catalog."]:
             self.assertIn(step, missing, step)
+        self.assertIn("**3. Swap it when the package ships.**", text(STANDARDS))  # the swap check runs at the start of any UI work, so it sits in the main file
 
     def test_the_reviewer_searches_the_catalog_and_fails_a_duplicate(self):
         house = line(REVIEWER, "     - `behivetech`:")
@@ -257,7 +258,7 @@ class Behivetech(unittest.TestCase):
         self.assertIn("With any other value of `components`", prefix)
         self.assertIn("no prefix is asked for and its absence is never raised", prefix)
         self.assertIn("Reason:", prefix)
-        starters = line("skills/coding-standards/generators.md", "- A new repo starts from a public starter")
+        starters = line("skills/coding-standards/SKILL.md", "- A new repo starts from a public starter")
         self.assertIn("go with the BEhive registry: name one only for a repo whose components come from it (`components: behivetech`", starters)
         self.assertIn("For any other repo the starter is the framework's own official one", starters)
         self.assertIn("Reason:", starters)

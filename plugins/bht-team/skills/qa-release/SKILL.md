@@ -57,7 +57,7 @@ Clear `blocked` on the PR too when the target is the tracking issue and the PR c
 
 Launch `bht-team:qa` in the foreground with only: the PR number, the repo, and the head sha. When this session reaches the code host only by a way the agent's tools do not hold (a connector, say), add what `read-pull-request` returned, since the agent cannot read it itself. It reads the PR body, the issues, the QA notes and the environment itself; do not paste them. It returns the report text and the label change, the verdict, the failed rows, the scope line and its open questions; it posts nothing and sets no label.
 
-How the agent sizes the smoke pass, and how a rerun after a fix is sized, is in `smoke-scope.md`; the notes decide it, and you never tell the agent which steps to run or skip.
+How the agent sizes the smoke pass, and how a rerun after a fix is sized, is in `smoke-scope.md`. Do not tell it which steps to run or skip; that decision comes from the notes.
 
 Then verify its work rather than trust the summary. Re-read the PR first: if `.head.sha` is no longer the sha you launched with, a push landed during the run. Post nothing it returned, add a line to the handoff, and run step 3 again on the new head (once). If the head moves a second time, treat it as step 5: release `in-progress` on the claim target, post the handoff saying the head keeps moving, Next label `qa-review`, and stop. Otherwise:
 

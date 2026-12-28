@@ -23,7 +23,7 @@ The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`
 
 ## Class names
 
-The third rule of "Class names" is here, because it holds only where `components` is `behivetech`. **Group:** `styling`.
+**Group:** `styling`. The third rule of "Class names" is here, because it holds only where `components` is `behivetech`.
 
 - **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**: `defineBlock("BHT__HeroBanner", …)`. In the component registry every class carries the prefix. Project-local components do not use the prefix. With any other value of `components` (The repo's component source first, above) no prefix is asked for and its absence is never raised. Reason: the prefix is the BEhive registry's own namespace, there so that a class from a published component never collides with a class of the app that installs it; a repo on another library has that library's names to follow.
 
@@ -71,4 +71,4 @@ Ask whether to file it. Only on their yes: write the body to a file, with one `#
 
 Mark the temporary version the same way in both places, so it can be found again: `TEMPORARY(bht-agent-team#<proposal number>)` in a comment on the first line of the component file, and in a registry package also at the start of its `package.json` description. With no proposal filed, use `TEMPORARY(no proposal)`. Give it the props API from the draft, so the swap later is a change of import.
 
-**3. Swap it when the package ships.** At the start of any UI work, `grep -rn "TEMPORARY(bht-agent-team#" --include="*.ts*" --include=package.json .` (it walks `node_modules` on purpose: with a registry, the installed package is the only place the marker shows up in the app) and check each hit's proposed name against the catalog. When the `@behivetech` package is published: install it, change the imports at every call site, adjust any prop that ended up different, delete the temporary component (in a registry, deprecate the temporary package instead of unpublishing it), and say so in the PR body. A `TEMPORARY(no proposal)` component isn't found by that search; it stays until someone files a proposal for it.
+The third step, swapping it out when the package ships, is in `SKILL.md`, "Swapping a temporary component", because its check runs at the start of any UI work.

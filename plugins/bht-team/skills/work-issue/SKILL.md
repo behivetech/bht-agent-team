@@ -19,7 +19,7 @@ The status table, the human gates, "The audit after a builder", "Counting a verd
 - `supplied-design.md` holds the rules for `design.by: supplied`. Read it before you pick a row whenever `design.by` is `supplied`.
 - `plan-review.md` holds "The plan review". Read it when the table sends the issue to the plan review, before any code exists.
 - `draft-pull-request.md` holds "The draft pull request". Read it when a build is pushed and no pull request covers its branch yet.
-- `review-step.md` holds "The review step", with "Match the review to the risk", "Round 1: every opinion, before any fix", "The rounds", "No new scope during review" and "Deferred items and Lessons". Read it at round 1, at every fix round and re-check, and when you take over an `in-progress` issue with a pushed branch. "Two fix rounds, then stop" is in this file.
+- `review-step.md` holds "The review step", with "Match the review to the risk", "Round 1: every opinion, before any fix", "The rounds", "No new scope during review" and "Deferred items and Lessons". Read it at round 1, at every fix round and re-check, and when you take over an `in-progress` issue with a pushed branch.
 - `closing-review.md` holds "The closing review". Read it when the private verdict is clean on the head and the review is to be posted, marked ready and handed off.
 - `after-pull-request.md` holds "After the pull request exists". Read it when the head moves or a change is asked after the pull request is reviewed (the owner's comments, a red CI check, an e2e failure, a must-fix from the second opinion).
 - `e2e.md` holds the e2e rules and "When e2e runs". Read it before you pick the E2E row, and whenever the profile has an `e2e` object or says `e2e: none`.

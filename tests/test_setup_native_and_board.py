@@ -29,9 +29,7 @@ class NoBoard(unittest.TestCase):
     def test_every_skill_that_reads_the_board_reads_the_choice(self):
         for rel in ["skills/welcome/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md",
                     "skills/planning-breakdown/SKILL.md", "agents/pm.md"]:
-            # planning-breakdown keeps the marker's one definition in its board.md, so it is read with its subject files.
-            body = skill_text(rel) if "planning-breakdown" in rel else (CORE / rel).read_text()
-            self.assertIn("exactly `- Projects: none`", body, rel)
+            self.assertIn("exactly `- Projects: none`", (CORE / rel).read_text(), rel)
 
     def test_welcome_names_no_guide_for_the_choice_and_keeps_the_old_line_for_the_placeholder(self):
         welcome = TEXT["welcome"]

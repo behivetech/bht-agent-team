@@ -333,7 +333,7 @@ class E2eNone(unittest.TestCase):
         self.assertIn("With `e2e: none` (or no key) write none", text("agents/frontend.md"))
 
     def test_the_frontend_standards_ask_for_a_spec_only_with_an_e2e_step(self):
-        rule = line("skills/frontend-standards/tests.md", "- When the profile has an `e2e` step, every user flow")
+        rule = line("skills/frontend-standards/SKILL.md", "- When the profile has an `e2e` step, every user flow")
         for phrase in ["written for the tool `e2e.tool` names (Playwright when the key is missing)",
                        "a preview the owner deployed (`hosting.previewCommand` in the profile)",
                        "With `e2e: none`, or no `e2e` key, no spec is written and none is asked for",

@@ -147,6 +147,13 @@ test("--update replaces the team's own files, keeps yours, and removes what the 
   assert.equal(withUpdate.find((each) => each.path === `${NS}/scripts/gone.sh`).action, "remove");
 });
 
+test("STANDARDS.md is the whole coding-standards skill: it holds its generator and workaround rules and names no subject file", () => {
+  const text = teamFiles().find((each) => each.path === `${NS}/STANDARDS.md`).content;
+  assert.match(text, /^## Generators first$/m);
+  assert.match(text, /^## Workarounds$/m);
+  assert.doesNotMatch(text, /^## Subject files$/m);
+});
+
 test("shared files only get lines added: settings.json keeps every key and hook of yours, and isn't touched when it isn't valid JSON", () => {
   const yours = { permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }] } };
   const merged = mergeSettings(JSON.stringify(yours, null, 4), hookGroups());

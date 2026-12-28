@@ -238,7 +238,7 @@ class RepoCommands(unittest.TestCase):
             for key in re.findall(r"`hosting\.([A-Za-z0-9]+)`", text(rel)):
                 self.assertIn(key, hosting, rel)
         # Where a skill named a deploy script, it now names the profile's key for it.
-        for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/tests.md"):  # the e2e rules live in e2e.md and in tests.md
+        for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/SKILL.md"):  # the e2e rules of work-issue live in e2e.md
             self.assertIn("a preview the owner deployed (`hosting.previewCommand` in the profile)", text(rel), rel)
         self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/release-train.md"))  # the main-only rule sits in this subject file
 

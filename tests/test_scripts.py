@@ -1320,8 +1320,7 @@ class PlanningProjects(unittest.TestCase):
 
     def test_planning_flows_place_issues_with_place_on_board_and_go_on_without_a_board(self):
         for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
-            # planning-breakdown holds the board rules in board.md, so it is read with its subject files.
-            t = skill_text(rel) if "planning-breakdown" in rel else self.text(rel)
+            t = self.text(rel)
             self.assertIn("`place-on-board`", t, rel)
             self.assertNotIn("project_add_item", t, rel)
             self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
@@ -1451,6 +1450,8 @@ class FigmaOptIn(unittest.TestCase):
         self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
         self.assertIn("`design.by` is `agent`", agent)
         self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
+        # over the whole skill: once for `none` (the base held it once in SKILL.md, now in design-step.md), once for supplied (supplied-design.md)
+        self.assertEqual(skill_text("skills/work-issue/SKILL.md").count("Never launch `bht-team:ux`"), 2, "once for none, once in supplied-design.md, and in no other file of the skill")
         self.assertEqual(self.text("skills/work-issue/design-step.md").count("Never launch `bht-team:ux`"), 1, "in design-step.md once, for none; the supplied copy is in supplied-design.md")
         self.assertEqual(self.text("skills/work-issue/supplied-design.md").count("Never launch `bht-team:ux`"), 1)
 
@@ -1658,7 +1659,7 @@ class ComponentProposals(unittest.TestCase):
         self.assertIn("TEMPORARY(bht-agent-team#<proposal number>)", s)
 
     def test_the_swap_when_the_package_ships(self):
-        s = self.section()
+        s = self.text("skills/frontend-standards/SKILL.md")  # the swap check runs at the start of any UI work, so it sits in the main file
         self.assertIn("change the imports at every call site", s)
         self.assertIn('grep -rn "TEMPORARY(bht-agent-team#"', s)
 
@@ -1746,7 +1747,7 @@ class GeneratorsFirst(unittest.TestCase):
                 self.assertIn(phrase, t, (rel, phrase))
         pm = self.text("agents/pm.md")
         self.assertIn("names the generator that scaffolds it", pm)
-        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/generators.md", "skills/frontend-standards/components.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/components.md"]:
             t = self.text(rel)
             self.assertIn("then extends a generator or adds one" if rel == "agents/pm.md" else "then extend a generator or add one", t, rel)
             for old in ["stop and ask the owner", "stop and say so in your return: name what you were about to create", "never write a new generator", "Never write a new generator", "The owner decides; never write"]:
@@ -1759,8 +1760,8 @@ class GeneratorsFirst(unittest.TestCase):
             self.assertIn(phrase, line, phrase)
 
     def test_the_standards_say_it(self):
-        t = self.text("skills/coding-standards/generators.md")
-        section = t[t.index("## Generators first"):]  # the last section of the subject file that holds the generator rules
+        t = self.text("skills/coding-standards/SKILL.md")
+        section = t[t.index("## Generators first"):t.index("## Don't repeat yourself")]
         for phrase in ["Never run the generator command with no generator named", "Never rename or move a generated file",
                        "copy an existing package", "`create-bht-component-registry`", "`create-bht-app`"]:
             self.assertIn(phrase, section, phrase)

@@ -1,7 +1,7 @@
 """Holds the tracker and code-host seams contract, which is the `seams` skill: skills/seams/.
 Run: python3 -I -m unittest discover -s tests
 
-The skill writes each seam's operations in four places: the summary table and one section per
+The skill writes each seam's operations in four places: the summary table (SKILL.md), one section per
 operation (tracker.md, code-host.md), the GitHub table (github-tracker.md, github-code-host.md) and the
 adapter template (adapters.md). These tests keep the four in step, and tie what the skill says about
 GitHub to the files that are in this repo."""
@@ -67,7 +67,7 @@ def named(text):
 
 def summary(seam):
     """The seam's summary table: operation name to `Required` or `Optional`, in the order written."""
-    return {cells[0]: cells[1] for cells in rows(under(SEAMS[seam]["section"], 2, SEAMS[seam]["details"]))}  # the table sits in the file of the operations
+    return {cells[0]: cells[1] for cells in rows(under(SEAMS[seam]["section"], 2, CORE))}
 
 
 def details(seam):

@@ -47,15 +47,16 @@ SECTIONS = {
     FRONT: {"Class names": "styling", "Blocks": "styling", "Components written before blocks": "styling", "Stylesheets": "styling",
             "Markup and accessibility": EVERY, "Text, styles and tokens": EACH, "Text with Lingui": "key:standards.i18n",
             "Components": EACH, "The repo's component source first": "key:components", "Published components first": "key:components",
-            "When no published component fits": "key:components", "Atomic design": "atomicLevels", "Tests": EVERY},
+            "When no published component fits": "key:components", "Swapping a temporary component": "key:components",
+            "Atomic design": "atomicLevels", "Tests": EVERY},
     BACK: {"Structure": "backendLayout", "Boundaries": EVERY, "Data": EVERY, "Operations": EVERY, "Tests": "backendLayout",
            "The contract": EVERY},
     PERF: {"A page loads only what it renders": "performance", "Every instance is a whole app": "performance",
            "Mobile WebKit is the bar": "performance", "Budgets live in CI": "performance", "The PR states the numbers": "performance"},
 }
-NO_RULES = {FRONT: ("Checklist before handing off UI", "Subject files"), CODING: ("Subject files",)}  # the checklist and the list of subject files hold no rule of their own
+NO_RULES = {FRONT: ("Checklist before handing off UI", "Subject files")}  # the checklist and the list of subject files hold no rule of their own
 # Sections that carry out a rule stated elsewhere, or list the values of a key: the section gives the reason once.
-STEPS = {FRONT: ("Text with Lingui", "The repo's component source first", "Published components first", "When no published component fits")}
+STEPS = {FRONT: ("Text with Lingui", "The repo's component source first", "Published components first", "When no published component fits", "Swapping a temporary component")}
 # What the rules of each section belong to, in the order they are written. A rule with two entries has a part
 # that holds in every repo beside the part its group covers.
 G, A, C, B, D = "styling", "atomicLevels", "codeShape", "backendLayout", "darkFirst"
@@ -69,10 +70,10 @@ RULES = {
              "Tests": [[EVERY], [C], [EVERY], [EVERY]],
              "Existing code": [[EVERY]] * 2, "Workarounds": [[EVERY]]},
     FRONT: {"Class names": [[G]] * 3,
-            "Blocks": [[G], [G], [G, EVERY], [G, EVERY], [G], [G]],
+            "Blocks": [[G], [G], [G, EVERY], [G], [G], [G]],
             "Components written before blocks": [[G]] * 3,
             "Stylesheets": [[G]] * 4,
-            "Markup and accessibility": [[EVERY]] * 3 + [[C], [EVERY], [C]],
+            "Markup and accessibility": [[EVERY]] * 4 + [[C], [EVERY], [C]],
             "Text, styles and tokens": [["key:standards.i18n"], [G], [G], [G, EVERY], [D]],
             "Components": [["key:generators"], [A], [C], [C], [C], ["key:components"], [A]],
             "Atomic design": [[A]] * 3,
@@ -91,7 +92,7 @@ RULES = {
 }
 
 
-SPLIT = (FRONT, FIGMA, SPEC, CI, CODING)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
+SPLIT = (FRONT, FIGMA, SPEC, CI)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
 
 
 def text(rel):
@@ -298,7 +299,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                     self.assertIn(", because ", tail, (rel, heading, item[:70]))
                 counted[rel] = counted.get(rel, 0) + 1
         # Every rule was read: a list the parser missed would pass by holding nothing.
-        self.assertEqual(counted, {CODING: 43, FRONT: 40, BACK: 23, PERF: 16})
+        self.assertEqual(counted, {CODING: 43, FRONT: 41, BACK: 23, PERF: 16})  # frontend-standards: the accessibility rule that holds in every repo is its own bullet again
 
     def test_a_section_of_steps_gives_the_reason_of_the_rule_it_carries_out(self):
         for rel, headings in STEPS.items():
@@ -896,7 +897,7 @@ class RuleByRule(unittest.TestCase):
                       (CODING, "- **No mutation of inputs.**", "data a caller still uses, changed behind its back, is a wrong result"),
                       (CODING, "| Circular imports | 0 |", "no circular import"),
                       (FRONT, "- Every component has an atomic level", None)],
-        "styling": [(FRONT, "- **The build checks accessibility.**", "contrast, a visible focus style, target size and the state of a control (disabled, loading, selected) "
+        "styling": [(FRONT, "- **In every repo:** contrast, a visible focus style", "contrast, a visible focus style, target size and the state of a control (disabled, loading, selected) "
                                                                    "exposed to assistive technology are held to the repo's accessibility target"),
                     (FRONT, "- **Units**", "text follows the font size a person set in their browser, to the repo's accessibility target"),
                     (FRONT, "- **`block check` is the gate.**", "a generated file that does not match its block is a wrong result")],

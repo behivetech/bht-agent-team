@@ -1,6 +1,6 @@
 """Holds the toolset profile contract and the setup conversation that fills it: the schema
 (templates/bht-profile.schema.json), the guide to its keys (templates/bht-profile.md.template) and the
-setup-project skill with the three files beside it. Run: python3 -I -m unittest discover -s tests
+setup-project skill with the ten files beside it. Run: python3 -I -m unittest discover -s tests
 
 The repo carries no JSON Schema library, so `problems` below checks a profile against the schema
 itself, for the keywords in ASSERTIONS. `Schema.test_it_uses_only_keywords_these_tests_check` fails

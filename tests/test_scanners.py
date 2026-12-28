@@ -317,15 +317,13 @@ class TheOperationThatReadsAlerts(unittest.TestCase):
 
     def test_it_follows_read_checks_in_every_list_that_names_the_operations(self):
         places = {
+            "SKILL.md": r"^\| `(read-checks|read-security-alerts|post-review)` \|",
             "code-host.md": r"^## `(read-checks|read-security-alerts|post-review)`$",
             "github-code-host.md": r"^\| `(read-checks|read-security-alerts|post-review)` \|",
             "adapters.md": r"^## (read-checks|read-security-alerts|post-review)$",
         }
         for name, pattern in places.items():
             self.assertEqual(re.findall(pattern, (SEAMS / name).read_text(), re.M), ["read-checks", OPERATION, "post-review"], name)
-        # The summary table of the operations moved from SKILL.md to code-host.md, above the sections.
-        table = re.findall(r"^\| `(read-checks|read-security-alerts|post-review)` \|", (SEAMS / "code-host.md").read_text(), re.M)
-        self.assertEqual(table, ["read-checks", OPERATION, "post-review"], "code-host.md table")
         template = (CORE / "templates" / "adapter-code-host.md.template").read_text()
         order = re.findall(r"^## (read-checks|read-security-alerts|post-review)$", template, re.M)
         self.assertEqual(order, ["read-checks", OPERATION, "post-review"])

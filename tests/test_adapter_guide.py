@@ -24,10 +24,8 @@ REFUSING = ["set-status", "create-issue", "update-issue", "label-pull-request", 
 
 def contract(seam):
     """The seam's operations in the order of the summary table, with Required or Optional."""
-    # The summary tables moved from SKILL.md to the files that hold each seam's operations (tracker.md, code-host.md).
-    held = (SEAMS / ("tracker.md" if seam == "tracker" else "code-host.md")).read_text()
-    start = held.index(f"\n## {LISTS[seam]}\n")
-    return re.findall(r"^\| `([a-z-]+)` \| (Required|Optional) \|", held[start:held.index("\n## ", start + 1)], re.M)
+    start = MAIN.index(f"\n## {LISTS[seam]}\n")
+    return re.findall(r"^\| `([a-z-]+)` \| (Required|Optional) \|", MAIN[start:MAIN.index("\n## ", start + 1)], re.M)
 
 
 def sections(markdown):

@@ -28,8 +28,8 @@ The order of the steps, the points where setup asks or waits for a yes, and what
 - `first-message.md` holds the example of "2. Show what you read" and the lines for a tool that did not answer. Read it before you write that message.
 - `ask-list.md` holds the questions of "3. Ask what you could not read", each with its options and default. Read it before you ask.
 - `questions.md` holds the words before each question: "Tracker", "A new repo's stack", "Branch flow", "Data", "Design", "The Figma library", "Second opinion", "QA", "Hosting", "Components", "Scanners". Read its part before you ask.
-- `house-style.md` holds "4. The house style".
-- `write-profile.md` holds the Node pin line of section 6, and the lint-config guard. Read it when the repo has a `package.json`, and before you write over an existing profile.
+- `house-style.md` holds "4. The house style". Read it when you reach section 4: what to tell a new or an existing repo about the house style, and the one question it ends with.
+- `write-profile.md` holds the Node pin line of section 6, and the lint-config guard. Read it when the repo has a `package.json` (or is new and its stack will be JavaScript), and before you write over an existing profile.
 - `repo-setup.md` holds "GitHub, directly", "The files", "What the answers set in motion" and "A step only the person can do". Read it in section 7, before you write a label, template or doc.
 - `branch-and-pr.md` holds the steps of "8. Put the files on a branch, with a pull request" and the post-quantum report. Read it before you create a branch or commit, and when the owner asks about post-quantum transport.
 - `upgrade.md` holds the upgrade of a version 1 profile. Read it when the profile is `version` 1 or has none.
@@ -96,7 +96,10 @@ Then ask whether to write it.
 
 How to write it:
 
+- Write JSON with a two-space indent and one key per line, a list of plain values on one line, in the order of the schema, so a change to the profile is one line in a diff.
+- Write the keys that were read or answered, and leave out a key that has no value.
 - Write to the working tree, add the file to the list of what setup wrote (section 8), and do not commit yet: section 8 commits them all together at the end.
+- Every value must be one the schema accepts: check each against the guide's tables before you show it.
 - A secret is never written: a key that ends in `Env` holds the name of an environment variable.
 - Look at every free-text value too (a command, `hosting.previewCommand`, `hosting.productionCommand`, `e2e.previewUrl`, `design.file`, each `file` in `design.files`, `design.library.file`, `design.theme`, `design.library.keys`): when one holds what looks like a token, a password or a key (`token=`, `key=`, a long random string, `user:password@` in an address), do not write it.
 - Say what you saw, without repeating the value, and ask for the name of an environment variable to put in its place (`$DEPLOY_TOKEN`).

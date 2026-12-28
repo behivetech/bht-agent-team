@@ -70,7 +70,7 @@ class BuildersPostNothing(unittest.TestCase):
     def test_the_seams_name_the_new_operation_and_the_rule(self):
         self.assertIn("## `read-label-events`", (SEAMS / "tracker.md").read_text())
         self.assertIn("## read-label-events", (SEAMS / "adapters.md").read_text())
-        self.assertIn("| `read-label-events` |", (SEAMS / "tracker.md").read_text())  # the table of operations moved to tracker.md
+        self.assertIn("`read-label-events`", (SEAMS / "SKILL.md").read_text())
         self.assertIn("11. **Only the main session posts a review", (SEAMS / "SKILL.md").read_text())
         self.assertIn("thread_read", (SEAMS / "github-tracker.md").read_text())
         self.assertIn("thread_read", (SEAMS / "github-code-host.md").read_text())
