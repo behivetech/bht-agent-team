@@ -226,8 +226,11 @@ class SetupScriptRegistryLine(unittest.TestCase):
         self.assertNotIn("Planning stops", r.stdout)
 
 
+SPLIT = ("skills/coding-standards/SKILL.md",)  # skills whose rules sit in a main file and its subject files: core reads the whole skill
+
+
 def core(rel):
-    return (CORE / rel).read_text()
+    return skill_text(rel) if rel in SPLIT else (CORE / rel).read_text()
 
 
 def line_starting(rel, start):

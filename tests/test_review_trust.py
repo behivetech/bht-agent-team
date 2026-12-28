@@ -254,6 +254,7 @@ class AMarkerCountsOnlyFromATrustedAuthorWithTheFullSha(unittest.TestCase):
                 readers.add(str(path.relative_to(ROOT)))
         self.assertEqual(sorted(readers), sorted([
             "plugins/bht-team/agents/reviewer.md", "plugins/bht-team/scripts/guard-subagent-posts.sh", "plugins/bht-team/skills/work-issue/SKILL.md",
+            "plugins/bht-team/skills/work-issue/closing-review.md",  # the closing review's own steps, moved there word for word from the main file
             "plugins/bht-team/skills/seams/code-host.md", "plugins/bht-team-extras/mcp/src/guards.ts"]))
 
 

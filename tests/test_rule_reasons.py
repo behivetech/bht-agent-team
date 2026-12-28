@@ -53,7 +53,7 @@ SECTIONS = {
     PERF: {"A page loads only what it renders": "performance", "Every instance is a whole app": "performance",
            "Mobile WebKit is the bar": "performance", "Budgets live in CI": "performance", "The PR states the numbers": "performance"},
 }
-NO_RULES = {FRONT: ("Checklist before handing off UI", "Subject files")}  # the checklist and the list of subject files hold no rule of their own
+NO_RULES = {FRONT: ("Checklist before handing off UI", "Subject files"), CODING: ("Subject files",)}  # the checklist and the list of subject files hold no rule of their own
 # Sections that carry out a rule stated elsewhere, or list the values of a key: the section gives the reason once.
 STEPS = {FRONT: ("Text with Lingui", "The repo's component source first", "Published components first", "When no published component fits")}
 # What the rules of each section belong to, in the order they are written. A rule with two entries has a part
@@ -91,7 +91,7 @@ RULES = {
 }
 
 
-SPLIT = (FRONT, FIGMA, SPEC, CI)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
+SPLIT = (FRONT, FIGMA, SPEC, CI, CODING)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
 
 
 def text(rel):

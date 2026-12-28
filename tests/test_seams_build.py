@@ -30,6 +30,11 @@ def text(rel):
     return locate(rel).read_text()
 
 
+def whole(rel):
+    """A file with its subject files, when its skill has them: planning-breakdown keeps its board and branch rules apart."""
+    return "\n\n".join(path.read_text() for path in skill_files(rel))
+
+
 def files():
     """Every agent and every skill file, as (path relative to the repo, text)."""
     found = sorted(ROOT.glob("agents/*.md")) + sorted(ROOT.glob("skills/**/*.md"))
@@ -204,11 +209,11 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
                       text("skills/work-issue/SKILL.md"))
 
     def test_the_lines_are_written_plain_because_only_that_spelling_is_read(self):
-        self.assertIn("Write each line plain, at the start of its own list item: only that spelling is read", text("skills/planning-breakdown/SKILL.md"))
+        self.assertIn("Write each line plain, at the start of its own list item: only that spelling is read", text("skills/planning-breakdown/feature-branches.md"))
 
     def test_everyone_who_pushes_or_merges_knows_the_closed_branches(self):
         for rel in ["agents/backend.md", "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/issue-spec/SKILL.md", "skills/planning-breakdown/SKILL.md"]:
-            self.assertIn("Branches no agent writes to", text(rel), rel)
+            self.assertIn("Branches no agent writes to", whole(rel), rel)
         for rel in ["agents/backend.md", "agents/frontend.md"]:
             self.assertIn("You push to one branch only: the working branch you cut for this issue.", text(rel), rel)
         self.assertIn("Git is not a way around `merge-pull-request`.", text("skills/work-issue/SKILL.md"))
@@ -351,7 +356,7 @@ class TheBoard(unittest.TestCase):
         self.assertIn("`project_add_item {project, issues, fields}`", server)
 
     def test_without_the_server_and_without_gh_placement_is_skipped_with_a_note_that_says_how(self):
-        rules = section("Projects", text(PLANNING[0]))
+        rules = section("Projects", text("skills/planning-breakdown/board.md"))
         for phrase in ("With the extras server it works in every session; without it, it runs through `gh` on a computer.",
                        "your report lists the issues, the board they belong on and how to place them later",
                        "It is never skipped silently, and a skipped placement never stops planning."):
@@ -363,12 +368,12 @@ class TheBoard(unittest.TestCase):
 
     def test_a_repo_that_names_no_board_plans_anyway_and_says_so_once(self):
         for rel in PLANNING:
-            body = text(rel)
+            body = whole(rel)
             self.assertIn("names no board", body, rel)
             self.assertRegex(body, r"(?i)say so once", rel)
             self.assertNotIn("No Project listed, no planning", body, rel)
             self.assertNotRegex(body, r"(?i)missing[^.]*stop[^.]*ask", rel)
-        self.assertIn("**No board named, plan anyway.**", text(PLANNING[0]))
+        self.assertIn("**No board named, plan anyway.**", text("skills/planning-breakdown/board.md"))
         self.assertIn("A board is optional: while the section still holds the placeholder, the repo names no board, and planning says so once and goes on.",
                       text("templates/CLAUDE.md.template"))
         self.assertIn("planning goes on without one", REPO_SETUP.read_text())

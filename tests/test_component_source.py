@@ -257,7 +257,7 @@ class Behivetech(unittest.TestCase):
         self.assertIn("With any other value of `components`", prefix)
         self.assertIn("no prefix is asked for and its absence is never raised", prefix)
         self.assertIn("Reason:", prefix)
-        starters = line("skills/coding-standards/SKILL.md", "- A new repo starts from a public starter")
+        starters = line("skills/coding-standards/generators.md", "- A new repo starts from a public starter")
         self.assertIn("go with the BEhive registry: name one only for a repo whose components come from it (`components: behivetech`", starters)
         self.assertIn("For any other repo the starter is the framework's own official one", starters)
         self.assertIn("Reason:", starters)
@@ -416,7 +416,9 @@ class OneSetting(unittest.TestCase):
         self.assertEqual(readers, ["ux", "frontend", "plan-feature", "reviewer", "figma-design-system", "pm", "coding-standards"])
         # The last two read it for one thing, the BEhive starters.
         for name in readers[5:]:
-            starters = [each for each in reader_file(name).read_text().splitlines() if "`create-bht-app`" in each]
+            path = reader_file(name)
+            whole = skill_text(f"skills/{name}/SKILL.md") if path.name == "SKILL.md" else path.read_text()  # a skill's rules sit in its main file and its subject files
+            starters = [each for each in whole.splitlines() if "`create-bht-app`" in each]
             self.assertEqual(len(starters), 1, name)
             self.assertIn("`components: behivetech` in the profile", starters[0], name)
         for name in readers[:5]:

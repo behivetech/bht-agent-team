@@ -8,6 +8,13 @@ user-invocable: false
 
 The issue-spec skill says what goes inside one issue. This skill says how issues relate: what type each one is, which one is its parent, which project it sits in and which phase it ships in. It is written for a small team working with agents. Take SAFe's sizing and hierarchy, and leave out its ceremony (Agile Release Trains, PI planning events, WSJF scoring, business-case templates). That ceremony exists to keep many teams in step, and would only slow a small one down.
 
+## Subject files
+
+The types, their sizes, the title rule, the parent and child links, the phases and the tracker operations are in this file. The rest sit in the files below. Other files cite a section by its name: find the name here. A rule in a file you did not open is still a rule.
+
+- `board.md` holds "Projects". Read it whenever you plan, create or place issues, read the repo's CLAUDE.md `## Projects` section, or meet the line `- Projects: none`: every planning run that creates issues needs it, and so does a review of where issues sit.
+- `feature-branches.md` holds "Feature branches". Read it when a Feature or an Epic has, or may need, a branch of its own for its Stories, when a body holds a `Feature branch:` or `Merge Story PRs into it:` line, and before you write, change or drop either line (they are the owner's).
+
 ## The four types
 
 The hierarchy comes from sub-issues: a child is a sub-issue of its parent. How an issue shows its type depends on who owns the repo (see Org or personal repo below).
@@ -52,42 +59,6 @@ The four types work in any tracker; only the way an issue carries its type diffe
 - **PR units** (a Story, a small Feature) use the full issue-spec body, with the Tasks in build order under What. Its Part of line names the direct parent, not the Epic.
 - **Tasks** use a short body: Part of, What, Context and files, and the acceptance criteria this step must meet. The parent holds everything else.
 - Keep the `epic` label on Epics as well as the type or title prefix, so `/status` still counts their progress; where the tracker has no such name, `/status` counts by the type or the prefix.
-
-## Feature branches
-
-The default is that each Story branch starts from the base branch and its PR merges straight into it. A feature branch is the exception, chosen per Feature or Epic.
-
-A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this (work-issue, `child-prs.md`, "Child pull requests into a feature branch"): a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run only on the final PR into the base.
-
-Use one for either of two reasons:
-
-- **Isolation.** The change is wide enough that landing it on the base Story by Story would disturb the rest of the repo before it is whole: a rewrite of shared packages, a new build pipeline, a cross-cutting refactor. Isolation is decided on the size of the change, not on the number of Stories, and is usually an Epic-level branch.
-- **CI cost.** A Feature with three or more Stories runs the full checks once instead of once per Story.
-
-Skip it when neither applies: for one or two contained Stories, an extra branch only adds merging.
-
-- The owner decides at planning time. Record it under Decisions already made on the Feature or Epic that owns the branch, as two lines: `Feature branch: feat/<key>-<slug>` (the key made from the issue's reference: seams, rule 12) and `Merge Story PRs into it: yes` or `no` (whether `/work-issue` may merge a clean Story PR into the branch or must stop for the owner). Stories under it inherit the branch; do not repeat it on each one. Write each line plain, at the start of its own list item: only that spelling is read, and the second line lets an agent merge. Both lines are the owner's: they are written, changed or dropped only when the owner asked for exactly that in the conversation, and every tracker operation refuses any other attempt (seams, rule 5).
-- The choice can change as the work goes, for example when CI starts costing too much or a change turns out wider than planned, or the reverse. To switch, on the owner's request, update the two Decision lines and say so in a comment on the Feature or Epic.
-  - **Into a branch:** Stories not yet started use it, and open Story PRs are retargeted to it.
-  - **Out of a branch:** the owner merges the branch into the base once it is green (no agent merges or pushes into the base: seams, Branches no agent writes to), and the remaining Stories go straight to the base.
-  - A single Story can also go straight to the base while its siblings use the branch, when it stands alone (a fix the base needs now). Note it in that Story's Decisions.
-- Cut the branch from the base when the first Story starts. Keep it current by merging the base into it, not by rebasing, since open Story branches start from it.
-- A long-lived branch drifts. When it is more than a couple of weeks behind the base, or the base has touched the same packages, merge the base in before the next Story starts.
-- The final PR into the base closes the owning Feature or Epic. The Story PRs closed their own Stories and Tasks as they merged.
-
-## Projects
-
-A board is a view over issues, for people. On GitHub it is a Project, which can draw on any repo, so a monorepo's issues can be spread across several. A board is optional: no agent reads one, so planning never waits on one.
-
-The repo's CLAUDE.md holds the map under `## Projects`: each project's name, its `owner/number` (from its address), which modules or paths it covers, and the milestone names in use. Read it first and place work only where it says.
-
-- **`Projects: none` is a choice.** This is the one definition of the marker: a line under `## Projects` that is exactly `- Projects: none`, with nothing before or after it on the line; any other text (`- Projects: none-yet`) is not the choice. The repo then plans without a board: place nothing, say nothing about it, and never point to a guide as if something were missing. It is read like `Component registry: off`, as an answer.
-- **No board named, plan anyway.** When the section is missing, or still holds the template's placeholder, the repo names no board. Say so once, in one line ("This repo names no board, so nothing is placed on one"), and go on: do not stop and do not ask. Never guess a board from the owner's list of Projects. The owner names one in `## Projects` whenever they want one (setup-project writes it), and planning places new issues from then on.
-- **Placement is `place-on-board`**, an optional operation of the seams skill: one call per board per batch, at most 100 issues, with the board fields to set on every issue (such as `Status: Todo`). With the extras server it works in every session; without it, it runs through `gh` on a computer. Anywhere else it cannot be done, so it is skipped, and your report lists the issues, the board they belong on and how to place them later: from a session on a computer where `gh` is signed in with the `project` scope, with the extras plugin, or by hand on the board. It is never skipped silently, and a skipped placement never stops planning.
-
-- A common shape is one project per module, a shared project for the platform work no single module owns (auth, roles and permissions, the app shell, shared data several modules use), and a repo project for the rest (tooling, docs, CI). If two modules need something, it is shared work and the modules depend on it. Follow the shape the section describes, not this one.
-- Every issue in the tree goes in the same project as its Epic. A shared issue that a module waits on is linked from the module's issue with a `Blocked by` line; it is not moved.
-- When the repo names boards and the work fits none of them (a new module, for instance), say so and ask the owner; a new project is created by the owner.
 
 ## Phases
 

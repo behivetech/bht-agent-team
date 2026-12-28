@@ -8,7 +8,22 @@ user-invocable: false
 
 Every entry here is a defect that reached a second reviewer after the team's own reviewer had passed the pull request, in the agent team's own repository and the repos it was first used on. They are the checks the reviewer is demonstrably weakest at, and they apply to any repo. Run each one that applies to the diff, deliberately, before writing the review; do not rely on noticing them while reading.
 
-How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review. In any other repo the line goes into the handoff instead (work-issue, `follow-up-issue.md`, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
+How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket.
+- A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review.
+- In any other repo the line goes into the handoff instead (work-issue, `follow-up-issue.md`, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it.
+- Never a pull request or issue number: a number means nothing outside the repo it came from.
+- A new heading only when no existing one fits.
+- Never more than one line per lesson.
+
+## Subject files
+
+The headings in this file are the checks every diff gets. Three kinds of change have more, in the files below, with the same shape. Other files cite a heading by its name: find the name here. A rule in a file you did not open is still a rule.
+
+- `react-native.md` holds "React Native is not the web". Read it when the diff holds a React Native or Expo component or a test that renders one, and walk its checks with the headings here.
+- `platform-rules.md` holds "The platform's own rules". Read it when the diff touches a workflow, a deploy or hosting setting, a script that depends on a runtime version or on BSD and GNU tools, a commit author or a review comment's commit, or a development check inside a browser bundle; walk its checks with the headings here.
+- `ui-code.md` holds "What a source check can see", "Wrappers and rewrites keep what the caller had" and "What the page actually loads". Read it when the diff wraps a component, spreads or forwards props, rebuilds how class names or styles are made, adds or changes a check or converter that reads source code, strips or renames names across files, or touches a generated or "registry" module that a page or an iframe imports; walk its checks with the headings here.
+
+When you add a lesson, put it under the matching heading, in whichever file holds it.
 
 ## Who controls the input
 
@@ -69,23 +84,6 @@ For any wait, retry or "pending" state, walk every outcome, including the ones w
 - A rule that decides what runs next is checked in table order: a more general row above a specific one swallows it.
 - "Both X and Y" versus "either": spell out the partial case. [reviewer.md]
 
-## The platform's own rules
-
-Behaviour that depends on an external service is checked against that service's documented rules, not assumed.
-- Vercel refuses to deploy a private repo's commit whose author is not on the team; a commit made by `github-actions[bot]` cannot be deployed.
-- Events caused by `GITHUB_TOKEN` start no other workflow; a review comment's `commit_id` moves with the head while `original_commit_id` does not.
-- An environment variable or flag exists only from a given runtime version (`NODE_USE_ENV_PROXY`: Node 22.21+ and 24+, no 23.x); a version check is a range, not a minimum. BSD and GNU tools differ (`mktemp` suffixes, `sort -V`, `sed -i`). [bht-cli.sh, setup-project.sh]
-- A development check written as `typeof process !== "undefined" && process.env.NODE_ENV …` is always false in a browser bundle that only replaces `process.env.NODE_ENV`. Bundle it with a define for the browser and run it without a `process` before trusting it.
-
-## React Native is not the web
-
-For every native component in the diff, check the web habit it relies on still holds on React Native, and that the test asserts on what the device renders.
-- A raw string outside `Text` throws on a device: a `ReactNode` slot that can land in a `View` wraps strings, including those inside fragments and arrays. The test renderer does not throw, so assert with `getByText`.
-- Nothing inherits from a `View`: `textAlign` and `color` set on a wrapper reach no `Text`, and an icon does not take its wrapper's color. Check the native plan puts them on the `Text` (or passes the tint to the icon), and assert on that element.
-- A nested `Text` is virtual: its accessibility props are ignored and its text joins the parent's accessible name. Hide a glyph through the parent's `accessibilityLabel`, and test the name with `getByRole(…, { name })`.
-- A third-party native element may read props from a shallow merge of `style` (react-native-svg's `Svg` takes width and height from `Object.assign({}, ...style)`), so a nested style array loses them. Flatten composed styles and assert on the host view.
-- A panel capped by `maxHeight` with `overflow: hidden` that holds a caller-length list needs a scroll container, or the rest of the list cannot be reached.
-
 ## Limits and defaults
 
 - A list read with a cap silently drops the newest items when the API returns oldest first; read to the end or say it was truncated. [github.ts]
@@ -93,22 +91,6 @@ For every native component in the diff, check the web habit it relies on still h
 - A shared fixed path (`/tmp/report.json`) is a race between concurrent runs; use a per-run name. [setup-project.sh]
 - A file appended to may lack a trailing newline. [plan.mjs]
 - A check that tells "our packages" from third-party ones decides it from the workspace or the registry config, never from a hardcoded scope prefix.
-
-## What a source check can see
-
-A check, converter or inference that reads source code decides from its syntax; for each rule, ask what other syntax produces the same result.
-- An inline `style` or `className` built in a variable or a helper function and then spread escapes a syntax-only convention check. Read every spread object back to where it is built, not only object literals.
-- An exemption or allowlist is scoped to the exact form that needs it and tied to the value's real source (the hook's own props), not its shape (`x.style`) or a whole class of files; when it takes several arguments, every argument must match, not any one.
-- Values read as mutually exclusive because one union-typed key produces them stay exclusive only if no other key (a literal, a computed key, a spread) can produce the same values.
-- After a strip or rename, grep for bare `#NNN` citations and for the org's own example names in skill `description` front matter, not only for the names in the acceptance grep: a bare issue number from another repo resolves to the wrong issue everywhere else. [planning-breakdown/SKILL.md]
-- A conversion review that compared only the compiled CSS passed selector keys that reach another node: equal CSS proves the conversion kept the rules, not that the block styles only its own nodes, so read the block definition for keys that reach a descendant, a sibling or another component, and send each to the owning component (a prop, a variant, a child, its own component).
-
-## Wrappers and rewrites keep what the caller had
-
-When a change wraps a component, spreads the caller's props, or rebuilds how its output is made, list what the caller could set and see before, and check each still reaches the element.
-- Spreading `{...rest}` and then the component's own props drops the caller's `accessibilityLabel`, handlers or `hitSlop`; spread defaults first, merge with `??`, or chain handlers.
-- Wrapping a pressable in an outer `Pressable` forwards `disabled` and makes the inner one `accessible={false}`, or a disabled trigger still fires and screen readers find two buttons; a test changed to `getAllByRole(…)[0]` hides exactly this.
-- A rewrite of how class names are built, a conversion to a block included, keeps every class the old code emitted, including the default variant's modifier that has no rule (a `Skeleton--text`, for example): a block gives a class only to a variant it declares, so declare that one empty, and compare the old and new output for the default props.
 
 ## A hardening change keeps the defaults it did not mean to remove
 
@@ -118,10 +100,6 @@ When a change wraps a component, spreads the caller's props, or rebuilds how its
 
 - A parser of a tool's output is tested against output captured from a real run of each outcome, never against output written to match the parser. [pq-handshake.sh]
 - An exemption written for one threat names that threat, not only the algorithm, or it hides misuse an older rule still catches. [security-standards/SKILL.md]
-
-## What the page actually loads
-
-- A module that imports or spreads every package of a library ships all of it to each client that imports the module, and to every iframe that boots it; trace each client import of a generated or "registry" module to what it pulls in. Desktop Chromium held such a page at 250 MB while iPhone WebKit killed it at ~2 GB.
 
 ## Rules read from the right place
 

@@ -3,7 +3,7 @@
 import contextlib, importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from unittest import mock
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 TESTS = pathlib.Path(__file__).resolve().parent
 # The core plugin's hook scripts; `find_script(name)` finds any script in either plugin.
@@ -1320,7 +1320,8 @@ class PlanningProjects(unittest.TestCase):
 
     def test_planning_flows_place_issues_with_place_on_board_and_go_on_without_a_board(self):
         for rel in ["skills/planning-breakdown/SKILL.md", "skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md", "agents/pm.md"]:
-            t = self.text(rel)
+            # planning-breakdown holds the board rules in board.md, so it is read with its subject files.
+            t = skill_text(rel) if "planning-breakdown" in rel else self.text(rel)
             self.assertIn("`place-on-board`", t, rel)
             self.assertNotIn("project_add_item", t, rel)
             self.assertIn("names no board", t, rel)  # a missing ## Projects no longer stops planning
@@ -1393,9 +1394,12 @@ class QaOptIn(unittest.TestCase):
     def test_qa_release_explains_and_stops_when_off_or_missing(self):
         t = self.text("skills/qa-release/SKILL.md")
         step0 = t[t.index("## 0. Which release steps run"):t.index("## 1. Read the state")]
-        for phrase in ["When `qa` is `none`", "QA skipped: the profile names no QA step", "run `/bht-team:setup-project` again",
-                       "give the two lines and stop", "never merges"]:
+        off = self.text("skills/qa-release/qa-off.md")  # what QA would do and how to turn it on moved to this subject file
+        for phrase in ["When `qa` is `none`", "QA skipped: the profile names no QA step", "give the two lines and stop"]:
             self.assertIn(phrase.lower(), step0.lower(), phrase)
+        self.assertIn("`qa-off.md`", step0)
+        for phrase in ["run `/bht-team:setup-project` again", "never merges"]:
+            self.assertIn(phrase.lower(), off.lower(), phrase)
 
     def test_nothing_repo_specific_is_hardcoded_in_the_qa_flow(self):
         for rel in ["agents/qa.md", "skills/qa-release/SKILL.md"]:
@@ -1742,7 +1746,7 @@ class GeneratorsFirst(unittest.TestCase):
                 self.assertIn(phrase, t, (rel, phrase))
         pm = self.text("agents/pm.md")
         self.assertIn("names the generator that scaffolds it", pm)
-        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/components.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/generators.md", "skills/frontend-standards/components.md"]:
             t = self.text(rel)
             self.assertIn("then extends a generator or adds one" if rel == "agents/pm.md" else "then extend a generator or add one", t, rel)
             for old in ["stop and ask the owner", "stop and say so in your return: name what you were about to create", "never write a new generator", "Never write a new generator", "The owner decides; never write"]:
@@ -1755,8 +1759,8 @@ class GeneratorsFirst(unittest.TestCase):
             self.assertIn(phrase, line, phrase)
 
     def test_the_standards_say_it(self):
-        t = self.text("skills/coding-standards/SKILL.md")
-        section = t[t.index("## Generators first"):t.index("## Don't repeat yourself")]
+        t = self.text("skills/coding-standards/generators.md")
+        section = t[t.index("## Generators first"):]  # the last section of the subject file that holds the generator rules
         for phrase in ["Never run the generator command with no generator named", "Never rename or move a generated file",
                        "copy an existing package", "`create-bht-component-registry`", "`create-bht-app`"]:
             self.assertIn(phrase, section, phrase)
