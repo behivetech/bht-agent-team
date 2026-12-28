@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/behivetech/bht-agent-team/main/plugins/bht-team/templates/bht-profile.schema.json",
+  "version": 2,
+  "packageManager": "npm",
+  "branches": {
+    "base": "main",
+    "production": "main",
+    "flow": "main-only"
+  },
+  "commands": {
+    "install": "none",
+    "dev": "none",
+    "build": "none",
+    "test": "npm run test:all",
+    "lint": "none"
+  },
+  "tracker": "pm",
+  "codeHost": "github",
+  "github": "gh",
+  "design": "none",
+  "secondOpinion": "none",
+  "e2e": "none",
+  "qa": "none",
+  "hosting": "none",
+  "components": "none",
+  "standards": {
+    "off": [],
+    "i18n": "none"
+  }
+}

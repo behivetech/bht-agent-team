@@ -43,7 +43,7 @@ SECTIONS = {
     CODING: {"Shape of the code": "codeShape", "Generators first": "key:generators",
              "Don't repeat yourself, and build for the next change": EVERY,
              "Limits (the house lint config enforces them; design to stay well under)": "codeShape", "Naming and documentation": "codeShape",
-             "Lint and formatting": EVERY, "Tests": EVERY, "Existing code": EVERY},
+             "Lint and formatting": EVERY, "Tests": EVERY, "Existing code": EVERY, "Workarounds": EVERY},
     FRONT: {"Class names": "styling", "Blocks": "styling", "Components written before blocks": "styling", "Stylesheets": "styling",
             "Markup and accessibility": EVERY, "Text, styles and tokens": EACH, "Text with Lingui": "key:standards.i18n",
             "Components": EACH, "The repo's component source first": "key:components", "Published components first": "key:components",
@@ -67,7 +67,7 @@ RULES = {
              "Naming and documentation": [[C]] * 4 + [["key:standards.i18n"]],
              "Lint and formatting": [[EVERY], [C], [EVERY], [C], [EVERY], [EVERY]],
              "Tests": [[EVERY], [C], [EVERY], [EVERY]],
-             "Existing code": [[EVERY]] * 2},
+             "Existing code": [[EVERY]] * 2, "Workarounds": [[EVERY]]},
     FRONT: {"Class names": [[G]] * 3,
             "Blocks": [[G], [G], [G, EVERY], [G, EVERY], [G], [G]],
             "Components written before blocks": [[G]] * 3,
@@ -292,7 +292,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                     self.assertIn(", because ", tail, (rel, heading, item[:70]))
                 counted[rel] = counted.get(rel, 0) + 1
         # Every rule was read: a list the parser missed would pass by holding nothing.
-        self.assertEqual(counted, {CODING: 42, FRONT: 40, BACK: 23, PERF: 16})
+        self.assertEqual(counted, {CODING: 43, FRONT: 40, BACK: 23, PERF: 16})
 
     def test_a_section_of_steps_gives_the_reason_of_the_rule_it_carries_out(self):
         for rel, headings in STEPS.items():
@@ -625,7 +625,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
     def test_under_every_list_every_rule_a_skill_marks_as_holding_in_every_repo_is_still_raised(self):
         every = [(rel, item, belongs) for rel in STANDARDS for _, item, belongs in rules(rel)]
         marked = [(rel, item, belongs) for rel, item, belongs in every if EVERY in belongs]
-        self.assertEqual(len(marked), 42)
+        self.assertEqual(len(marked), 43)
         size = {group: sum(belongs.count(group) for _, _, belongs in every) for group in rule_groups()}
         self.assertEqual({group: count for group, count in size.items() if count}, {"styling": 19, "atomicLevels": 5, "codeShape": 28, "backendLayout": 12, "darkFirst": 1, "performance": 16})
         total = sum(len(belongs) for _, _, belongs in every)
@@ -641,6 +641,7 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
         self.assertEqual(rule(BACK, "- Secrets never enter the repo"), [EVERY])
         self.assertEqual(rule(BACK, "- Parameterized queries only"), [EVERY])
         self.assertEqual(rule(CODING, "- What your own change replaced is not existing code"), [EVERY])
+        self.assertEqual(rule(CODING, "- When something blocks the task and you go around it"), [EVERY])
         access = opening(sections(FRONT)["Markup and accessibility"])
         self.assertIn("The target is the level `standards.a11y` names in the profile, `WCAG 2.2 AA` when it names none: the level is a setting, and having a target is not.", access)
         self.assertIn(f"**Reason:** {choices('firmRule')['accessibilityTarget'].split('Reason: ')[1]}", access)

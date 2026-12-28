@@ -66,7 +66,7 @@ class ReactNative(unittest.TestCase):
 
     def test_the_skill_shows_the_native_twin_from_the_installed_package(self):
         front = TEXT["front"]
-        for needed in ['from "@behivetech/blocks.core/native"', "status-chip.native.tsx", "{ style, styles }", "ahead of `<name>.block.ts`",
+        for needed in ['from "@behivetech/blocks.core/native"', "status-chip.native.tsx", "{ style, styles }", 'from "./status-chip.block.native"', 'from "./status-chip.block.web"',
                        "the web `useBlock` refuses `style`"]:
             self.assertIn(needed, front, needed)
 

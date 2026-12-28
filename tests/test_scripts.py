@@ -1742,7 +1742,9 @@ class GeneratorsFirst(unittest.TestCase):
         self.assertIn("names the generator that scaffolds it", pm)
         for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md"]:
             t = self.text(rel)
-            self.assertIn("ask the owner" if rel != "agents/frontend.md" and rel != "agents/backend.md" else "The owner decides", t, rel)
+            self.assertIn("then extends a generator or adds one" if rel == "agents/pm.md" else "then extend a generator or add one", t, rel)
+            for old in ["stop and ask the owner", "stop and say so in your return: name what you were about to create", "never write a new generator", "Never write a new generator", "The owner decides; never write"]:
+                self.assertNotIn(old, t, (rel, old))
             self.assertNotIn("`pnpm gen generator`", t, rel)
 
     def test_the_reviewer_flags_a_hand_built_skeleton(self):
@@ -1830,7 +1832,7 @@ class BlocksAndLingui(unittest.TestCase):
     def test_the_native_file_is_stated_the_same_way_in_the_skill_and_both_agents(self):
         flag = '`"blocks": { "native": false }`'
         blocks = self.section("## Blocks", "## Components written before blocks")
-        self.assertIn(f"says so in its `package.json`, {flag}, and gets the CSS only", blocks)
+        self.assertIn(f"says so in its `package.json`, {flag}, and gets the CSS and the web module only", blocks)
         frontend = self.line("agents/frontend.md", "**A new component's styles are a block**")
         self.assertIn(f"and `<name>.block.native.ts` too unless the package's `package.json` sets {flag}", frontend)
         self.assertIn("so set that first in a package that never ships React Native", frontend)

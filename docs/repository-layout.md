@@ -20,9 +20,10 @@ plugins/bht-team-extras/            the optional extras plugin (it depends on bh
   installer/                        the `npx @behivetech/agent-team` installer and its tests
   cloud/                            the cloud environment's setup script and notes
 package.json                        the installer's npm package; it ships both plugins' files
-scripts/                            release-check.sh, the tests run as the release runner will (`npm run test:release`); not part of the npm package
+scripts/                            release-check.sh, the tests run as the release runner will (`npm run test:release`); pm-mark-delivered.mjs, lib/ and their tests, the merge workflow's script (`docs/pm-delivered.md`); not part of the npm package
 tests/                              the Python tests of both plugins and of this layout (`npm run test:all`)
-.github/workflows/                  release-installer.yml tests on a tag or by hand, and publishes the installer to npmjs on a tag with trusted publishing; zizmor.yml checks the workflow files on a pull request that changes them
+.github/workflows/                  release-installer.yml tests on a tag or by hand, and publishes the installer to npmjs on a tag with trusted publishing; zizmor.yml checks the workflow files on a pull request that changes them; pm-delivered.yml moves the delivered tracker item after a merge into `main`, once the owner turns it on (`docs/pm-delivered.md`)
+CLAUDE.md, .claude/                 this repo's own instructions for the agents: its profile, and its pm tracker adapter in bht-adapters/; not part of the npm package
 LICENSE, CHANGELOG.md               MIT; what changed in each release
 SECURITY.md                         how to report a vulnerability in the plugin privately
 PRIVACY.md                          what the plugins read, where they send it, and every network call they make

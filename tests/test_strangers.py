@@ -272,6 +272,40 @@ class AStrangersRepo(unittest.TestCase):
         self.assertNotIn("When no generator fits the thing added, the PR body", item_10)
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             self.assertNotIn("When no generator fits, stop", core(rel), rel)
+        for rel in ["skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
+            text = core(rel)
+            for old in ["none fits, stop", "none fits, tell the owner only", "unless the owner says to", "only the owner can set"]:
+                self.assertNotIn(old, text, (rel, old))
+        for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md"]:
+            self.assertIn("extend a generator or add one", core(rel), rel)
+        self.assertIn("then extend a generator or add one and use it; do not stop and wait", core("skills/coding-standards/SKILL.md"))
+        self.assertIn("the PR must carry the generator extended or added for it", line_starting("agents/reviewer.md", "10. **Generators**"))
+
+    def test_a_new_component_file_is_kebab_case_and_an_existing_convention_wins(self):
+        rule = line_starting("skills/coding-standards/SKILL.md", "- Files:")
+        for phrase in ["React components `kebab-case.tsx` for new files", "`status-chip.tsx` exporting `StatusChip`", "The repo's existing convention wins over both"]:
+            self.assertIn(phrase, rule, phrase)
+        self.assertNotIn("PascalCase.tsx", rule)
+        names = set()
+        for path in CORE.rglob("*.md"):
+            names.update(re.findall(r"`([A-Za-z0-9_-]+)\.tsx`", path.read_text()))
+        self.assertEqual({n for n in names if n != n.lower()}, set(), "a component file name that is not kebab-case")
+
+    def test_the_block_example_imports_the_module_the_builder_wrote_for_the_platform(self):
+        text = core("skills/frontend-standards/SKILL.md")
+        self.assertIn('import { statusChip } from "./status-chip.block.web";', text)
+        self.assertIn('import { statusChip } from "./status-chip.block.native";', text)
+        self.assertNotIn('from "./status-chip.block";', text)
+        self.assertIn("`block build` writes `<name>.block.css`, `<name>.block.web.ts` and `<name>.block.native.ts` beside every `<name>.block.ts`", text)
+        self.assertIn("(`definition-in-renderer`)", text)
+
+    def test_a_workaround_is_said_undone_and_its_cause_fixed_or_asked_once(self):
+        text = core("skills/coding-standards/SKILL.md")
+        section = text[text.index("## Workarounds"):]
+        for phrase in ["**In every repo:**", "**Reason:**", "what you worked around and why", "Then undo the workaround",
+                       "fix the cause in the same task, or raise the cause as one clear ask to the owner"]:
+            self.assertIn(phrase, section, phrase)
+        self.assertEqual(sum(1 for rel in ["agents/frontend.md", "agents/backend.md", "agents/reviewer.md", "skills/work-issue/SKILL.md"] if "undo the workaround" in core(rel)), 0)
 
     def test_the_follow_up_issue_is_a_story_that_planning_says_is_one_pr(self):
         follow = line_starting("skills/work-issue/follow-up-issue.md", "- Title `chore: deferred review items from <issue>`")
