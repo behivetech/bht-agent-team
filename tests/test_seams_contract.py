@@ -378,7 +378,7 @@ class GitHub(unittest.TestCase):
         """Every `gh`, `git` and `bash` command of the seams files: a placeholder is the repo's own number, or it is one the
         rule of `github.md` lists as checked and it is in double quotes. `<title>` and any placeholder not listed fail."""
         checked = {"name", "names", "type", "login", "base", "head", "since", "branch", "name or pattern", "gate", "expected head", "base sha", "head sha",
-                   "owner", "repo", "number", "item id", "project id", "field id", "option id"}
+                   "owner", "repo", "number", "id", "item id", "project id", "field id", "option id"}
         own = {"page", "number", "child", "parent", "that id", "draft", "file", "16 hex", "new number"}
         files = (GH_TRACKER, GH_CODE_HOST, GITHUB, ADAPTERS)
         spans = [span for text in files for span in named(text) if re.match(r"(gh|git|bash|printf) ", span)]
