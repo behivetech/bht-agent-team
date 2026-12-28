@@ -1,6 +1,6 @@
 """Holds the review-flow trust rules: a verdict counts only from a trusted author, on a full commit id, from a report
 nobody changed. Run: python3 -I -m unittest discover -s tests"""
-import re, subprocess, unittest
+import os, re, shutil, subprocess, tempfile, unittest
 
 from layout import CORE, EXTRAS, ROOT
 
@@ -484,6 +484,227 @@ class AHandoffIsReadOnlyFromATrustedAuthor(unittest.TestCase):
 
     def test_the_reviewer_does_not_claim_a_temp_file_cannot_be_changed(self):
         self.assertNotIn("nothing else can change it", (CORE / "agents" / "reviewer.md").read_text())
+
+
+def clean_git_env():
+    """No user or system config and no inherited repository, so a developer's hooks and settings never see the crafted names."""
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "noreply@example.test",
+           "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "noreply@example.test"}
+    for name in [n for n in env if n.startswith("GIT_") and n.endswith(("_DIR", "_FILE", "_TREE"))]:
+        del env[name]
+    return env
+
+
+def git(folder, *args):
+    return subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True, env=clean_git_env()).stdout
+
+
+def shell(folder, line):
+    """Run one command line through a shell, as an agent's Bash tool does."""
+    return subprocess.run(["bash", "-c", line], cwd=str(folder), capture_output=True, text=True, env=clean_git_env())
+
+
+class AFilePathNeverGoesIntoAShellLine(unittest.TestCase):
+    """The name of a file in a pull request is chosen by its author, and a path in the profile is text from the repo. A shell
+    runs `$(...)`, a backtick and `;` in a path, so the reviewers read a file by its object id and never type its path."""
+
+    BY_ID = '`github.md` of the seams skill, "A file of the repository is read by its object id"'
+    PLAIN = '`github.md` of the seams skill, "A path goes into a command only when it has the plain shape"'
+    RULE_FILE = (SEAMS / "github.md").read_text()
+
+    def block(self, text, start_of_line):
+        lines = text.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.startswith(start_of_line))
+        end = start + 1
+        while lines[end].startswith("  - "):
+            end += 1
+        return "\n".join(lines[start:end])
+
+    def rule(self):
+        return self.block(self.RULE_FILE, "- **A file of the repository is read by its object id, never by typing its path.**")
+
+    def commands(self):
+        """The command lines the rule names, as written."""
+        return [span for span in re.findall(r"`([^`]+)`", self.rule()) if re.match(r"(git|grep) ", span) and "<" in span]
+
+    def test_the_rule_is_said_once_with_its_reason(self):
+        rule = self.rule()
+        self.assertEqual(self.RULE_FILE.count("is read by its object id, never by typing its path"), 1)
+        for needed in ("The name of a file in a pull request is chosen by whoever opened it, and a path in the profile is text from the repo.",
+                       "A shell runs `$(...)`, a backtick and `;` in a path, also inside double quotes",
+                       "the plain shape above would refuse ordinary names (`[slug]`, a space, `.claude/`)",
+                       "So such a path never goes into a command: not quoted, not escaped, not in pieces as it came."):
+            self.assertIn(needed, rule)
+
+    def test_the_rule_names_the_commands_and_none_of_them_holds_a_path(self):
+        self.assertEqual(self.commands(), ['git diff --raw --no-abbrev --no-renames "refs/remotes/origin/<base>...<head>"', 'git ls-tree -r -l "<head>"',
+                                           'git ls-tree -r -l "refs/remotes/origin/<base>"', 'grep -F -e "<part>"', 'git ls-tree -l "<head>"',
+                                           'git ls-tree -l "<object id>"', 'git cat-file blob "<object id>"'])
+        self.assertNotRegex(self.rule(), r"<path>|<file>|git show")
+        self.assertIn("`<part>` is a piece of the name that has the plain shape above", self.rule())
+
+    def test_the_base_is_named_by_its_full_ref(self):
+        rule = self.rule()
+        self.assertIn("The base is written with its full ref name, never the short `origin/<base>`: a tag can be named `origin/main`, "
+                      "and git reads a tag before a branch of the remote.", rule)
+        for command in self.commands():
+            self.assertNotRegex(command, r'(?<!refs/remotes/)origin/<base>', command)
+
+    def test_the_rule_says_how_a_line_is_read(self):
+        rule = self.rule()
+        self.assertIn("The modes, the type, the id and the size are the fields before the first tab, and the path is everything after it.", rule)
+        self.assertIn("An id is taken only from before the tab, and a path is compared whole, never by its end or by a part.", rule)
+        self.assertIn("When two lines have the same path, nothing is read.", rule)
+
+    def test_only_a_regular_file_is_read_and_the_id_is_checked(self):
+        rule = self.rule()
+        self.assertIn("The object id is 40 or 64 characters of `0-9a-f` and nothing else, checked on the text you hold; the type is `blob` and the mode `100644` or `100755`.", rule)
+        self.assertIn("A symlink (mode `120000`), a submodule (mode `160000`, type `commit`) and a folder are not read as files.", rule)
+        self.assertLess(rule.index("The object id is 40 or 64 characters"), rule.index('`git cat-file blob "<object id>"`'))
+        self.assertIn("The Read tool follows a symlink out of the repository, so it reads only a file whose line in the listing at the head is a regular file "
+                      "(mode `100644` or `100755`).", rule)
+
+    def test_a_path_is_an_argument_of_any_command_only_with_the_plain_shape(self):
+        rule = self.rule()
+        self.assertIn("This holds for every command, not only `git`: after `--` in `git diff`, `git log` and `git grep`, and as an argument of a formatter, "
+                      "a linter, a test runner or `bash -n`, a path is written as the plain-shape form above says, checked first.", rule)
+        self.assertIn("Any other path is left out, and the report names it as not checked by that command.", rule)
+        ci = next(l for l in REVIEWER.splitlines() if l.startswith("12. **CI prediction**"))
+        self.assertIn(f"pass it the changed files whose names have the plain shape ({self.PLAIN}), and name every other changed file in the review "
+                      "as not checked by that command", ci)
+        self.assertNotIn("pass it the changed files.", ci)
+        run = next(l for l in RE_REVIEWER.splitlines() if l.startswith("- Run the repo's affected test, lint and format scripts"))
+        self.assertIn(f"A changed file's name is an argument of such a command only when it has the plain shape ({self.PLAIN})", run)
+        verify = next(l for l in SECURITY.splitlines() if l.startswith("5. **Verify.**"))
+        self.assertIn(f"a file's path is an argument of such a command only when it has the plain shape ({self.PLAIN})", verify)
+
+    def test_the_reviewer_reads_a_file_of_the_pull_request_by_id(self):
+        line = next(l for l in REVIEWER.splitlines() if l.startswith("- Otherwise fetch both: "))
+        self.assertIn(f"Read files at the head by object id ({self.BY_ID}), not from the working tree", line)
+        self.assertIn("never with the file's path typed into a command: the name of a file in a pull request is text its author chose", line)
+
+    def test_the_reviewer_reads_the_compliance_doc_by_id_and_only_a_regular_file(self):
+        block = self.block(REVIEWER, "- **Compliance doc**: ")
+        self.assertIn("the file `compliance.doc` names in that profile, default `.claude/bht-compliance.md`, as it is on the base branch", block)
+        self.assertIn("**The path is never typed into a command.** It is text from the repo, and the schema asks only for a non-empty string.", block)
+        self.assertIn(f"The file is read by object id ({self.BY_ID}): its line in the base's listing is the one whose path equals the value, "
+                      "compared whole on the text you hold, with a leading `./` of the value left off.", block)
+        self.assertIn("That line must be of type `blob`, with mode `100644` or `100755` and a size of at most 1,048,576 bytes.", block)
+        self.assertIn("A symlink, a submodule, a folder, a larger file and a path that is not on the base are not read and not followed.", block)
+        self.assertIn("**A doc that was not read is named in the review**, in one line with the reason", block)
+        self.assertNotIn("git show", block)
+
+    def test_the_other_two_reviewers_read_the_same_way(self):
+        pin = next(l for l in SECURITY.splitlines() if l.startswith("1. **Pin the head.**"))
+        self.assertIn(f"read files at the head by object id ({self.BY_ID}), never with a file's path typed into a command", pin)
+        self.assertIn("The doc is read on the base branch by object id too, the path never typed, and only as a regular file "
+                      "(type `blob`, mode `100644` or `100755`) of at most 1,048,576 bytes", pin)
+        self.assertIn("a doc that was not read is named in your report with the reason", pin)
+        read = next(l for l in RE_REVIEWER.splitlines() if l.startswith("- Read at the head by object id"))
+        self.assertIn(f"with `git -C <worktree>` ({self.BY_ID})", read)
+        self.assertIn("never with a file's path typed into a command", read)
+        self.assertIn("A path narrows `git grep` or `git diff` only as that rule says.", read)
+
+    def test_a_skill_of_the_repos_own_copy_is_read_by_id(self):
+        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY)):
+            self.assertIn(f"under `.claude/skills/` (by object id, never with the path typed: {self.BY_ID})", text, name)
+
+    def test_the_installed_copy_is_compared_without_a_typed_path_or_an_unchecked_version(self):
+        line = next(l for l in REVIEWER.splitlines() if l.startswith("- Skip, and say you skipped: "))
+        self.assertIn(r"used only when it matches `\A[0-9]+\.[0-9]+\.[0-9]+\z` on the text you hold (any other value fails this check, and nothing is run with it)", line)
+        self.assertIn(f'read by object id and never with a path typed (in the plugin checkout, `git ls-tree -r -l "refs/tags/v<version>"`; the names of the '
+                      f"copied files come from the listing at the head and are compared on the text you hold: {self.BY_ID})", line)
+        self.assertIn("the file byte-matches the source file at that commit, read by object id in the same way (the same path map)", line)
+
+    def test_the_components_path_of_the_profile_is_not_typed(self):
+        self.assertIn('(a path: `git ls-tree -r --name-only "refs/remotes/origin/<base>"`, keeping the lines under that path, compared on the text you hold, '
+                      "because a path from the profile is never typed into a command;", REVIEWER)
+
+    def test_no_reviewer_types_the_path_of_a_file_it_did_not_name(self):
+        typed = r"show \"?<head>\"?:<path>|show H:<path>|origin/<base>:<compliance|origin/<base>:\.\.\.|(?<!\")origin/<base>:<path>|<plugin path>|-- <path>"
+        for name, text in (("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+            self.assertNotRegex(text, typed, name)
+
+    def test_the_commands_read_a_file_whatever_its_name_and_a_typed_name_runs(self):
+        """The rule's command lines, as written and through a shell, read every file and run nothing. The same shell runs the
+        name when it is typed the old way, so this test can fail."""
+        if not shutil.which("bash"):
+            self.skipTest("no bash")
+        names = ["a$(touch PWNED).txt", "b`touch PWNED`.txt", "c;touch PWNED;.txt", "d'q\".txt", "e\nf.txt",
+                 "app/[slug]/(group)/page one.tsx", ".hidden/x.md"]
+        with tempfile.TemporaryDirectory() as folder:
+            git(folder, "init", "-q", "-b", "main")
+            git(folder, "config", "commit.gpgsign", "false")
+            os.makedirs(os.path.join(folder, ".claude"))
+            for name, text in ((".claude/bht-compliance.md", "the rules\n"), ("README.md", "base\n")):
+                with open(os.path.join(folder, name), "w") as file:
+                    file.write(text)
+            git(folder, "add", "-A")
+            git(folder, "commit", "-q", "-m", "base")
+            git(folder, "update-ref", "refs/remotes/origin/main", "main")
+            git(folder, "checkout", "-q", "-b", "feat")
+            for number, name in enumerate(names):
+                os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
+                with open(os.path.join(folder, name), "w") as file:
+                    file.write(f"content {number}\n")
+            os.symlink("README.md", os.path.join(folder, "link.md"))
+            git(folder, "add", "-A")
+            git(folder, "commit", "-q", "-m", "feat")
+            head = git(folder, "rev-parse", "HEAD").strip()
+            pwned = os.path.join(folder, "PWNED")
+            diff, at_head, on_base, cut, top, tree, blob = self.commands()
+
+            def run(command, **values):
+                for key, value in {"base": "main", "head": head, **values}.items():
+                    command = command.replace(f"<{key.replace('_', ' ')}>", value)
+                self.assertNotIn("<", command)
+                result = shell(folder, command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            # The control: the old way, a name typed into the line, runs what the name holds.
+            shell(folder, f'git show "{head}":{names[0]}')
+            self.assertTrue(os.path.exists(pwned))
+            os.remove(pwned)
+            # The files of the pull request: the second mode and the second id are the file's at the head.
+            raw = [line.split("\t")[0].split(" ") for line in run(diff).splitlines()]
+            self.assertEqual(len(raw), len(names) + 1)
+            read = set()
+            for _, mode, _, object_id, _ in raw:
+                self.assertRegex(object_id, r"\A[0-9a-f]{40}\Z")
+                if mode in ("100644", "100755"):
+                    read.add(run(blob, object_id=object_id))
+            self.assertEqual(read, {f"content {number}\n" for number in range(len(names))})
+            self.assertEqual([mode for _, mode, _, _, _ in raw].count("120000"), 1)  # the symlink is seen as one, and not read
+            self.assertEqual(len(run(at_head).splitlines()), len(names) + 3)
+            # A file of the base, found with a plain piece of its name: mode, type, id and size, then the path.
+            kept = run(f"{on_base} | {cut}", part="bht-compliance.md").splitlines()
+            self.assertEqual([line.split("\t")[1] for line in kept], [".claude/bht-compliance.md"])
+            mode, kind, object_id, size = kept[0].split("\t")[0].split()
+            self.assertEqual((mode, kind, size), ("100644", "blob", "10"))
+            self.assertEqual(run(blob, object_id=object_id), "the rules\n")
+            # One folder at a time, by the folder's id.
+            folder_id = next(line.split("\t")[0].split()[2] for line in run(top).splitlines() if line.endswith("\tapp"))
+            self.assertIn("[slug]", run(tree, object_id=folder_id))
+            self.assertFalse(os.path.exists(pwned))
+
+    def test_a_tag_named_like_the_base_does_not_change_what_the_commands_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            git(folder, "init", "-q", "-b", "main")
+            git(folder, "config", "commit.gpgsign", "false")
+            for branch, text in (("main", "base\n"), ("feat", "theirs\n")):
+                if branch != "main":
+                    git(folder, "checkout", "-q", "-b", branch)
+                with open(os.path.join(folder, "rules.md"), "w") as file:
+                    file.write(text)
+                git(folder, "add", "-A")
+                git(folder, "commit", "-q", "-m", branch)
+            git(folder, "update-ref", "refs/remotes/origin/main", "main")
+            git(folder, "tag", "origin/main", "feat")
+            on_base = self.commands()[2].replace("<base>", "main")
+            listed = subprocess.run(["bash", "-c", on_base], cwd=folder, capture_output=True, text=True, env=clean_git_env()).stdout
+            self.assertEqual(git(folder, "cat-file", "blob", listed.split("\t")[0].split()[2]), "base\n")
+            self.assertEqual(git(folder, "cat-file", "blob", git(folder, "ls-tree", "-r", "-l", "origin/main").split("\t")[0].split()[2]), "theirs\n")
 
 
 if __name__ == "__main__":

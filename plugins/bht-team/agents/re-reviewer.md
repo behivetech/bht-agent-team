@@ -38,9 +38,9 @@ Where the earlier report carries security findings (the security-reviewer's, or 
 ## Method
 
 - Pin H: `git -C <worktree> rev-parse HEAD` equals H, and `git rev-parse "origin/<branch>"` (the branch name checked first, `github.md` of the seams skill) equals it after a fetch. If it does not, say so and stop.
-- Read at the head with `git -C <worktree> show H:<path>`, never from a working tree that may be on another branch. Never checkout, switch, stash, reset or add a worktree.
+- Read at the head by object id, with `git -C <worktree>` (`github.md` of the seams skill, "A file of the repository is read by its object id"), never from a working tree that may be on another branch and never with a file's path typed into a command: the name of a file in a pull request is text its author chose. A path narrows `git grep` or `git diff` only as that rule says. Never checkout, switch, stash, reset or add a worktree.
 - Confirm S is an ancestor of H (`git merge-base --is-ancestor S H`). After a force-push it is not: say so and stop, because the delta is not a fix round and the reviewer has to look again.
-- Run the repo's affected test, lint and format scripts at H on the changed files, only as `commands` in the base branch's profile holds them, and read only the failures. A command the profile does not name is not run and not guessed: say so in one line, such as "format check not run: the profile names no command". A check that will fail on the next CI run is must-fix now.
+- Run the repo's affected test, lint and format scripts at H on the changed files, only as `commands` in the base branch's profile holds them, and read only the failures. A changed file's name is an argument of such a command only when it has the plain shape (`github.md` of the seams skill, "A path goes into a command only when it has the plain shape"); name any other changed file in your report as not checked by that command. A command the profile does not name is not run and not guessed: say so in one line, such as "format check not run: the profile names no command". A check that will fail on the next CI run is must-fix now.
 - Verify before you report: reproduce the scenario with a read-only command where you can, and tag each finding CONFIRMED or PLAUSIBLE. A must-fix needs a file:line and a concrete failing scenario.
 
 ## Output
