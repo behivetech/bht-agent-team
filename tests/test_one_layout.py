@@ -236,7 +236,7 @@ class OwnedLibrary(unittest.TestCase):
         self.assertIn("In a repo whose team owns its library, a component of the component source is not built on the kit page", SKILL[:SKILL.index("## Screens")])
         self.assertIn("With a library the team owns (\"The `@behivetech` library\", **Owned**), build none of those either and name them in the handoff.",
                       line(SETUP, "5. **The base kit**"))
-        self.assertIn("In setup mode, step 5 builds none of them and names them under Done, and the other steps carry on.", line(LIB, "- **Owned.**"))
+        self.assertIn("In setup mode, `setup.md`, step 5 builds none of them and names them under Done, and the other steps carry on.", line(LIB, "- **Owned.**"))
         self.assertIn("With a library the repo's team owns (`design.library.owned`), build none of the ones it lacks: name them under Done as missing "
                       "from the library", line(UX, "5. **The base kit.**"))
         self.assertIn("in a repo whose team owns the library, a component of the source is never built here", line(UX, "Use the library the profile records first,"))

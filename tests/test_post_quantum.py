@@ -99,7 +99,7 @@ class TheStandardsSection(unittest.TestCase):
 
     def test_the_exemption_is_limited_to_post_quantum_and_points_to_the_misuse_row(self):
         self.assertIn(EXEMPTION, SECTION)
-        self.assertIn("Cryptographic failures row above", SECTION)
+        self.assertIn("Cryptographic failures row in `SKILL.md`", SECTION)
         self.assertNotIn("is wrong", SECTION)
         self.assertIn("| Cryptographic failures |", STANDARDS)
 

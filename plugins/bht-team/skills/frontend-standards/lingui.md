@@ -4,7 +4,7 @@ Read this when the repo's i18n library is Lingui (`standards.i18n` names `lingui
 
 ## Text with Lingui
 
-**Belongs to:** `standards.i18n`, like the text rule these steps carry out, and no group of `standards.off`: they apply when the key names `lingui`, or names nothing and the app has no i18n library. **Reason:** the text rule's own, above; this section is how to follow it with Lingui and holds no rule of its own.
+**Belongs to:** `standards.i18n`, like the text rule these steps carry out, and no group of `standards.off`: they apply when the key names `lingui`, or names nothing and the app has no i18n library. **Reason:** the text rule's own, in `SKILL.md`; this section is how to follow it with Lingui and holds no rule of its own.
 
 Written from Lingui's documentation (https://lingui.dev: Installation and Setup, the React and the Next.js App Router tutorials, the Macros and the CLI reference) for Lingui 6.13, checked December 2026. Read the app's `@lingui/core` version first; on another major version, read those pages before relying on a step here. Lingui 6 needs Node 22.19 or newer.
 

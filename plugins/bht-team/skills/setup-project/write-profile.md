@@ -10,7 +10,7 @@ Read this when you show the profile in section 6 of `SKILL.md`: how the profile 
 
 ## The Node pin line
 
-- When the repo has a `package.json` (or is new and its stack will be JavaScript) and section 1 found no Node pin, or one below the team's Node, show under it one line for the pin, naming each file it would change.
+- When the repo has a `package.json` (or is new and its stack will be JavaScript) and section 1 of `SKILL.md` found no Node pin, or one below the team's Node, show under it one line for the pin, naming each file it would change.
 - Never show it for a repo without a `package.json` that is not a JavaScript starter: it has no Node to pin.
 - One pin, in one place, as `ci-cd-standards` says: what is written is what the repo already has, updated in place, so that two pins never disagree.
   - `devEngines.runtime` in the root `package.json`: the entry whose `name` is `node` gets the team's major as its `version`. With none, add `"devEngines": { "runtime": { "name": "node", "version": "26" } }`, or add an entry to the array when `runtime` is one (a `bun` entry stays as it is).
@@ -30,5 +30,5 @@ Read this when you show the profile in section 6 of `SKILL.md`: how the profile 
 - It also needs git 2.38 or later and does nothing in a submodule.
 - The hook ties only the command's text to the base branch: the linter, its configuration and any program the command names inside the repo are the checked-out branch's, and in a repo's own copy of the team the hook scripts and `.claude/settings.json` are branch content too.
 - It cannot stop someone who can write to the base branch, or to the local remote-tracking ref or tags (`git update-ref refs/remotes/origin/main ...` from a shell).
-- A first profile in a repo that has none is not blocked, and is committed with the rest in section 8.
+- A first profile in a repo that has none is not blocked, and is committed with the rest in section 8 of `SKILL.md`.
 - Its `lintFile` runs only after that pull request is merged on the base branch and fetched, so the lint hook does nothing in the meantime.

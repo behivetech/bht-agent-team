@@ -45,7 +45,7 @@ Then decide:
 Evaluate in this order; take the first row that matches. Rows marked **gate** end the run. Three steps are optional, and the repo's profile says whether each runs (issue-spec, "Optional steps"). Read `design`, `secondOpinion` and `e2e` in `.claude/bht-profile.json` before you pick a row:
 
 - `design` is `none`: there is no design gate. Read every row as if the issue carried no `needs-design` and no `design-review` ("The design step").
-- `design.by` is `supplied`: the design gate counts as approved only when the issue carries an approved design: a `Design:` line from a trusted author, written before `design-approved` was last added ("The design step" below). Read `supplied-design.md` before you pick a row: it says which `Design:` line counts.
+- `design.by` is `supplied`: the design gate counts as approved only when the issue carries an approved design: a `Design:` line from a trusted author, written before `design-approved` was last added ("The design step" in `design-step.md`). Read `supplied-design.md` before you pick a row: it says which `Design:` line counts.
 - `secondOpinion` is `none`: the reviewer asks nobody, so the `codex=requested` row never matches.
 - `e2e` is `none`: the E2E row never matches, and the last gate does not wait for an end-to-end result ("When e2e runs"). With an `e2e` object, read `e2e.md` before you pick the E2E row.
 - `qa` and `hosting` are steps of a release, not of an issue: `/bht-team:qa-release` reports them. Nothing in this table waits for QA or for a deploy, whatever those two keys say.
@@ -57,7 +57,7 @@ Evaluate in this order; take the first row that matches. Rows marked **gate** en
 | --- | --- | --- |
 | `design-review` without `design-approved`, and no newer comment from a trusted author since the last ux handoff | **gate**: waiting on the human to approve the frames | none |
 | `contract-review` without `contract-approved`, same condition | **gate**: waiting on the human to approve the contract | none |
-| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` ("The design step" below) | Revise the design per the comments | `bht-team:ux` |
+| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` ("The design step" in `design-step.md`) | Revise the design per the comments | `bht-team:ux` |
 | `contract-review` with a newer comment from a trusted author | Revise the contract per the comments | `bht-team:backend` (contract mode) |
 | `needs-design` and no `design-approved`, and `design.by` is `supplied` | Ask for the design link and say who approves it, or, when a counted link is already on the issue, say that it waits for `design-approved` ("The design step"); then keep evaluating from the `needs-contract` row below, which still runs. If no row below matches, the run ends here | none: never `bht-team:ux` |
 | `needs-design` and no `design-approved`, and `design.by` is `agent` | Design | `bht-team:ux` |

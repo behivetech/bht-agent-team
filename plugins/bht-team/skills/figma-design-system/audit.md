@@ -1,6 +1,6 @@
 # The audit script and the link checks
 
-Read this when you run the audit before a handoff (and in setup mode, step 6): it holds the read-only script that counts the findings, how to read its result, and the link checks to run after it.
+Read this when you run the audit before a handoff (and in setup mode, `setup.md`, step 6): it holds the read-only script that counts the findings, how to read its result, and the link checks to run after it.
 
 ## Before handoff
 

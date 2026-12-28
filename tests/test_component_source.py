@@ -396,7 +396,7 @@ class RegistryDeclined(unittest.TestCase):
 
     def test_the_blocks_packages_are_the_styling_tool_and_not_a_component_source(self):
         self.assertIn("The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of "
-                      '"Blocks", above, not a component source. This key neither asks for them nor rules them out.', source_rule())
+                      '"Blocks", in `blocks.md`, not a component source. This key neither asks for them nor rules them out.', source_rule())
         self.assertIn("The two blocks packages are the styling tool", line(FRONTEND, "  With any value but `behivetech`"))
         self.assertIn("this answer does not decide them; the house style question does", text(QUESTIONS))
         # The rules for blocks do not read this setting, in the builder or in the reviewer.

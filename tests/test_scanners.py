@@ -155,16 +155,21 @@ class AnUnreadableScanner(unittest.TestCase):
 
 
 class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
-    """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings"."""
+    """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings". The conditions have one home, the standards; the two agents preload it and point to it."""
 
     CONDITIONS = ["`.github/workflows/` or `.github/actions/` (a local composite action", "`.github/zizmor.yaml`", "any file a workflow passes to the scanner by a path flag (`--config`, `--config-path`, `--baseline-path`)", "any file under `.github/workflows/`", "in either spelling (`.gitleaks.toml`, `.gitleaksignore`, `.semgrep.yml`, `.semgrep.yaml`, `.semgrep/`, `.semgrepignore`, zizmor's `zizmor.yml` and `zizmor.yaml`",
                   "`gitleaks:allow`, `nosemgrep`, `zizmor: ignore`", "a check run (`source` `run`) whose name is exactly `gitleaks`, `semgrep` or `zizmor`",
                   "not a commit status, and not a name that merely contains the word", "do that check by hand, and flag the change"]
 
-    def test_the_same_conditions_are_in_the_reviewer_the_security_reviewer_and_the_standards(self):
-        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):
-            for phrase in self.CONDITIONS:
+    def test_the_conditions_live_in_the_standards_and_both_agents_point_to_them(self):
+        for phrase in self.CONDITIONS:
+            self.assertIn(phrase, STANDARDS, phrase)
+        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER)):
+            frontmatter = text.split("---")[1]
+            self.assertIn("  - bht-team:security-standards", frontmatter, name)
+            for phrase in ("When a scanner owns the check for this pull request", "security-standards", "Scanners: who does each check"):
                 self.assertIn(phrase, text, (name, phrase))
+            self.assertNotIn("in either spelling (`.gitleaks.toml`", text, name)
 
     def test_only_passed_means_no_finding_and_every_other_state_cannot_be_read(self):
         for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):

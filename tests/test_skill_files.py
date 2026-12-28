@@ -71,7 +71,7 @@ class ConvertedSkillsAreShort(unittest.TestCase):
         for name in CONVERTED:
             skill = CORE / "skills" / name
             main = (skill / "SKILL.md").read_text()
-            for each in pointed(skill):
+            for each in sorted(pointed(skill)):  # in order, so a failure names the same file on every run
                 if "/" in each and (ROOT / each).is_file():  # a file of the repo's docs, named by its path
                     continue
                 if re.search(rf"`{re.escape(each)}` in the [\w-]+ skill|the [\w-]+ skill's `{re.escape(each)}`", main):  # a file of another skill, said so: the check above holds that it exists

@@ -6,7 +6,7 @@ user-invocable: false
 
 # Figma design system
 
-The repo's design file is `design.file` in its profile, `.claude/bht-profile.json`, and the ux agent works in it when `design.by` is `agent`. A repo with more than one product lists its files in `design.files`, each with what it covers, and the ux agent picks the one that covers the issue (ux, "Picking the file"); everything here holds in each of those files. The profile also records how the file is seeded: `design.theme` (a theme export, "The theme export" below) and `design.library` (the `@behivetech` Figma library, "The `@behivetech` library" below). With `design: none`, or with no `design` key, the repo has no Figma work. With `design.by: supplied` the repo's design team designs in a file of its own: it may follow these rules there, and nothing requires it. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
+The repo's design file is `design.file` in its profile, `.claude/bht-profile.json`, and the ux agent works in it when `design.by` is `agent`. A repo with more than one product lists its files in `design.files`, each with what it covers, and the ux agent picks the one that covers the issue (ux, "Picking the file"); everything here holds in each of those files. The profile also records how the file is seeded: `design.theme` (a theme export, `theme-export.md`, "The theme export") and `design.library` (the `@behivetech` Figma library, `library.md`, "The `@behivetech` library"). With `design: none`, or with no `design` key, the repo has no Figma work. With `design.by: supplied` the repo's design team designs in a file of its own: it may follow these rules there, and nothing requires it. A design change is made once: in a variable or in a main component. Every page follows. A screen that carries its own color, its own copy of a component or its own drawing of a logo has to be redone by hand at the next change, so none of those are allowed.
 
 Three of these rules are house style: dark as the default, and brand and scheme switched by a mode and never by a copy. Each names the rule group `darkFirst` and gives its reason, and a repo turns the group off under `standards.off` in its profile (issue-spec, "Rule groups", says how a group is read: one that is off is not applied and not mentioned). The rest is how the file is built wherever the ux agent designs. Those rules name no group and have no switch there.
 
@@ -47,7 +47,7 @@ The only paints that stay raw are inside locked brand artwork (a logo's vectors,
 
 ## Before handoff
 
-Run the audit below on every page you touched (one `use_figma` call per page, in parallel) and fix until these are zero, then say so in the handoff with the counts:
+Run the audit in `audit.md` on every page you touched (one `use_figma` call per page, in parallel) and fix until these are zero, then say so in the handoff with the counts:
 
 - raw fills, strokes and effect colors outside brand artwork
 - text without a text style

@@ -56,12 +56,15 @@ class DesignNone(unittest.TestCase):
     work goes straight to the build."""
 
     def test_planning_never_applies_needs_design(self):
+        rule = line("skills/planning-breakdown/SKILL.md", "- `none`, a missing key, no profile, or a profile in the old format: there is no design gate.")
+        self.assertIn("Never propose or apply `needs-design`, on UI work included", rule)
+        self.assertIn("work goes straight to the build", rule)
+        self.assertIn("Reason:", rule)
+        self.assertIn("## The design step when planning", text("skills/planning-breakdown/SKILL.md"))
         for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            rule = line(rel, "  - `none`, a missing key, no profile, or a profile in the old format: there is no design gate.")
-            self.assertIn("Never propose or apply `needs-design`, on UI work included", rule, rel)
-            self.assertIn("work goes straight to the build", rule, rel)
-            self.assertIn("Reason:", rule, rel)
             self.assertIn("Read `design` in `.claude/bht-profile.json`".lower(), text(rel).lower(), rel)
+            self.assertIn('planning-breakdown, "The design step when planning"', text(rel), rel)
+            self.assertNotIn("there is no design gate", text(rel), rel)
         refine = text("skills/refine-issue/SKILL.md")
         self.assertIn("Gates never says `needs-design` and the label is never added, on UI work included", refine)
         self.assertIn("`needs-design` only in a repo whose profile has a design step", refine)
@@ -147,13 +150,12 @@ class DesignSupplied(unittest.TestCase):
         self.assertIn("on GitHub, the `trusted` rule in the seams skill's `github-code-host.md`", review)
         self.assertIn("A line from anyone else, and a line newer than the approval, is not the design", review)
         # Wherever the `Design:` line is named, the condition goes with it.
-        for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            self.assertIn("posted from an account that may write to the repo: a line from anyone else does not count", text(rel), rel)
+        self.assertIn("posted from an account that may write to the repo: a line from anyone else does not count", text("skills/planning-breakdown/SKILL.md"))
         spec = text("skills/issue-spec/SKILL.md")
         self.assertIn("as a `Design:` line, from an account that may write to the repo", spec)
         self.assertIn("which counts only from an author who may write to the repo", spec)
-        for rel in ["skills/work-issue/SKILL.md", "agents/frontend.md", "agents/reviewer.md", "skills/plan-feature/SKILL.md",
-                    "skills/plan-epic/SKILL.md", "skills/issue-spec/SKILL.md"]:
+        for rel in ["skills/work-issue/SKILL.md", "agents/frontend.md", "agents/reviewer.md", "skills/planning-breakdown/SKILL.md",
+                    "skills/issue-spec/SKILL.md"]:
             for each in (row for row in text(rel).splitlines() if "`Design:" in row and "supplied" in row):
                 self.assertRegex(each, r"trusted|may write to the repo|rule 2", (rel, each[:80]))
 
@@ -201,11 +203,11 @@ class DesignAgent(unittest.TestCase):
     def test_the_rows_and_the_handoff_are_unchanged(self):
         skill = text("skills/work-issue/SKILL.md")
         self.assertIn("| `needs-design` and no `design-approved`, and `design.by` is `agent` | Design | `bht-team:ux` |", skill)
-        self.assertIn("| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` (\"The design step\" below) "
+        self.assertIn("| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` (\"The design step\" in `design-step.md`) "
                       "| Revise the design per the comments | `bht-team:ux` |", skill)
         self.assertIn("| `design-review` without `design-approved`, and no newer comment from a trusted author since the last ux handoff "
                       "| **gate**: waiting on the human to approve the frames | none |", skill)
-        self.assertIn("The rows above apply as written: `needs-design` goes to `bht-team:ux`", text("skills/work-issue/design-step.md"))
+        self.assertIn("The rows in `SKILL.md` apply as written: `needs-design` goes to `bht-team:ux`", text("skills/work-issue/design-step.md"))
         ux = text("agents/ux.md")
         # The same move, named as the tracker operation since issue #18 (it was a call to scripts/issue-labels.sh).
         self.assertIn("in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`", ux)

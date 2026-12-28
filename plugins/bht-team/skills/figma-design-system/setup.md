@@ -8,7 +8,7 @@ The ux agent's setup mode (ux, "Setup mode") builds a repo's design file once, i
 
 1. **The file.** The file the base-branch profile names. When it names none, create one with `create_new_file`, do nothing else, and return its link: steps 2 to 6 run only in a file the profile names, so the person records the link, merges, and runs setup mode again.
 2. **The library,** when `design.library` is `linked` or `duplicated`: with a key list, check that one key from it imports (an import alone places nothing in the file); with none, check `get_libraries` that it is enabled in the file, and enabling it is a person's step.
-3. **Variables:** from the theme export, else from the repo's token source (Variables, above). Without a theme export, and with a library, import its variables and write only what it lacks (with a theme export, "Theme and library together" decides).
+3. **Variables:** from the theme export, else from the repo's token source (`kit.md`, Variables). Without a theme export, and with a library, import its variables and write only what it lacks (with a theme export, "Theme and library together" decides).
 4. **Styles** bound to those variables: text styles from the typography variables, effect styles with bound colours.
 5. **The base kit** from the profile's `components`: a main for each component the app's code already uses from that source, only those the library lacks. With a library the team owns ("The `@behivetech` library", **Owned**), build none of those either and name them in the handoff. With `components: none` build none; the kit grows with the screens.
 6. **The audit** (Before handoff) on every page. The file is ready when raw paints, unstyled text and detached copies are zero.

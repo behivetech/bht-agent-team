@@ -149,11 +149,14 @@ class LintHookTrustsOnlyACommittedProfile(unittest.TestCase):
         self.assertNotIn("a commit an agent makes itself is the one gap", hooks)
 
     def test_setup_says_the_guard_blocks_an_existing_profile_and_the_two_ways_through(self):
-        for rel in ("skills/setup-project/write-profile.md", "skills/setup-project/upgrade.md"):
-            text = (CORE / rel).read_text()
-            for phrase in ("the lint-config guard will block the write", "`BHT_ALLOW_LINT_CONFIG=1`", "or they save the profile you showed themselves",
-                           "must be merged on the base branch and fetched before the lint hook uses it", "`git update-ref refs/remotes/origin/main ...`"):
-                self.assertIn(phrase, text, f"{rel}: {phrase}")
+        blocked = ("the lint-config guard will block the write", "`BHT_ALLOW_LINT_CONFIG=1`", "or they save the profile you showed themselves")
+        home = (CORE / "skills/setup-project/write-profile.md").read_text()
+        for phrase in blocked + ("must be merged on the base branch and fetched before the lint hook uses it", "`git update-ref refs/remotes/origin/main ...`"):
+            self.assertIn(phrase, home, f"write-profile.md: {phrase}")
+        upgrade = (CORE / "skills/setup-project/upgrade.md").read_text()
+        for phrase in blocked + ("`write-profile.md`, \"A profile that exists: the lint-config guard\"",):
+            self.assertIn(phrase, upgrade, f"upgrade.md: {phrase}")
+        self.assertNotIn("must be merged on the base branch and fetched before the lint hook uses it", upgrade)
         changelog = (ROOT / "CHANGELOG.md").read_text()
         self.assertIn("Setup's write of an existing profile is now blocked by the guard: set `BHT_ALLOW_LINT_CONFIG=1` and restart Claude Code, or save the profile setup shows yourself, then commit it.", changelog)
 

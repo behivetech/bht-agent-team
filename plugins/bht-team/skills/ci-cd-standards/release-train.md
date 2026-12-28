@@ -11,7 +11,7 @@ The flow is the repo's choice, and the profile is the one place that records it.
 - **Branches:** feature branches start from `dev` and are squash-merged into `dev`. When it's time to ship, a release branch `release/<version>` is cut from `dev` and opened as a PR into `staging`. Then `staging` is merged into `main`. `main` is production and only takes releases (and a hotfix cut from it).
 - **What runs where:**
   - PRs into `dev`: the local hooks are the gate. CI is optional and runs only on affected packages, on PRs that aren't drafts. e2e runs locally or by hand (`workflow_dispatch`), and only for affected apps.
-  - The release PR into `staging`: the full e2e suite, once per release head ("e2e" below).
+  - The release PR into `staging`: the full e2e suite, once per release head ("e2e" in `e2e.md`).
   - `staging` into `main`: the QA agent, when it's on (`/bht-team:qa-release`). Then the owner merges.
   - `dev`, nightly (optional): only what changed since its last passing run.
 - **Versions** are bumped on the release branch, by changesets in a version workflow. Packages publish only when the release reaches `main`, at most 9 packages per batch with 10 minutes 20 seconds between batches, a safe pace learned from experience, not a limit npm documents: npm locked an account that published many packages fast, and the pace is kept because it costs minutes where a lock costs days (the npm-publishing skill, and the extras plugin's `npm-publish-batches.sh`).

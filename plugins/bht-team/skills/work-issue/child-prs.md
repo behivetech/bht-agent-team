@@ -2,7 +2,7 @@
 
 Read this when the pull request's base is not `branches.base`: before you pick a row, set a review tier, ask for a second opinion, wait on CI or e2e, or merge.
 
-Read from `skills/work-issue/SKILL.md` ("The review step") only when the pull request's base is not `branches.base` (section 2).
+Read from `skills/work-issue/SKILL.md` ("The review step", in `review-step.md`) only when the pull request's base is not `branches.base` (section 2).
 
 A child PR is one whose base is not `branches.base`: a Feature's Stories (or an epic's issues) building on a feature branch, which the Feature's Decisions (`Feature branch: ...`), the epic or the user names; the child's branch starts from it and its PR targets it. The final PR of the feature branch into the base gets CI, e2e and the owner's review, so a child does not get release-grade treatment:
 - One `bht-team:reviewer` pass (report only), with a fix round only for must-fix items, and the re-reviewer for its re-check. No `bht-team:security-reviewer` and no second opinion per child: both run only on the final PR into the base. Give the reviewer the feature branch as the base, so its publish pass asks for none.

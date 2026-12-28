@@ -20,8 +20,6 @@ Six rules, each for a reason:
 
 Arguments: `<owner/repo>` names the repo on the code host; without it, read it from the `origin` remote. `--refresh` means the same as running this again. The repo is the folder this session is in.
 
-Three files beside this one hold the parts that are too long for here: `questions.md` (what to say before each question, and what each answer records), `upgrade.md` (a profile written by plugin 2.x) and `repo-setup.md` (what setup creates once the profile is written).
-
 ## Subject files
 
 The order of the steps, the points where setup asks or waits for a yes, and what it may not do are in this file. The rest sit in the files below. Other files cite a section by its name: find the name here. A rule in a file you did not open is still a rule.
@@ -92,7 +90,9 @@ Show the whole profile you would write, as JSON, and under it one line for each 
 
 Then ask whether to write it.
 
-- **Yes:** write `.claude/bht-profile.json`, and `package.json` (and remove `.nvmrc` or `.node-version`) when the proposal included the Node pin, then go on to section 7.- **No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed, and setup stops here unless the person corrects something. A correction in words gives a new proposal.
+- **Yes:** write `.claude/bht-profile.json`, and `package.json` (and remove `.nvmrc` or `.node-version`) when the proposal included the Node pin, then go on to section 7.
+  When the repo already has `.claude/bht-profile.json`, read `write-profile.md`, "A profile that exists: the lint-config guard", before you write: it holds what to say first.
+- **No, or anything that is not a yes:** write nothing. Nothing in the repo or on the code host has changed, and setup stops here unless the person corrects something. A correction in words gives a new proposal.
 
 How to write it:
 

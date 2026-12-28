@@ -307,7 +307,7 @@ class EveryRuleHasItsReason(unittest.TestCase):
                 self.assertTrue(belonging(first).startswith("key:"), heading)
                 self.assertRegex(first, r"\*\*Reason:\*\* \S", heading)
         checklist = opening(sections(FRONT)["Checklist before handing off UI"])
-        self.assertEqual(checklist, "This list holds no rule of its own: each line is a rule stated above, with that rule's reason, and follows what "
+        self.assertEqual(checklist, "This list holds no rule of its own: each line is a rule stated in `SKILL.md` or the files beside it, with that rule's reason, and follows what "
                                     "that rule belongs to. A line whose group is in `standards.off` is skipped, and nothing is said about it.")
 
     def test_each_group_s_reason_is_the_contract_s(self):

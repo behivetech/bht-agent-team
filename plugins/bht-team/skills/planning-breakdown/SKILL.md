@@ -69,6 +69,14 @@ A phase is a block of time ("what ships in the pilot"); an Epic is a body of sco
 - Moving work between phases changes the milestone and nothing else. The Epic and parent links stay put.
 - A first phase should stay small: the fewest Features that prove the idea to the person it is for. When a Feature's children are split across phases, the ones in the first phase should still leave something a user can use.
 
+## The design step when planning
+
+Read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
+
+- `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
+- `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
+- `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <https link>` line on the issue, posted from an account that may write to the repo: a line from anyone else does not count (work-issue, `supplied-design.md`). That team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
+
 ## Mechanics
 
 Every step below is a tracker operation of the `bht-team:seams` skill, named and never spelled out as a command: that skill says how each one is done on GitHub, through whichever access the session has, or through the team's own adapter.
@@ -85,6 +93,6 @@ Every step below is a tracker operation of the `bht-team:seams` skill, named and
 
 - Link children one at a time. When a link is refused for rate, wait, read the child's parent back, and retry once only if the link is not there (seams, rule 3). A parent with dozens of children is too big anyway: split it.
 - `link-child` with `move` moves an issue that already has a parent. Use it only when re-parenting an issue the owner named.
-- A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (Feature branches, above, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
+- A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (`feature-branches.md`, Feature branches, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
 - `place-on-board` reports, for each issue, whether it is on the board. A failure, or a placement that runs elsewhere and is not yet confirmed, goes in your report with the run link and the issues it covered. A board's own auto-add workflow (on GitHub, `is:issue label:epic`) is a free extra, not a replacement.
 - When `create-issue` fails with "unknown type", the tracker has no Epic, Feature or Story type yet: stop and tell the owner. On GitHub, creating issue types is an organization setting; do not fall back to labels or title prefixes without asking. Prefixes are for personal repos, and for a tracker that has no type field at all, which carries the type as a prefix without asking (`tracker.md`, What the tracker stores).
