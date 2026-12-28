@@ -129,7 +129,7 @@ class OwnSource(unittest.TestCase):
     def test_the_reviewer_reads_the_source_from_the_base_branch(self):
         own = line(REVIEWER, "     - A package scope or name, or a path with a slash:")
         self.assertIn("list that source's components once, as they are on the base", own)
-        self.assertIn("`git ls-tree -r --name-only origin/<base> -- <path>`", own)
+        self.assertIn('`git ls-tree -r --name-only "refs/remotes/origin/<base>"`, keeping the lines under that path, compared on the text you hold', own)
         self.assertIn("the workspace packages whose `name` is under it", own)
         # A scope the repo only installs has no workspace package: the base's lockfile says what it holds.
         self.assertIn("for a scope or a package the repo installs from a registry, the packages under it that the base's lockfile pins, "

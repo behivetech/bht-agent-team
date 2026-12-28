@@ -67,7 +67,7 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
 
     def test_the_rule_names_the_recorded_commit_and_how_it_passes_or_fails(self):
         for phrase in ("**A version with no tag.**", "no tag `v<version>` exists", "`source.commit`", "full 40-character sha",
-                       "git merge-base --is-ancestor <source.commit> refs/remotes/origin/main", "git show <source.commit>:<plugin path>",
+                       "git merge-base --is-ancestor <source.commit> refs/remotes/origin/main", "the file byte-matches the source file at that commit, read by object id in the same way (the same path map)",
                        "It fails, and is must-fix, when `source.commit` is missing, `null`, not a full sha, or not an ancestor of main"):
             self.assertIn(phrase, self.text, phrase)
 
