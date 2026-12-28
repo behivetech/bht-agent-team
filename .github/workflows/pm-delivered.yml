@@ -1,8 +1,8 @@
 # Moves a pm item to Ready to release when the pull request that delivers it merges into `main`.
 # Merged is not released, so it is not Done. docs/pm-delivered.md says what it does and what it is held to.
 #
-# A push to `main` is a merge commit or a squash. Nothing forces a pull request, so a direct push is
-# possible too: the script skips it as `direct-push`. Whoever can write to `main` can start this job and so
+# A push to `main` is a merge commit, a squash or a rebase merge. A push with no pull request behind it
+# is skipped as `direct-push`. Whoever can write to `main` can start this job and so
 # reach the token. The script reads the merged pull request from GitHub and acts on its body only if the
 # body was not edited after the merge. It runs plain Node with no install and no cache. The pull request's
 # text is data for the script and never reaches a shell line.

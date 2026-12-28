@@ -4,7 +4,7 @@
 
 ## What it does
 
-A push to `main` starts it. It reads which pull request that commit merged, from GitHub (a merge commit, which this repository uses, or a squash; a direct push with no pull request is skipped and writes nothing). It acts only when the pull request's body has exactly one `Delivers ATEAM-<n>` line and was not edited at or after the merge (anyone with write access can edit a body, so an edited one could name another item). Otherwise it writes nothing and ends clean.
+A push to `main` starts it. It reads which pull request that commit merged, from GitHub (a merge commit, a squash or a rebase merge; a push with no pull request behind it is skipped and writes nothing). It acts only when the pull request's body has exactly one `Delivers ATEAM-<n>` line and was not edited at or after the merge (anyone with write access can edit a body, so an edited one could name another item). Otherwise it writes nothing and ends clean.
 
 For that one item:
 
@@ -41,6 +41,6 @@ The session's own after-merge step runs whether or not the workflow is on: it is
 ## What stays open
 
 - Every merge into `main` runs `main`'s code with the token, whoever merged.
-- The `main` ruleset asks for a pull request with no required approval. So a pull request that changes the script and is merged could send the token elsewhere.
-- What limits it: the token is limited to ATEAM items (read and write) and should carry an expiry; the owner merges every pull request and agents never merge.
+- The `main` ruleset asks for a pull request with no required approval. So any merged change to a workflow, or to code the job runs, could send the token elsewhere.
+- What limits it: the token is limited to ATEAM items (read and write) and should carry an expiry; the owner merges every pull request and agents never merge. That last part is a rule and a hook of the plugin, not a GitHub setting.
 - An option for the owner, not set here: a required reviewer on the Environment, as the `npm-release` Environment has, at the cost of one approval click per merge.

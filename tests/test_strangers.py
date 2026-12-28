@@ -274,14 +274,14 @@ class AStrangersRepo(unittest.TestCase):
             self.assertNotIn("When no generator fits, stop", core(rel), rel)
         for rel in ["skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             text = core(rel)
-            for old in ["none fits, stop", "none fits, tell the owner only", "unless the owner says to", "only the owner can set"]:
+            for old in ["none fits, stop", "none fits, tell the owner only", "Never write a new generator", "only the owner can set"]:
                 self.assertNotIn(old, text, (rel, old))
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md"]:
             self.assertIn("extend a generator or add one", core(rel), rel)
         self.assertIn("then extend a generator or add one and use it; do not stop and wait", core("skills/coding-standards/SKILL.md"))
         self.assertIn("the PR must carry the generator extended or added for it", line_starting("agents/reviewer.md", "10. **Generators**"))
-        # A copied package was banned outright before this story, and still is, in the skill as in the agents and the reviewer.
-        self.assertIn("Never hand-build the skeleton or copy an existing package as a starting point. Reason:", core("skills/coding-standards/SKILL.md"))
+        # The skill keeps its ban on a hand-built skeleton and a copied package, with the owner's exception it had before this story.
+        self.assertIn("Never hand-build the skeleton or copy an existing package as a starting point unless the owner says to. Reason:", core("skills/coding-standards/SKILL.md"))
         self.assertNotIn("where a generator should carry it", core("skills/coding-standards/SKILL.md"))
         self.assertIn("a new package that is a copy of an existing one", line_starting("agents/reviewer.md", "10. **Generators**"))
         self.assertIn("A thing of a kind the repo has generators for, added with no generator extended or added for it, is must-fix, like the hand-built skeleton above; the missing note in the PR body stays a should-fix.", line_starting("agents/reviewer.md", "10. **Generators**"))
