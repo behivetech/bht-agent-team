@@ -8,10 +8,12 @@ removes. For each repo folder it reads one commit's files into the scratch folde
 its own that borrows the checkout's objects. So the checkout (working tree, index, branch) is not changed, no
 file, hook or filter of the scanned commit is installed or run, and the checkout's own git settings,
 attributes and replace refs take no part in what is read. `git fetch origin` runs first unless `--no-fetch`,
-as it does when you type it, with the checkout's git settings but none of its hooks: it updates the
-remote-tracking refs and nothing else of the checkout, and when it fails the scan goes on and says the ref may
-be old. No single file is fetched: a partial clone that lacks the commit's files is not scanned. It runs on
-macOS and Linux.
+as it does when you type it, with the checkout's git settings (which can name programs git runs for a fetch,
+such as an ssh command or a credential helper) but none of its hooks: it updates the remote-tracking refs and
+nothing else of the checkout, and when it fails the scan goes on and says the ref may be old. No single file
+is fetched: a partial clone, which lacks part of the commit's history, is not scanned. A shallow clone is
+scanned as far as its history goes, and the first line says so. The checkout's own git folder is trusted:
+whoever can write to it decides what a commit holds, for this script as for git. It runs on macOS and Linux.
 
 Which commit: `--ref` when given (the same ref for every folder, so repos with different refs take one run
 each); otherwise `origin/<branches.base>` when the profile on the remote's default branch names a base branch,
@@ -20,7 +22,7 @@ else the remote's default branch (`origin/HEAD`). The first line of each repo sa
 One tool for each kind of check, the kinds of the profile's `scanners` key:
   dependencies  osv-scanner  every lockfile it knows, whatever the package manager; it resolves nothing, so it
                              asks only its advisory database
-  secrets       gitleaks     every commit the ref reaches; a finding prints its rule, file, line and commit,
+  secrets       gitleaks     every commit the ref reaches in this clone; a finding prints its rule, file, line and commit,
                              never the value
   code          semgrep      the `p/default` rules, findings of severity ERROR; its rules for workflow files and
                              for secrets are left to the two tools that own those kinds
@@ -44,7 +46,7 @@ repo (a path, a package name, a rule id) is data, printed without control charac
 
 Exit status: 0 every check ran (with or without findings), 1 a check or a repo could not be scanned, 2 misuse.
 """
-import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, unicodedata
+import hashlib, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, unicodedata
 
 PROFILE = ".claude/bht-profile.json"
 KINDS = (("dependencies", "osv-scanner"), ("secrets", "gitleaks"), ("code", "semgrep"), ("workflows", "zizmor"))
@@ -62,7 +64,8 @@ WORKFLOW_FILES = re.compile(r"(^|/)(action\.ya?ml|\.pre-commit-config\.yaml|\.pr
 REF_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 GITHUB_LABELS = {"CRITICAL": "critical", "HIGH": "high", "MODERATE": "medium", "MEDIUM": "medium", "LOW": "low"}
 MAX_TREE_BYTES = 2 * 1024 ** 3
-STOPPED_BY = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+MAX_SHALLOW_BYTES = 1024 ** 2
+STOPPED_BY = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGINT)
 
 
 class NotRun(Exception):
@@ -166,11 +169,15 @@ class Store:
             raise NotRun("git could not make its scratch repo")
         with open(os.path.join(self.path, "objects", "info", "alternates"), "w", encoding="utf-8") as borrowed:
             borrowed.write(objects + "\n")
+        stops = []
         try:  # a shallow clone says where its history stops; without that, reading its history fails
-            with open(shallow, encoding="ascii") as ends:
-                stops = [line for line in ends.read().split() if re.fullmatch(r"[0-9a-f]{40,64}", line)]
+            listed = os.stat(shallow)
+            if stat.S_ISREG(listed.st_mode) and listed.st_size <= MAX_SHALLOW_BYTES:
+                with open(shallow, encoding="ascii") as ends:
+                    stops = [line for line in ends.read().split() if re.fullmatch(r"[0-9a-f]{40,64}", line)]
         except (OSError, ValueError):
-            stops = []
+            pass
+        self.shallow = bool(stops)
         if stops:
             with open(os.path.join(self.path, "shallow"), "w", encoding="ascii") as ends:
                 ends.write("\n".join(stops) + "\n")
@@ -183,6 +190,13 @@ class Store:
             return run(self.argv(*args), timeout, self.env)
         except NotRun as reason:
             raise NotRun("git %s %s" % (args[0], reason))
+
+    def must_hold(self, sha, timeout):
+        """Stop unless this clone holds every commit, folder and file of the commit's history: a scanner that
+        reads a history with holes in it reports the holes as clean."""
+        if self.git("rev-list", "--objects", "--quiet", sha, timeout=timeout)[0] != 0:
+            raise NotRun("this clone does not hold the whole history of the commit (a partial clone has to fetch it, and this "
+                         "script fetches no single file)")
 
 
 def read_profile(store, sha):
@@ -251,23 +265,22 @@ def export(store, sha, tree, timeout):
     """Write the commit's regular files under `tree`, read from the scratch repo one by one. No attribute,
     filter or hook takes part, and no link is written, so no tool follows one out of the tree."""
     files = list_files(store, sha)
+    reader, late, written = None, threading.Event(), 0
+    deadline = threading.Timer(timeout, lambda: (late.set(), reader and kill(reader)))  # a read from git that never ends is cut here
+    deadline.daemon = True
     try:
-        reader = subprocess.Popen(store.argv("cat-file", "--batch"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env=store.env, start_new_session=True)
-    except OSError:
-        raise NotRun("git could not be started")
-    late = threading.Event()
-    deadline = threading.Timer(timeout, lambda: (late.set(), kill(reader)))  # a read from git that never ends is cut here
-    deadline.start()
-    written = 0
-    try:
+        try:
+            reader = subprocess.Popen(store.argv("cat-file", "--batch"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, env=store.env, start_new_session=True)
+        except OSError:
+            raise NotRun("git could not be started")
+        deadline.start()
         for oid, path in files:
             reader.stdin.write(oid.encode() + b"\n")
             reader.stdin.flush()
             header = reader.stdout.readline().split()
             if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
-                raise NotRun("the commit's files are not all in this clone (a partial clone has to fetch them, and this script "
-                             "fetches no single file)")
+                raise NotRun("the commit's files could not be read from git")
             left = int(header[2])
             written += left
             if written > MAX_TREE_BYTES:
@@ -290,7 +303,8 @@ def export(store, sha, tree, timeout):
         raise NotRun("the commit's files could not be written to the scratch folder")
     finally:
         deadline.cancel()
-        stop(reader)
+        if reader:
+            stop(reader)
     return [path for _, path in files]
 
 
@@ -447,9 +461,9 @@ def scan_repo(setup, repo, ref, fetch, timeout):
             stale = git(setup, repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", timeout=300)[0] != 0
         except NotRun:
             stale = True
-    lines, missed = [], 0
-    scratch = tempfile.mkdtemp(prefix="security-scan-")
+    lines, missed, scratch = [], 0, None
     try:
+        scratch = tempfile.mkdtemp(prefix="security-scan-")
         tree, home = os.path.join(scratch, "tree"), os.path.join(scratch, "home")
         os.mkdir(tree)
         os.mkdir(home)
@@ -464,10 +478,15 @@ def scan_repo(setup, repo, ref, fetch, timeout):
         name, sha = base if not ref else (ref, commit_of(setup, repo, ref))
         if not sha:
             raise NotRun("%s is not a commit in this repo" % clean(ref))
-        dated = clean(store.git("show", "-s", "--format=%cs", sha)[1].strip())
-        header = "== %s at %s, commit %s of %s" % (clean(os.path.basename(repo) or repo), clean(name), sha[:12], dated)
+        store.must_hold(sha, timeout)
+        status, dated, _ = store.git("show", "-s", "--format=%cs", sha)
+        if status != 0:
+            raise NotRun("the commit could not be read from git")
+        header = "== %s at %s, commit %s of %s" % (clean(os.path.basename(repo) or repo), clean(name), sha[:12], clean(dated.strip()))
         if stale:
             header += " (git fetch failed: this may not be the newest commit)"
+        if store.shallow:
+            header += " (a shallow clone: commits before its boundary are not scanned)"
         # Which checks GitHub owns is the base branch's word, also when another ref is scanned.
         scanners = read_profile(store, base[1]).get("scanners") if base else None
         scanners = scanners if isinstance(scanners, dict) else {}
@@ -490,7 +509,8 @@ def scan_repo(setup, repo, ref, fetch, timeout):
             lines.append("%s (%s): %d %s" % (kind, tool_name, len(found), "finding" if len(found) == 1 else "findings"))
             lines.extend("  " + line for line in found)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
     fingerprint = hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
     return [header] + lines + ["fingerprint: " + fingerprint], missed
 
@@ -519,7 +539,7 @@ def main(argv):
     if os.name != "posix":
         return usage("it runs on macOS and Linux only")
     for number in STOPPED_BY:  # so a run that is stopped, or whose terminal closes, still stops its tools and removes its scratch folder
-        signal.signal(number, lambda number, _: sys.exit(128 + number))
+        signal.signal(number, stopped)
     setup, missed = None, 0
     try:
         setup = Setup(folders)
@@ -542,6 +562,12 @@ def main(argv):
     return 1 if missed else 0
 
 
+def stopped(number, _frame):
+    for other in STOPPED_BY:  # a second signal must not cut the clean-up the first one started
+        signal.signal(other, signal.SIG_IGN)
+    sys.exit(128 + number)
+
+
 def usage(problem):
     print("security-scan.py: %s\nusage: security-scan.py [--ref <ref>] [--no-fetch] [--timeout <seconds>] <repo folder>..." % problem,
           file=sys.stderr)
@@ -549,7 +575,4 @@ def usage(problem):
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(sys.argv[1:]))
-    except KeyboardInterrupt:
-        sys.exit(130)
+    sys.exit(main(sys.argv[1:]))

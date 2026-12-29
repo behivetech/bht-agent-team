@@ -343,21 +343,27 @@ class RunningTheWholeScript(unittest.TestCase):
         box.git(None, "clone", "-q", "--depth", "1", "file://%s" % box.upstream, str(shallow))
         done = box.run("--no-fetch", str(shallow))
         self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertTrue(done.stdout.splitlines()[0].endswith(" (a shallow clone: commits before its boundary are not scanned)"), done.stdout)
         self.assertEqual((box.notes / "log-gitleaks.status").read_text().strip(), "0")
         self.assertEqual((box.notes / "log-gitleaks.txt").read_text().split(), [new])
+        self.assertNotIn("shallow clone", box.run("--no-fetch", str(box.repo)).stdout)
 
     def test_a_partial_clone_is_not_scanned_and_no_file_is_fetched_for_it(self):
-        box = Sandbox(self)
-        box.git(box.upstream, "config", "uploadpack.allowFilter", "true")
-        partial = box.root / "partial"
-        box.git(None, "clone", "-q", "--filter=blob:none", "--no-checkout", "file://%s" % box.upstream, str(partial))
-        packs = sorted(os.listdir(partial / ".git" / "objects" / "pack"))
-        for args in (("--no-fetch",), ()):
-            done = box.run(*args, str(partial))
-            self.assertEqual(done.returncode, 1, done.stdout)
-            self.assertIn("== partial: not scanned: the commit's files are not all in this clone (a partial clone", done.stdout.splitlines()[0])
-            self.assertEqual(sorted(os.listdir(partial / ".git" / "objects" / "pack")), packs, "a missing file was fetched")
-        self.assertEqual(box.calls(), [])
+        # Checked out, it holds the newest files and lacks the older ones: a scanner would read that history as clean.
+        for how in ((), ("--no-checkout",)):
+            box = Sandbox(self)
+            box.commit_upstream({"marker.txt": b"second\n"})
+            box.git(box.upstream, "config", "uploadpack.allowFilter", "true")
+            partial = box.root / "partial"
+            box.git(None, "clone", "-q", "--filter=blob:none", *how, "file://%s" % box.upstream, str(partial))
+            packs = sorted(os.listdir(partial / ".git" / "objects" / "pack"))
+            for args in (("--no-fetch",), ()):
+                done = box.run(*args, str(partial))
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertEqual(done.stdout.splitlines()[0], "== partial: not scanned: this clone does not hold the whole history of the commit "
+                                 "(a partial clone has to fetch it, and this script fetches no single file)")
+                self.assertEqual(sorted(os.listdir(partial / ".git" / "objects" / "pack")), packs, "a missing file was fetched")
+            self.assertEqual(box.calls(), [], how)
 
     def test_a_replace_ref_of_the_checkout_does_not_change_what_is_read(self):
         box = Sandbox(self)
@@ -486,7 +492,7 @@ class RunningTheWholeScript(unittest.TestCase):
         self.assertTrue(gone(int((box.notes / "child.pid").read_text())), "the tool's child outlived the script")
 
     def test_a_run_that_is_stopped_or_loses_its_terminal_stops_its_tool_and_removes_its_scratch_folder(self):
-        for sent, status in ((signal.SIGTERM, 143), (signal.SIGHUP, 129), (signal.SIGQUIT, 131)):
+        for sent, status in ((signal.SIGTERM, 143), (signal.SIGHUP, 129), (signal.SIGQUIT, 131), (signal.SIGINT, 130)):
             box = Sandbox(self)
             Sandbox.executable(box.stand_ins / "osv-scanner", SLOW.format(notes=box.notes))
             running = subprocess.Popen([sys.executable, "-I", str(SCRIPT), str(box.repo)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=box.env())
@@ -496,6 +502,7 @@ class RunningTheWholeScript(unittest.TestCase):
                 time.sleep(0.1)
             self.assertEqual(len(box.scratch_left()), 1)
             running.send_signal(sent)
+            running.send_signal(sent)  # a closing terminal can send it twice: the second must not cut the clean-up
             running.communicate(timeout=20)
             self.assertEqual(running.returncode, status)
             self.assertEqual(box.scratch_left(), [])
@@ -605,7 +612,8 @@ class WhereItIsNamed(unittest.TestCase):
         for phrase in ("**E. Scan the code already on the base branch (optional).**", "`security-scan.py`", "report only",
                        "It runs on your computer or in a cloud session, never as a billed job", "osv-scanner", "is printed as `not run`, never as clean",
                        "`dependabot`, `secret-scanning`, `codeql`", "never by its value", "does not make the reviewers read anything",
-                       "an empty home folder and no token", "is not a review of that branch", "A partial clone is not scanned"):
+                       "an empty home folder and no token", "is not a review of that branch", "A partial clone is not scanned", "A shallow clone is scanned as far as its history goes",
+                       "`--no-fetch` skips it"):
             self.assertTrue(phrase in guide, phrase)
 
     def test_the_privacy_statement_says_where_each_tool_calls(self):
@@ -615,10 +623,12 @@ class WhereItIsNamed(unittest.TestCase):
         self.assertNotIn("api.deps.dev", row)
 
     def test_the_script_says_how_it_is_run_and_that_it_only_reports(self):
-        text = SCRIPT.read_text()
+        text = " ".join(SCRIPT.read_text().split())  # the header is wrapped, so a phrase may sit on two lines
         for phrase in ("Usage: security-scan.py [--ref <ref>] [--no-fetch] [--timeout <seconds>] <repo folder>...", "Report only",
-                       "never the value", "is never\nreported as clean", "never follow it", "a branch cannot switch off its own scan",
-                       "What the scanned commit can still do", "No single file is fetched", "replace refs take no part in what is read"):
+                       "never the value", "is never reported as clean", "never follow it", "a branch cannot switch off its own scan",
+                       "What the scanned commit can still do", "No single file is fetched", "replace refs take no part in what is read",
+                       "A shallow clone is scanned as far as its history goes", "The checkout's own git folder is trusted",
+                       "which can name programs git runs for a fetch"):
             self.assertTrue(phrase in text, phrase)
         self.assertTrue(os.access(SCRIPT, os.X_OK), "the extras-scripts skill runs it by its path")
 
