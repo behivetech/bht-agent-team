@@ -216,8 +216,10 @@ class RepoCommands(unittest.TestCase):
             self.assertIn('How to load one (builder-rules, "Loading a stack skill").', text(rel), rel)
             # ci-cd-standards is loaded when the change calls for it, never preloaded, and each builder's list says when.
             self.assertNotIn("ci-cd-standards", preloads(rel), rel)
-            self.assertIn("the change adds or changes a workflow, a git hook, `turbo.json`, `vercel.json`, a toolchain pin, a release or publish script, "
-                          "or a hosting or deploy setting", line_with(rel, "- `bht-team:ci-cd-standards`:"), rel)
+            self.assertIn("the change adds or changes a workflow (`.github/workflows` or a local action), a git hook, `turbo.json`, `vercel.json`, "
+                          "a toolchain pin (the version of Node or the package manager, wherever it is written), a hosting or deploy setting, "
+                          "the e2e harness, a build, publish or release script or a build output folder, a task's inputs or outputs, or vendored code.",
+                          line_with(rel, "- `bht-team:ci-cd-standards`:"), rel)
         self.assertIn("In a repo where none applies, load none.", text(BUILDER_RULES))
         self.assertIn("do not build without its rules", text(BUILDER_RULES))
         self.assertIn("Load a skill with the Skill tool, by the name your agent file gives.", text(BUILDER_RULES))
@@ -253,12 +255,50 @@ class RepoCommands(unittest.TestCase):
         body = text(rel)
         self.assertIn("- **Skills for this diff**:", body)
         self.assertIn("When in doubt whether a condition holds, load it.", body)
-        self.assertIn("A skill that applies and could not be loaded is named in the report with the checks that were not run.", body)
+        self.assertIn('Load each the way "Skills for this repo\'s stack" says (How to load one), by the name below:', body)
+        # A plan review has no diff, so the conditions are read against the plan; a skill that could not be loaded is never passed over.
+        self.assertIn("- In a plan review there is no diff: read each condition against what the issue, the contract and the plan name.", body)
+        self.assertIn('A skill that applies and could not be loaded is named in the report with the checks that were not run, and the verdict is not '
+                      '"ready to merge": a check not run is not passed.', body)
         for name, when in DIFF_SKILLS.items():
             self.assertNotIn(name, preloaded)
             self.assertIn(when, line_with(rel, f"`bht-team:{name}`"), name)
+        # The builders are told to load ci-cd-standards for the same kinds of change as the reviewer.
+        reviewer_when = line_with(rel, "`bht-team:ci-cd-standards`").split("when the diff changes ")[1].split(", or a vendored copy of the team")[0]
+        for builder in BUILDER_AGENTS:
+            self.assertIn(reviewer_when, line_with(builder, "- `bht-team:ci-cd-standards`:"), builder)
         # The re-reviewer has no Skill tool, so it keeps what it had.
         self.assertIn("frontend-standards", preloads("agents/re-reviewer.md"))
+
+    def test_the_reviewers_case_files_are_reached_by_a_pointer_and_fail_closed(self):
+        body = text("agents/reviewer.md")
+        cases = text("skills/review-cases/SKILL.md")
+        # Each file is named where its text was, with the condition for reading it.
+        self.assertIn("is in `vendored-copies.md` of the review-cases skill: read it when the repo has a copy of the team, on the base or at the head", body)
+        self.assertIn("how it is asked and how its answer is read are in `second-opinion.md` of the review-cases skill. "
+                      "Read it when the base branch's profile names a `secondOpinion` tool", body)
+        # A file is read from the base branch, never from what a pull request can change, and one that could not be read is never passed over.
+        self.assertIn("on the base branch, by object id", cases)
+        self.assertIn("never from the working tree or the pull request", cases)
+        self.assertIn('When it is `vendored-copies.md`, the verdict is not "ready to merge": those are security checks, and a check not run is not passed.', cases)
+        self.assertIn("When it is `second-opinion.md`, no tool is asked and nothing is sent, because the guards are in that file", cases)
+        # The checks of section 5 are in the reviewer itself and in no case file.
+        self.assertEqual(sorted(path.name for path in (CORE / "skills" / "review-cases").glob("*.md")), ["SKILL.md", "second-opinion.md", "vendored-copies.md"])
+        self.assertIn("The checks of section 5 are not here: they stay in the reviewer", cases)
+
+    def test_a_skills_description_names_as_preloading_it_only_agents_that_do(self):
+        names = {"frontend", "backend", "reviewer", "re-reviewer", "security-reviewer", "pm", "qa", "ux", "e2e-runner", "test-runner"}
+        for skill in sorted((CORE / "skills").glob("*/SKILL.md")):
+            rel = f"skills/{skill.parent.name}/SKILL.md"
+            said = re.search(r"Preloaded into ([^;.]+)", front_matter(rel))
+            if not said:
+                continue
+            listed = {word for word in re.split(r"[^a-z0-9-]+", said.group(1)) if word in names}
+            if "the reviewers" in said.group(1):
+                listed |= {"reviewer", "re-reviewer"}
+            does = {name for name in names if skill.parent.name in preloads(f"agents/{name}.md")}
+            self.assertTrue(listed, f"{rel}: 'Preloaded into' names no agent")
+            self.assertTrue(listed <= does, f"{rel} says {sorted(listed)} preload it; the frontmatter of {sorted(listed - does)} does not")
 
     def test_every_command_key_an_agent_or_skill_names_is_in_the_contract(self):
         commands = set(SCHEMA["properties"]["commands"]["properties"])

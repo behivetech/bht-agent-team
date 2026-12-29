@@ -1,6 +1,6 @@
 ---
 name: performance-standards
-description: Performance rules for a UI and the service behind it, as a default a repo can turn off on request (the rule group performance in standards.off) - a page loads only what it renders, no barrel or registry imported whole into a client bundle, every iframe/worker/embed counted as a whole app with a budget, mobile WebKit (iPhone Safari and Chrome) as the bar, budgets enforced in CI, numbers stated in the PR. Each rule gives its reason. Preloaded into reviewer and frontend; load it for any change to bundling, imports, routes, live examples, iframes or heavy dependencies.
+description: Performance rules for a UI and the service behind it, as a default a repo can turn off on request (the rule group performance in standards.off) - a page loads only what it renders, no barrel or registry imported whole into a client bundle, every iframe/worker/embed counted as a whole app with a budget, mobile WebKit (iPhone Safari and Chrome) as the bar, budgets enforced in CI, numbers stated in the PR. Each rule gives its reason. Preloaded into frontend; reviewer loads it for a UI diff; load it for any change to bundling, imports, routes, live examples, iframes or heavy dependencies.
 user-invocable: false
 ---
 

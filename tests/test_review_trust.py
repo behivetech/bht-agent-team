@@ -158,7 +158,13 @@ class TheReviewerReadsTheFilesClaudeMdPointsTo(unittest.TestCase):
 
     def test_a_change_to_the_rules_is_high_risk_and_never_the_short_docs_review(self):
         self.assertIn("A change to the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3) is not docs-only, whatever its file type: it is a rules change, high-risk (section 6), and it gets the whole review.", REVIEWER)
-        self.assertIn("or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3 of the reviewer). It is **normal-risk**", SECOND_OPINION)
+        # The list of what is high-risk is in the reviewer's section 6, where the pointers of the other files look for it; the file read
+        # only when a second-opinion tool is named points back to it and does not hold it.
+        self.assertIn("or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3). It is **normal-risk**", REVIEWER)
+        section_6 = REVIEWER.split("## 6. Second opinion")[1].split("## 7. Output")[0]
+        self.assertIn("It is **high-risk** when it touches auth or sessions, permissions, schema or migrations", section_6)
+        self.assertNotIn("It is **high-risk** when", SECOND_OPINION)
+        self.assertIn("- The PR is worth an outside look: it is high-risk or normal-risk, as section 6 of the reviewer defines them.", SECOND_OPINION)
 
 
 class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):

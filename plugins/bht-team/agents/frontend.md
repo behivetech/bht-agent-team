@@ -26,7 +26,7 @@ Before starting, read your memory file and apply its lessons. Then read the issu
 - `bht-team:turborepo`: the repo has a `turbo.json` at its root.
 - `bht-team:nextjs`: the app you work in lists `next` in its `package.json`.
 - `bht-team:hipaa-compliance`: `compliance.data` in the profile, or the issue's "Data involved" field, names health data.
-- `bht-team:ci-cd-standards`: the change adds or changes a workflow, a git hook, `turbo.json`, `vercel.json`, a toolchain pin, a release or publish script, or a hosting or deploy setting.
+- `bht-team:ci-cd-standards`: the change adds or changes a workflow (`.github/workflows` or a local action), a git hook, `turbo.json`, `vercel.json`, a toolchain pin (the version of Node or the package manager, wherever it is written), a hosting or deploy setting, the e2e harness, a build, publish or release script or a build output folder, a task's inputs or outputs, or vendored code.
 
 How to load one (builder-rules, "Loading a stack skill").
 

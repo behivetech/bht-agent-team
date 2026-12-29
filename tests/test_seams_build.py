@@ -246,8 +246,8 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
     def test_the_reviewer_reads_the_seam_settings_from_the_repos_base_and_flags_a_change_to_them(self):
         reviewer = text("agents/reviewer.md")
         self.assertIn("never from the feature branch a child PR targets and never from the PR head (seams, rule 7)", reviewer)
-        # The high-risk list sits with the second-opinion rules, in a file of the reviewer's review-cases skill.
-        self.assertIn("the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`", text("skills/review-cases/second-opinion.md"))
+        # The high-risk list is in the reviewer itself (section 6), which every pass loads.
+        self.assertIn("the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`", reviewer)
 
 
 class TheCodeHost(unittest.TestCase):
