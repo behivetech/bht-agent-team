@@ -8,7 +8,8 @@ Two edits were made to the recordings and no other: the folder the sample sat in
 commit author's name and email in gitleaks' report are blank. The runs of the whole script put small stand-ins
 for the four tools on PATH, each of which hands back its recording, so no test needs a tool installed or the
 network. Run: python3 -I -m unittest discover -s tests"""
-import importlib.util, json, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time, unittest
+import contextlib, importlib.util, io, json, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 from layout import CORE, EXTRAS, ROOT, script as find_script
 
@@ -124,6 +125,11 @@ for arg in "$@"; do
 done
 [ "$name" = gitleaks ] || tree=$prev
 (cd "$tree" && find . | sort) > "{notes}/tree-$name.lst"
+if [ "$name" = gitleaks ]; then  # what gitleaks does first: read the history of its source
+  for arg in "$@"; do case $arg in --log-opts=*) opts=${{arg#--log-opts=}} ;; esac; done
+  git -C "$prev" log --format=%H $opts > "{notes}/log-gitleaks.txt" 2> /dev/null
+  echo $? > "{notes}/log-gitleaks.status"
+fi
 if [ -f "{notes}/fail-$name" ]; then cat "{notes}/fail-$name" >&2; exit "$(cat "{notes}/status-$name")"; fi
 case $name in
   osv-scanner) sed "s|@TREE@|$tree|g" "{fixtures}/osv.json" > "$out" ;;
@@ -315,7 +321,7 @@ class RunningTheWholeScript(unittest.TestCase):
         for tool in ("osv-scanner", "semgrep", "zizmor"):
             self.assertFalse(box.call(tool)[-1].startswith(str(box.repo)), tool)
 
-    def test_gitleaks_hides_values_and_reads_git_s_own_folder_never_the_working_tree(self):
+    def test_gitleaks_hides_values_and_reads_the_scratch_repo_never_the_checkout(self):
         box = Sandbox(self)
         (box.repo / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")  # not committed: must not be used
         (box.repo / ".gitleaksignore").write_text("anything\n")
@@ -324,9 +330,75 @@ class RunningTheWholeScript(unittest.TestCase):
         self.assertIn("--redact", call)
         self.assertFalse(call[call.index("--config") + 1].startswith(str(box.repo)))
         self.assertFalse(call[call.index("--gitleaks-ignore-path") + 1].startswith(str(box.repo)))
-        self.assertEqual(call[-1], str((box.repo / ".git").resolve()))
+        self.assertTrue(call[-1].endswith("/store.git") and "/security-scan-" in call[-1], call[-1])
+        self.assertFalse(call[-1].startswith(str(box.repo)))
         self.assertEqual(call[-4:-2], ["--log-opts=--no-textconv", "--no-ext-diff"])
-        self.assertRegex(call[-2], r"^[0-9a-f]{40}$")
+        self.assertEqual(call[-2], box.git(box.repo, "rev-parse", "origin/main").strip())
+        self.assertEqual((box.notes / "log-gitleaks.txt").read_text().split(), [call[-2]], "the scratch repo holds the commit's history")
+
+    def test_a_shallow_clone_is_scanned_and_its_history_read_as_far_as_it_goes(self):
+        box = Sandbox(self)
+        new = box.commit_upstream({"marker.txt": b"second\n"})
+        shallow = box.root / "shallow"
+        box.git(None, "clone", "-q", "--depth", "1", "file://%s" % box.upstream, str(shallow))
+        done = box.run("--no-fetch", str(shallow))
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual((box.notes / "log-gitleaks.status").read_text().strip(), "0")
+        self.assertEqual((box.notes / "log-gitleaks.txt").read_text().split(), [new])
+
+    def test_a_partial_clone_is_not_scanned_and_no_file_is_fetched_for_it(self):
+        box = Sandbox(self)
+        box.git(box.upstream, "config", "uploadpack.allowFilter", "true")
+        partial = box.root / "partial"
+        box.git(None, "clone", "-q", "--filter=blob:none", "--no-checkout", "file://%s" % box.upstream, str(partial))
+        packs = sorted(os.listdir(partial / ".git" / "objects" / "pack"))
+        for args in (("--no-fetch",), ()):
+            done = box.run(*args, str(partial))
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn("== partial: not scanned: the commit's files are not all in this clone (a partial clone", done.stdout.splitlines()[0])
+            self.assertEqual(sorted(os.listdir(partial / ".git" / "objects" / "pack")), packs, "a missing file was fetched")
+        self.assertEqual(box.calls(), [])
+
+    def test_a_replace_ref_of_the_checkout_does_not_change_what_is_read(self):
+        box = Sandbox(self)
+        sha = box.git(box.repo, "rev-parse", "origin/main").strip()
+        box.git(box.repo, "checkout", "-q", "--orphan", "other")
+        (box.repo / "swapped-in.txt").write_text("x\n")
+        box.git(box.repo, "add", "-A")
+        box.git(box.repo, "commit", "-q", "-m", "other")
+        box.git(box.repo, "replace", sha, "HEAD")
+        self.assertIn("swapped-in.txt", box.git(box.repo, "ls-tree", "-r", "--name-only", sha), "plain git does follow the replace ref")
+        box.run("--no-fetch", str(box.repo))
+        seen = (box.notes / "tree-semgrep.lst").read_text().splitlines()
+        self.assertIn("./marker.txt", seen)
+        self.assertNotIn("./swapped-in.txt", seen)
+
+    def test_a_program_the_checkout_s_git_settings_name_is_not_run_to_read_the_commit(self):
+        box = Sandbox(self)
+        head, _, message = box.git(box.upstream, "cat-file", "commit", "HEAD").partition("\n\n")
+        signed = head + "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n not a signature\n -----END PGP SIGNATURE-----\n\n" + message
+        sha = subprocess.run(["git", "-C", str(box.upstream), "hash-object", "-t", "commit", "-w", "--stdin"], input=signed.encode(), capture_output=True,
+                             check=True).stdout.decode().strip()
+        box.git(box.upstream, "update-ref", "refs/heads/main", sha)
+        marker = box.root / "program-ran"
+        Sandbox.executable(box.root / "verify.sh", '#!/bin/sh\necho ran >> "%s"\nexit 1\n' % marker)
+        box.git(box.repo, "config", "log.showSignature", "true")
+        box.git(box.repo, "config", "gpg.program", str(box.root / "verify.sh"))
+        box.git(box.repo, "config", "color.ui", "always")
+        done = box.run(str(box.repo))
+        self.assertTrue(done.stdout.startswith("== work at origin/HEAD, commit %s of 2" % sha[:12]), done.stdout.splitlines()[0])
+        self.assertFalse(marker.exists(), "a program named in the checkout's git settings ran")
+        box.git(box.repo, "log", "-1", "origin/main")  # plain git does run it, so the test can fail
+        self.assertTrue(marker.exists())
+
+    def test_reading_the_commit_s_files_has_a_deadline_that_holds_inside_one_read(self):
+        box = Sandbox(self)
+        Sandbox.executable(box.plain / "git", '#!/bin/sh\ncase " $* " in *" cat-file --batch "*) sleep 300 & echo $! > "%s/child.pid"; wait ;; esac\nexec "%s" "$@"\n'
+                           % (box.notes, shutil.which("git")))
+        done = box.run("--timeout", "1", "--no-fetch", str(box.repo))
+        self.assertEqual(done.stdout.splitlines()[0], "== work: not scanned: reading the commit's files ran out of time (1 seconds)")
+        self.assertTrue(gone(int((box.notes / "child.pid").read_text())))
+        self.assertEqual(box.scratch_left(), [])
 
     def test_a_scanner_is_given_no_token_a_home_of_its_own_and_no_path_into_the_repo(self):
         box = Sandbox(self)
@@ -340,6 +412,8 @@ class RunningTheWholeScript(unittest.TestCase):
             self.assertTrue(env["HOME"].endswith("/home") and "security-scan-" in env["HOME"], env["HOME"])
             self.assertEqual(env["PATH"], "%s:%s" % (box.stand_ins, box.plain))
             self.assertEqual((env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]), ("core.hooksPath", "/dev/null"))
+            self.assertEqual([env[name] for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_NO_REPLACE_OBJECTS", "GIT_NO_LAZY_FETCH")],
+                             ["/dev/null", "1", "1", "1"])
 
     def test_a_tool_that_is_not_installed_is_not_run_and_never_clean(self):
         box = Sandbox(self)
@@ -411,20 +485,27 @@ class RunningTheWholeScript(unittest.TestCase):
         self.assertIn("workflows (zizmor): 3 findings", done.stdout)
         self.assertTrue(gone(int((box.notes / "child.pid").read_text())), "the tool's child outlived the script")
 
-    def test_a_stopped_run_stops_its_tool_and_removes_its_scratch_folder(self):
-        box = Sandbox(self)
-        Sandbox.executable(box.stand_ins / "osv-scanner", SLOW.format(notes=box.notes))
-        running = subprocess.Popen([sys.executable, "-I", str(SCRIPT), str(box.repo)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=box.env())
-        for _ in range(100):
-            if (box.notes / "child.pid").exists() and (box.notes / "child.pid").read_text().strip():
-                break
-            time.sleep(0.1)
-        self.assertEqual(len(box.scratch_left()), 1)
-        running.send_signal(signal.SIGTERM)
-        running.communicate(timeout=20)
-        self.assertEqual(running.returncode, 143)
-        self.assertEqual(box.scratch_left(), [])
-        self.assertTrue(gone(int((box.notes / "child.pid").read_text())))
+    def test_a_run_that_is_stopped_or_loses_its_terminal_stops_its_tool_and_removes_its_scratch_folder(self):
+        for sent, status in ((signal.SIGTERM, 143), (signal.SIGHUP, 129), (signal.SIGQUIT, 131)):
+            box = Sandbox(self)
+            Sandbox.executable(box.stand_ins / "osv-scanner", SLOW.format(notes=box.notes))
+            running = subprocess.Popen([sys.executable, "-I", str(SCRIPT), str(box.repo)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=box.env())
+            for _ in range(100):
+                if (box.notes / "child.pid").exists() and (box.notes / "child.pid").read_text().strip():
+                    break
+                time.sleep(0.1)
+            self.assertEqual(len(box.scratch_left()), 1)
+            running.send_signal(sent)
+            running.communicate(timeout=20)
+            self.assertEqual(running.returncode, status)
+            self.assertEqual(box.scratch_left(), [])
+            self.assertTrue(gone(int((box.notes / "child.pid").read_text())))
+
+    def test_it_refuses_to_run_where_it_cannot_stop_what_it_starts(self):
+        said = io.StringIO()
+        with mock.patch.object(scan.os, "name", "nt"), contextlib.redirect_stderr(said):
+            self.assertEqual(scan.main(["/somewhere"]), 2)
+        self.assertIn("it runs on macOS and Linux only", said.getvalue())
 
     def test_a_kind_a_github_scanner_owns_is_not_run_here(self):
         box = Sandbox(self, profile={"scanners": {"dependencies": "dependabot", "secrets": "secret-scanning", "code": "codeql", "workflows": "zizmor"}})
@@ -524,7 +605,7 @@ class WhereItIsNamed(unittest.TestCase):
         for phrase in ("**E. Scan the code already on the base branch (optional).**", "`security-scan.py`", "report only",
                        "It runs on your computer or in a cloud session, never as a billed job", "osv-scanner", "is printed as `not run`, never as clean",
                        "`dependabot`, `secret-scanning`, `codeql`", "never by its value", "does not make the reviewers read anything",
-                       "an empty home folder and no token", "is not a review of that branch"):
+                       "an empty home folder and no token", "is not a review of that branch", "A partial clone is not scanned"):
             self.assertTrue(phrase in guide, phrase)
 
     def test_the_privacy_statement_says_where_each_tool_calls(self):
@@ -537,7 +618,7 @@ class WhereItIsNamed(unittest.TestCase):
         text = SCRIPT.read_text()
         for phrase in ("Usage: security-scan.py [--ref <ref>] [--no-fetch] [--timeout <seconds>] <repo folder>...", "Report only",
                        "never the value", "is never\nreported as clean", "never follow it", "a branch cannot switch off its own scan",
-                       "What the scanned commit can still do"):
+                       "What the scanned commit can still do", "No single file is fetched", "replace refs take no part in what is read"):
             self.assertTrue(phrase in text, phrase)
         self.assertTrue(os.access(SCRIPT, os.X_OK), "the extras-scripts skill runs it by its path")
 

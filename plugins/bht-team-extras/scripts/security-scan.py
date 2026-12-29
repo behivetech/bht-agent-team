@@ -4,11 +4,14 @@
 Usage: security-scan.py [--ref <ref>] [--no-fetch] [--timeout <seconds>] <repo folder>...
 
 Report only: it fixes nothing, opens nothing, posts nowhere and writes no file outside a scratch folder it
-removes. For each repo folder it reads one commit's files out of git's own store into the scratch folder, so
-the checkout (working tree, index, branch) is not changed, and no file, hook, filter or attribute of the
-scanned repo is installed or run. `git fetch origin` runs first unless `--no-fetch`: it updates the
+removes. For each repo folder it reads one commit's files into the scratch folder, through a scratch repo of
+its own that borrows the checkout's objects. So the checkout (working tree, index, branch) is not changed, no
+file, hook or filter of the scanned commit is installed or run, and the checkout's own git settings,
+attributes and replace refs take no part in what is read. `git fetch origin` runs first unless `--no-fetch`,
+as it does when you type it, with the checkout's git settings but none of its hooks: it updates the
 remote-tracking refs and nothing else of the checkout, and when it fails the scan goes on and says the ref may
-be old.
+be old. No single file is fetched: a partial clone that lacks the commit's files is not scanned. It runs on
+macOS and Linux.
 
 Which commit: `--ref` when given (the same ref for every folder, so repos with different refs take one run
 each); otherwise `origin/<branches.base>` when the profile on the remote's default branch names a base branch,
@@ -41,7 +44,7 @@ repo (a path, a package name, a rule id) is data, printed without control charac
 
 Exit status: 0 every check ran (with or without findings), 1 a check or a repo could not be scanned, 2 misuse.
 """
-import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time, unicodedata
+import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, unicodedata
 
 PROFILE = ".claude/bht-profile.json"
 KINDS = (("dependencies", "osv-scanner"), ("secrets", "gitleaks"), ("code", "semgrep"), ("workflows", "zizmor"))
@@ -59,6 +62,7 @@ WORKFLOW_FILES = re.compile(r"(^|/)(action\.ya?ml|\.pre-commit-config\.yaml|\.pr
 REF_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 GITHUB_LABELS = {"CRITICAL": "critical", "HIGH": "high", "MODERATE": "medium", "MEDIUM": "medium", "LOW": "low"}
 MAX_TREE_BYTES = 2 * 1024 ** 3
+STOPPED_BY = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 
 class NotRun(Exception):
@@ -91,12 +95,16 @@ def clean(text, limit=200):
     return kept if len(kept) <= limit else kept[:limit] + "..."
 
 
-def stop(process):
+def kill(process):
     """Kill a program this script started, with everything it started."""
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def stop(process):
+    kill(process)
     process.wait()
 
 
@@ -125,16 +133,61 @@ def git_argv(setup, repo, *args):
 
 
 def git(setup, repo, *args, timeout=120):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", PATH=setup.path)
+    """git in the checkout, with the person's own environment: only to name a commit and to fetch."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", PATH=setup.path, GIT_NO_REPLACE_OBJECTS="1")
+    if args[0] != "fetch":
+        env["GIT_NO_LAZY_FETCH"] = "1"
     try:
         return run(git_argv(setup, repo, *args), timeout, env)
     except NotRun as reason:
         raise NotRun("git %s %s" % (args[0], reason))
 
 
-def read_profile(setup, repo, sha):
+def tool_env(setup, home):
+    """What a scanner, and git reading the scratch store, gets: a home folder of its own, no token, and no git
+    settings from the computer."""
+    env = {name: os.environ[name] for name in PASSED_ENV if name in os.environ}
+    env.update(PATH=setup.path, HOME=home, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_CONFIG_COUNT=str(len(GIT_QUIET)))
+    for index, (key, value) in enumerate(GIT_QUIET):
+        env["GIT_CONFIG_KEY_%d" % index], env["GIT_CONFIG_VALUE_%d" % index] = key, value
+    return env
+
+
+class Store:
+    """A bare repo in the scratch folder that holds nothing of its own and borrows the checkout's objects.
+    Everything the scan reads, it reads through this one: the checkout's git settings, attributes, grafts and
+    replace refs take no part, and a file a partial clone lacks is missing, never fetched."""
+
+    def __init__(self, setup, scratch, env, objects, shallow, object_format):
+        self.setup, self.env, self.path = setup, env, os.path.join(scratch, "store.git")
+        made = run([setup.git, "init", "--quiet", "--bare", "--template=", "--object-format=" + object_format, self.path], 60, env)[0]
+        if made != 0:
+            raise NotRun("git could not make its scratch repo")
+        with open(os.path.join(self.path, "objects", "info", "alternates"), "w", encoding="utf-8") as borrowed:
+            borrowed.write(objects + "\n")
+        try:  # a shallow clone says where its history stops; without that, reading its history fails
+            with open(shallow, encoding="ascii") as ends:
+                stops = [line for line in ends.read().split() if re.fullmatch(r"[0-9a-f]{40,64}", line)]
+        except (OSError, ValueError):
+            stops = []
+        if stops:
+            with open(os.path.join(self.path, "shallow"), "w", encoding="ascii") as ends:
+                ends.write("\n".join(stops) + "\n")
+
+    def argv(self, *args):
+        return [self.setup.git, "-C", self.path, *args]
+
+    def git(self, *args, timeout=120):
+        try:
+            return run(self.argv(*args), timeout, self.env)
+        except NotRun as reason:
+            raise NotRun("git %s %s" % (args[0], reason))
+
+
+def read_profile(store, sha):
     """The profile the commit carries, or {} when it has none or it is not a JSON object."""
-    status, shown, _ = git(setup, repo, "cat-file", "blob", "%s:%s" % (sha, PROFILE))
+    status, shown, _ = store.git("cat-file", "blob", "%s:%s" % (sha, PROFILE))
     try:
         profile = json.loads(shown) if status == 0 else {}
     except ValueError:
@@ -148,13 +201,13 @@ def commit_of(setup, repo, ref):
     return sha if status == 0 and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
 
 
-def base_of(setup, repo):
+def base_of(setup, repo, store):
     """(name, sha) of the base branch: the one the profile on the remote's default branch names, else that branch."""
     head = commit_of(setup, repo, "refs/remotes/origin/HEAD")
     if not head:
         raise NotRun("the remote's default branch is not known here (origin/HEAD); give --ref, or run "
                      "`git remote set-head origin --auto`")
-    branches = read_profile(setup, repo, head).get("branches")
+    branches = read_profile(store, head).get("branches")
     base = branches.get("base") if isinstance(branches, dict) else None
     if isinstance(base, str) and REF_NAME.match(base):
         sha = commit_of(setup, repo, "refs/remotes/origin/" + base)
@@ -167,10 +220,10 @@ def path_key(path):
     return unicodedata.normalize("NFC", path).casefold()
 
 
-def list_files(setup, repo, sha):
+def list_files(store, sha):
     """(object id, path) of each regular file of the commit. Links and submodules are left out. Two paths that a
     disk without case could not hold side by side stop the scan."""
-    status, listing, _ = git(setup, repo, "ls-tree", "-r", "-z", "--full-tree", sha)
+    status, listing, _ = store.git("ls-tree", "-r", "-z", "--full-tree", sha)
     if status != 0:
         raise NotRun("the commit's files could not be listed")
     files, seen = [], {}
@@ -194,30 +247,31 @@ def list_files(setup, repo, sha):
     return files
 
 
-def export(setup, repo, sha, tree, timeout):
-    """Write the commit's regular files under `tree`, read from git's object store one by one. No attribute,
-    filter or hook of the repo takes part, and no link is written, so no tool follows one out of the tree."""
-    files = list_files(setup, repo, sha)
-    deadline, written = time.monotonic() + timeout, 0
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", PATH=setup.path)
+def export(store, sha, tree, timeout):
+    """Write the commit's regular files under `tree`, read from the scratch repo one by one. No attribute,
+    filter or hook takes part, and no link is written, so no tool follows one out of the tree."""
+    files = list_files(store, sha)
     try:
-        reader = subprocess.Popen(git_argv(setup, repo, "cat-file", "--batch"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+        reader = subprocess.Popen(store.argv("cat-file", "--batch"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, env=store.env, start_new_session=True)
     except OSError:
         raise NotRun("git could not be started")
+    late = threading.Event()
+    deadline = threading.Timer(timeout, lambda: (late.set(), kill(reader)))  # a read from git that never ends is cut here
+    deadline.start()
+    written = 0
     try:
         for oid, path in files:
             reader.stdin.write(oid.encode() + b"\n")
             reader.stdin.flush()
             header = reader.stdout.readline().split()
             if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
-                raise NotRun("the commit's files could not be read from git")
+                raise NotRun("the commit's files are not all in this clone (a partial clone has to fetch them, and this script "
+                             "fetches no single file)")
             left = int(header[2])
             written += left
             if written > MAX_TREE_BYTES:
                 raise NotRun("the commit's files are larger than %d bytes together" % MAX_TREE_BYTES)
-            if time.monotonic() > deadline:
-                raise NotRun("reading the commit's files ran out of time (%d seconds)" % timeout)
             target = os.path.join(tree, *path.split("/"))
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "xb") as out:
@@ -228,19 +282,16 @@ def export(setup, repo, sha, tree, timeout):
                     out.write(chunk)
                     left -= len(chunk)
             reader.stdout.read(1)
-    except (OSError, ValueError):
+    except (OSError, ValueError, NotRun) as error:
+        if late.is_set():
+            raise NotRun("reading the commit's files ran out of time (%d seconds)" % timeout)
+        if isinstance(error, NotRun):
+            raise
         raise NotRun("the commit's files could not be written to the scratch folder")
     finally:
+        deadline.cancel()
         stop(reader)
     return [path for _, path in files]
-
-
-def tool_env(setup, home):
-    env = {name: os.environ[name] for name in PASSED_ENV if name in os.environ}
-    env.update(PATH=setup.path, HOME=home, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT=str(len(GIT_QUIET)))
-    for index, (key, value) in enumerate(GIT_QUIET):  # for the git a tool starts itself
-        env["GIT_CONFIG_KEY_%d" % index], env["GIT_CONFIG_VALUE_%d" % index] = key, value
-    return env
 
 
 def run_tool(argv, scan, accept=(0,)):
@@ -357,10 +408,11 @@ def scan_secrets(tool, scan):
         config = os.path.join(scan["scratch"], "gitleaks.toml")
         with open(config, "w") as default:
             default.write("[extend]\nuseDefault = true\n")
-    # Its source is git's own folder, never the working tree, whose files belong to whatever is checked out.
+    # Its source is the scratch repo: never the working tree, whose files belong to whatever is checked out,
+    # and never the checkout's own git folder, whose settings could hide a finding.
     run_tool([tool, "git", "--no-banner", "--redact", "--log-level", "error", "--exit-code", "0", "--report-format", "json",
               "--report-path", report, "--config", config, "--gitleaks-ignore-path", scan["tree"],
-              "--log-opts=--no-textconv --no-ext-diff " + scan["sha"], scan["git_dir"]], scan)
+              "--log-opts=--no-textconv --no-ext-diff " + scan["sha"], scan["store"]], scan)
     return parse_secrets(load(report))
 
 
@@ -384,8 +436,10 @@ SCANS = {"dependencies": scan_dependencies, "secrets": scan_secrets, "code": sca
 
 def scan_repo(setup, repo, ref, fetch, timeout):
     """The lines of one repo's report and how many of its checks did not run."""
-    status, git_dir, _ = git(setup, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if status != 0 or not os.path.isabs(git_dir.strip()):
+    status, places, _ = git(setup, repo, "rev-parse", "--path-format=absolute", "--git-path", "objects", "--git-path", "shallow",
+                            "--show-object-format")
+    places = places.split("\n")[:-1]
+    if status != 0 or len(places) != 3 or not all(os.path.isabs(place) for place in places[:2]) or places[2] not in ("sha1", "sha256"):
         raise NotRun("not a git repo")
     stale = False
     if fetch:
@@ -393,31 +447,32 @@ def scan_repo(setup, repo, ref, fetch, timeout):
             stale = git(setup, repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", timeout=300)[0] != 0
         except NotRun:
             stale = True
-    try:
-        base = base_of(setup, repo)
-    except NotRun:
-        if not ref:
-            raise
-        base = None
-    name, sha = base if not ref else (ref, commit_of(setup, repo, ref))
-    if not sha:
-        raise NotRun("%s is not a commit in this repo" % clean(ref))
-    dated = clean(git(setup, repo, "show", "-s", "--format=%cs", sha)[1].strip())
-    header = "== %s at %s, commit %s of %s" % (clean(os.path.basename(repo) or repo), clean(name), sha[:12], dated)
-    if stale:
-        header += " (git fetch failed: this may not be the newest commit)"
-    # Which checks GitHub owns is the base branch's word, also when another ref is scanned.
-    scanners = read_profile(setup, repo, base[1]).get("scanners") if base else None
-    scanners = scanners if isinstance(scanners, dict) else {}
     lines, missed = [], 0
     scratch = tempfile.mkdtemp(prefix="security-scan-")
     try:
         tree, home = os.path.join(scratch, "tree"), os.path.join(scratch, "home")
         os.mkdir(tree)
         os.mkdir(home)
-        files = export(setup, repo, sha, tree, timeout)
-        scan = {"tree": tree, "scratch": scratch, "sha": sha, "git_dir": git_dir.strip(), "files": files, "timeout": timeout,
-                "env": tool_env(setup, home)}
+        env = tool_env(setup, home)
+        store = Store(setup, scratch, env, *places)
+        try:
+            base = base_of(setup, repo, store)
+        except NotRun:
+            if not ref:
+                raise
+            base = None
+        name, sha = base if not ref else (ref, commit_of(setup, repo, ref))
+        if not sha:
+            raise NotRun("%s is not a commit in this repo" % clean(ref))
+        dated = clean(store.git("show", "-s", "--format=%cs", sha)[1].strip())
+        header = "== %s at %s, commit %s of %s" % (clean(os.path.basename(repo) or repo), clean(name), sha[:12], dated)
+        if stale:
+            header += " (git fetch failed: this may not be the newest commit)"
+        # Which checks GitHub owns is the base branch's word, also when another ref is scanned.
+        scanners = read_profile(store, base[1]).get("scanners") if base else None
+        scanners = scanners if isinstance(scanners, dict) else {}
+        files = export(store, sha, tree, timeout)
+        scan = {"tree": tree, "scratch": scratch, "sha": sha, "store": store.path, "files": files, "timeout": timeout, "env": env}
         for kind, tool_name in KINDS:
             if kind in ON_GITHUB and scanners.get(kind) == ON_GITHUB[kind]:
                 lines.append("%s: not run here: %s owns this check on GitHub (the profile's scanners.%s)" % (kind, ON_GITHUB[kind], kind))
@@ -461,7 +516,10 @@ def main(argv):
             folders.append(arg)
     if not folders:
         return usage("no repo folder given")
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so a stopped run still removes its scratch folder
+    if os.name != "posix":
+        return usage("it runs on macOS and Linux only")
+    for number in STOPPED_BY:  # so a run that is stopped, or whose terminal closes, still stops its tools and removes its scratch folder
+        signal.signal(number, lambda number, _: sys.exit(128 + number))
     setup, missed = None, 0
     try:
         setup = Setup(folders)
