@@ -1500,7 +1500,7 @@ class ComponentsFirst(unittest.TestCase):
         self.assertNotIn("gh issue view", t)
 
     def test_the_reviewer_flags_duplicates_upward_imports_and_wrong_levels(self):
-        t = self.text("skills/review-cases/ui-checks.md")  # the reviewer's UI checks sit in a file of its review-cases skill
+        t = self.text("agents/reviewer.md")
         check = t[t.index("   - Components, on every new or changed component file"):t.index("   - Stylesheets, on every `.scss` file")]
         for phrase in ['"Published components first"', "duplicates a published `@behivetech` component", "import upward", "wrong level"]:
             self.assertIn(phrase, check, phrase)
@@ -1803,7 +1803,7 @@ class BlocksAndLingui(unittest.TestCase):
         return next(l for l in self.text(rel).splitlines() if marker in l)
 
     def blocks_check(self):
-        return next(l for l in self.text("skills/review-cases/ui-checks.md").splitlines() if l.strip().startswith("- Blocks,"))
+        return next(l for l in self.text("agents/reviewer.md").splitlines() if l.strip().startswith("- Blocks,"))
 
     def test_no_rule_names_the_old_class_builder_or_the_old_text_library(self):
         note = self.section("## Components written before blocks", "## Stylesheets")
@@ -1814,7 +1814,7 @@ class BlocksAndLingui(unittest.TestCase):
         # components from new ones, and the list of catalog packages that are not components.
         example = '    "i18n": "react-intl"\n'
         allowed = {"react-intl": {"skills/setup-project/upgrade.md": example},  # a value in the upgrade example, not a rule
-                   "getClassName": {self.HOMES["## Components written before blocks"]: note, "skills/review-cases/ui-checks.md": self.blocks_check()},
+                   "getClassName": {self.HOMES["## Components written before blocks"]: note, "agents/reviewer.md": self.blocks_check()},
                    "get-class-name": {"skills/frontend-standards/components.md": catalog}}
         for folder in ["skills", "agents"]:
             for path in sorted((REPO_ROOT / folder).rglob("*.md")):
@@ -1860,7 +1860,7 @@ class BlocksAndLingui(unittest.TestCase):
 
     def test_the_reviewer_fails_a_hand_written_class_with_the_reason_and_leaves_old_components_alone(self):
         rv = self.text("agents/reviewer.md")
-        line = self.blocks_check()  # the Blocks check sits in the reviewer's ui-checks file
+        line = self.blocks_check()
         for phrase in ["must-fix, with the file:line and the rule's reason in a sentence", "whose styles are not a `*.block.ts` definition",
                        "(a new `getClassName` call, a new `.module.scss`, CSS-in-JS, a class builder of its own)",
                        "even when the diff adds it to a file that already holds components written before blocks",
@@ -1870,7 +1870,7 @@ class BlocksAndLingui(unittest.TestCase):
                        "is not failed for being old", "One the diff does not touch is never raised",
                        "nothing asks for it to be converted", "not converting it is no finding",
                        '"Its own way" covers only the components the file already had: a component the diff adds is a block',
-                       "is not a leftover (item 13 of the reviewer) of a change that adds blocks either",
+                       "is not a leftover (item 13) of a change that adds blocks either",
                        "that change neither replaces it nor makes it obsolete"]:
             self.assertIn(phrase, line, phrase)
         self.assertTrue(any(l.startswith("13. **Leftovers**") for l in rv.splitlines()), "item 13 is no longer Leftovers")
@@ -1888,7 +1888,7 @@ class BlocksAndLingui(unittest.TestCase):
         for phrase in ["`aria-label` and `title`", "the one `standards.i18n` names in the repo's profile", "`lingui` is the house default",
                        "`none` turns this rule off", "Reason:"]:
             self.assertIn(phrase, rule, phrase)
-        review = next(l for l in self.text("skills/review-cases/ui-checks.md").splitlines() if l.strip().startswith("- Text ("))
+        review = next(l for l in self.text("agents/reviewer.md").splitlines() if l.strip().startswith("- Text ("))
         for phrase in ["the one `standards.i18n` names in its profile, read from the base branch",
                        "is must-fix, and the finding gives the rule's reason",
                        "When `standards.i18n` is `none`, literal strings are not raised at all"]:
@@ -1897,9 +1897,9 @@ class BlocksAndLingui(unittest.TestCase):
         for rel in ["agents/frontend.md", "skills/coding-standards/SKILL.md"]:
             self.assertRegex(self.line(rel, "goes through the repo's i18n library"), r"`standards\.i18n` is `none`", rel)
         self.assertIn("unless `standards.i18n` in the profile is `none`", self.line(self.STANDARDS, "- No literal text"))
-        self.assertIn("unless `standards.i18n` in the profile is `none`", self.line("skills/review-cases/ui-checks.md", "Every control has a label"))
+        self.assertIn("unless `standards.i18n` in the profile is `none`", self.line("agents/reviewer.md", "Every control has a label"))
         self.assertIn("and `standards.i18n` from it", self.line("agents/reviewer.md", "- **Profile**"))
-        for rel in [self.STANDARDS, "agents/frontend.md", "agents/reviewer.md", "skills/review-cases/ui-checks.md", "skills/coding-standards/SKILL.md"]:
+        for rel in [self.STANDARDS, "agents/frontend.md", "agents/reviewer.md", "skills/coding-standards/SKILL.md"]:
             for words in ["the profile does not say", "sets the library to", "sets that library to", "profile names:"]:
                 self.assertNotIn(words, self.text(rel), (rel, words))
         # The key is the contract's: `lingui`, another library by its package name, or `none`.
@@ -2839,7 +2839,7 @@ class VercelDeploy(unittest.TestCase):
         for phrase in ["every push", "draft", "`workflow_dispatch`", "`timeout-minutes`",
                        "`cancel-in-progress: true`", "Local hooks are the gate", "No automatic deploys", "owner's yes", "Usage"]:
             self.assertIn(phrase, budget, phrase)
-        rv = self.text("skills/review-cases/workflow-checks.md")  # the reviewer's workflow list sits in a file of its review-cases skill
+        rv = self.text("agents/reviewer.md")
         for phrase in ["a job with no `timeout-minutes`", "a trigger that runs on every push", "turns automatic deploys back on", "`vercel.json`"]:
             self.assertIn(phrase, rv, phrase)
 
@@ -2881,7 +2881,7 @@ class ReleaseTrain(unittest.TestCase):
                        "nightly", "changesets", "9 packages", "10 minutes 20 seconds", "nothing deploys on a merge",
                        "`cancel-in-progress: false`", "`timeout-minutes`", "**Main only**"]:
             self.assertIn(phrase, train, phrase)
-        self.assertIn("against the release train", self.text("skills/review-cases/workflow-checks.md"))
+        self.assertIn("against the release train", self.text("agents/reviewer.md"))
 
     def test_the_profile_records_the_flow(self):
         schema = json.loads(self.text("templates/bht-profile.schema.json"))

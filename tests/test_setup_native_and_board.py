@@ -8,8 +8,7 @@ from layout import CORE, skill_text
 TEXT = {name: (CORE / path).read_text() for name, path in {
     "questions": "skills/setup-project/questions.md",
     "repo": "skills/setup-project/repo-setup.md", "welcome": "skills/welcome/SKILL.md",
-    "front": "skills/frontend-standards/SKILL.md", "blocks": "skills/frontend-standards/blocks.md",
-    "reviewer": "skills/review-cases/ui-checks.md",  # the reviewer's accessibility and UI checks sit in a file of its review-cases skill
+    "front": "skills/frontend-standards/SKILL.md", "blocks": "skills/frontend-standards/blocks.md", "reviewer": "agents/reviewer.md",
     "template": "templates/CLAUDE.md.template", "tools": "skills/setup-guides/guides/dev-tools.md",
     "schema": "templates/bht-profile.schema.json", "guide": "templates/bht-profile.md.template",
 }.items()}

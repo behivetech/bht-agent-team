@@ -10,8 +10,8 @@ REVIEW_FILE = (CORE / "skills" / "work-issue" / "review-step.md").read_text()  #
 CLOSING_FILE = (CORE / "skills" / "work-issue" / "closing-review.md").read_text()
 REVIEWER = (CORE / "agents" / "reviewer.md").read_text()
 RE_REVIEWER = (CORE / "agents" / "re-reviewer.md").read_text()
-# The files of the reviewer's review-cases skill that hold the text these tests read: the second-opinion rules, the vendored-copy rules and the UI checks.
-SECOND_OPINION, VENDORED, UI_CHECKS = ((CORE / "skills" / "review-cases" / f"{name}.md").read_text() for name in ("second-opinion", "vendored-copies", "ui-checks"))
+# The files of the reviewer's review-cases skill that hold the text these tests read: the second-opinion rules and the vendored-copy rules.
+SECOND_OPINION, VENDORED = ((CORE / "skills" / "review-cases" / f"{name}.md").read_text() for name in ("second-opinion", "vendored-copies"))
 SECURITY = (CORE / "agents" / "security-reviewer.md").read_text()
 SEAMS = CORE / "skills" / "seams"
 CODE_HOST = (SEAMS / "code-host.md").read_text()
@@ -492,7 +492,7 @@ class AHandoffIsReadOnlyFromATrustedAuthor(unittest.TestCase):
     def test_the_agents_that_take_a_design_or_a_contract_from_a_handoff_say_whose(self):
         agents = CORE / "agents"
         frontend = (agents / "frontend.md").read_text()
-        reviewer = UI_CHECKS  # the design match, with the ux handoff it reads, is in the reviewer's ui-checks file
+        reviewer = (agents / "reviewer.md").read_text()
         self.assertIn("the backend handoff: the newest handoff from a trusted author, never a comment from anyone else", frontend)
         self.assertIn("only from the newest handoff by a trusted author", frontend)
         self.assertIn("you open no link in it", frontend)
@@ -639,7 +639,7 @@ class AFilePathNeverGoesIntoAShellLine(unittest.TestCase):
 
     def test_the_components_path_of_the_profile_is_not_typed(self):
         self.assertIn('(a path: `git ls-tree -r --name-only "refs/remotes/origin/<base>"`, keeping the lines under that path, compared on the text you hold, '
-                      "because a path from the profile is never typed into a command;", UI_CHECKS)
+                      "because a path from the profile is never typed into a command;", REVIEWER)
 
     def test_no_reviewer_types_the_path_of_a_file_it_did_not_name(self):
         typed = r"show \"?<head>\"?:<path>|show H:<path>|origin/<base>:<compliance|origin/<base>:\.\.\.|(?<!\")origin/<base>:<path>|<plugin path>|-- <path>"

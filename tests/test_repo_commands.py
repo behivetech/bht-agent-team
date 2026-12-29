@@ -24,9 +24,9 @@ STACK_SKILLS = {"turborepo": "`turbo.json` at its root", "nextjs": "`next` in it
 LOADS = {"agents/frontend.md": ["turborepo", "nextjs", "hipaa-compliance"], "agents/backend.md": ["turborepo", "hipaa-compliance"],
          "agents/reviewer.md": ["turborepo", "hipaa-compliance"], "agents/security-reviewer.md": ["hipaa-compliance"]}
 # The four skills the reviewer loads only when the diff calls for them (section 3, "Skills for this diff"), and what the line for each says about when.
-DIFF_SKILLS = {"frontend-standards": "`ui-checks.md`", "performance-standards": "`ui-checks.md`",
-               "backend-architecture": "an API route, a server action, a service, a data model, a migration, a query, auth, or other server-side code",
-               "ci-cd-standards": "`workflow-checks.md`"}
+DIFF_SKILLS = {"frontend-standards": "when the diff adds or changes UI", "performance-standards": "when the diff adds or changes UI",
+               "backend-architecture": "API route",
+               "ci-cd-standards": "when the diff changes a workflow"}
 SKIP_LINE = '"type check skipped: the profile names no command"'
 OLD_FORMAT = "A profile in the old format"
 

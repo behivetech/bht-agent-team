@@ -95,38 +95,7 @@ RULES = {
 SPLIT = (FRONT, FIGMA, SPEC, CI)  # the skills whose rules sit in a main file and its subject files: their text is the whole skill
 
 
-def reviewer_in_order():
-    """The reviewer with each pointer line of its section 5 replaced by the lines it points to, which sit in the files of its
-    review-cases skill, so the items and the checks read in the order and the shape they were written in."""
-    cases = CORE / "skills" / "review-cases"
-    agent = (CORE / "agents" / "reviewer.md").read_text().splitlines()
-    ui = (cases / "ui-checks.md").read_text().splitlines()
-    workflow = (cases / "workflow-checks.md").read_text().splitlines()
-    first = lambda lines, start: next(at for at, each in enumerate(lines) if each.startswith(start))
-    item_4 = [each for each in ui[first(ui, "## Item 4"):first(ui, "## Item 6")] if each.startswith("   - ")]
-    item_6 = [each for each in ui if each.startswith("6. **Design match**")]
-    nine = ui[first(ui, "   - Inline styles"):]
-    cut = first(nine, "   - Performance")
-    found = []
-    for each in agent:
-        if each.startswith("   - The checks for a change to workflows, git hooks"):
-            found += workflow[first(workflow, "   - Any change to workflows"):]
-        elif each.startswith("   - The UI checks of this item are in"):
-            found += nine[:cut]
-        elif each.startswith("6. **Design match**"):
-            found += item_6
-        else:
-            found.append(each)
-            if each.startswith("4. **Accessibility**"):
-                found += item_4
-            elif each.startswith("   - Backend layout ("):
-                found += nine[cut:]
-    return "\n".join(found) + "\n"
-
-
 def text(rel):
-    if rel == REVIEWER:
-        return reviewer_in_order()
     return skill_text(rel) if rel in SPLIT else locate(rel).read_text()
 
 
@@ -892,7 +861,7 @@ class OneHomeForTheReadingRule(unittest.TestCase):
         check = line(REVIEWER, "   - Performance,")
         self.assertIn("**Group:** `performance`.", check)
         self.assertIn("With `performance` off none of this is raised and no number is asked for.", check)
-        self.assertIn("Anything not meant to be public in a client bundle is no part of this group: it is raised in every repo (items 2 and 3 of the reviewer).", check)
+        self.assertIn("Anything not meant to be public in a client bundle is no part of this group: it is raised in every repo (items 2 and 3).", check)
         self.assertIn("**In every repo:** anything not meant to be public never reaches a client bundle, a secret or a personal field least of all",
                       line(PERF, "- Server-only data"))
         # It is no longer a line of the security item, where no group could reach it.

@@ -322,7 +322,7 @@ class TheCodeHost(unittest.TestCase):
 
     def test_an_approval_whose_time_is_unknown_needs_a_confirmation_on_the_issue(self):
         confirmation = "a comment on the issue by a trusted author that quotes the link"
-        reviewer = next(line for line in text("skills/review-cases/ui-checks.md").splitlines() if line.startswith("6. **Design match**"))
+        reviewer = next(line for line in text("agents/reviewer.md").splitlines() if line.startswith("6. **Design match**"))
         self.assertIn("When `statusAdded` gives `unknown` for `design-approved`, nothing shows what the approval covered: a UI build from a "
                       "`Design:` line is then a must-fix unless the issue carries a confirmation of that link, which is " + confirmation, reviewer)
         work = text("skills/work-issue/supplied-design.md")
