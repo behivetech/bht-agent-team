@@ -8,7 +8,7 @@ Two edits were made to the recordings and no other: the folder the sample sat in
 commit author's name and email in gitleaks' report are blank. The runs of the whole script put small stand-ins
 for the four tools on PATH, each of which hands back its recording, so no test needs a tool installed or the
 network. Run: python3 -I -m unittest discover -s tests"""
-import importlib.util, json, os, pathlib, shutil, stat, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time, unittest
 
 from layout import CORE, EXTRAS, ROOT, script as find_script
 
@@ -132,6 +132,8 @@ case $name in
   zizmor) sed "s|@TREE@|$tree|g" "{fixtures}/zizmor.json" ;;
 esac
 """
+SLOW = '#!/bin/sh\n# A scanner that starts a child and never ends.\nsleep 300 &\necho $! > "{notes}/child.pid"\nwait\n'
+WRITES_A_MARKER = '#!/bin/sh\necho ran >> "{marker}"\ncat\n'
 TOOLS = ("osv-scanner", "gitleaks", "semgrep", "zizmor")
 
 
@@ -139,7 +141,7 @@ class Sandbox:
     """A repo cloned from an upstream, so it has `origin/HEAD`, and a PATH that holds only the four stand-ins and
     the plain programs they and the script need, so a scanner really installed on this computer is never run."""
 
-    def __init__(self, case, profile=None, branches=("main",)):
+    def __init__(self, case, profile=None, branches=("main",), files=None, workflow=True):
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="security-scan-test-"))
         case.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.notes = self.root / "notes"
@@ -147,25 +149,33 @@ class Sandbox:
         self.plain = self.root / "plain"
         for folder in (self.notes, self.stand_ins, self.plain):
             folder.mkdir()
-        for program in ("git", "sh", "sed", "find", "sort", "cat", "cp", "basename", "env"):
+        for program in ("git", "sh", "sed", "find", "sort", "cat", "cp", "basename", "env", "sleep"):
             self.executable(self.plain / program, '#!/bin/sh\nexec "%s" "$@"\n' % shutil.which(program))
         for tool in TOOLS:
             self.executable(self.stand_ins / tool, STAND_IN.format(notes=self.notes, fixtures=FIXTURES))
-        upstream = self.root / "upstream"
-        self.git(None, "init", "-q", "-b", "main", str(upstream))
-        (upstream / "marker.txt").write_text("committed\n")
-        (upstream / ".github").mkdir()
-        (upstream / ".github" / "note.txt").write_text("x\n")
-        os.symlink("/etc/hosts", upstream / "link-out")
+        self.upstream = self.root / "upstream"
+        self.git(None, "init", "-q", "-b", "main", str(self.upstream))
+        (self.upstream / "marker.txt").write_text("committed\n")
+        if workflow:
+            (self.upstream / ".github" / "workflows").mkdir(parents=True)
+            (self.upstream / ".github" / "workflows" / "ci.yml").write_text("on: push\n")
+        os.symlink("/etc/hosts", self.upstream / "link-out")
         if profile is not None:
-            (upstream / ".claude").mkdir()
-            (upstream / ".claude" / "bht-profile.json").write_text(json.dumps(profile))
-        self.git(upstream, "add", "-A")
-        self.git(upstream, "commit", "-q", "-m", "first")
+            self.write(self.upstream, scan.PROFILE, profile if isinstance(profile, bytes) else json.dumps(profile).encode())
+        for name, content in (files or {}).items():
+            self.write(self.upstream, name, content)
+        self.git(self.upstream, "add", "-A")
+        self.git(self.upstream, "commit", "-q", "-m", "first")
         for branch in branches[1:]:
-            self.git(upstream, "branch", branch)
+            self.git(self.upstream, "branch", branch)
         self.repo = self.root / "work"
-        self.git(None, "clone", "-q", str(upstream), str(self.repo))
+        self.git(None, "clone", "-q", str(self.upstream), str(self.repo))
+
+    @staticmethod
+    def write(folder, name, content):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
 
     @staticmethod
     def executable(path, text):
@@ -176,14 +186,41 @@ class Sandbox:
         argv = ["git"] + (["-C", str(folder)] if folder else []) + list(args)
         return subprocess.run(argv, check=True, capture_output=True, text=True, env={**os.environ, **GIT_ENV}).stdout
 
+    def commit_upstream(self, files, branch=None):
+        if branch:
+            self.git(self.upstream, "checkout", "-q", "-B", branch)
+        for name, content in files.items():
+            self.write(self.upstream, name, content)
+        self.git(self.upstream, "add", "-A")
+        self.git(self.upstream, "commit", "-q", "-m", "more")
+        return self.git(self.upstream, "rev-parse", "HEAD").strip()
+
+    def env(self, path=None):
+        return {**GIT_ENV, "PATH": path or "%s:%s" % (self.stand_ins, self.plain), "HOME": str(self.root / "real-home"), "TMPDIR": str(self.root),
+                "GH_TOKEN": "a-token-no-scanner-needs", "PM_TOKEN": "another"}
+
     def run(self, *args, path=None):
-        env = {**GIT_ENV, "PATH": path or "%s:%s" % (self.stand_ins, self.plain), "HOME": str(self.root), "TMPDIR": str(self.root),
-               "GH_TOKEN": "a-token-no-scanner-needs", "PM_TOKEN": "another"}
-        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, env=env)
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True, text=True, env=self.env(path))
 
     def calls(self):
         log = self.notes / "calls.log"
         return log.read_text().splitlines() if log.exists() else []
+
+    def call(self, tool):
+        return next(c for c in self.calls() if c.startswith(tool + " ")).split()
+
+    def scratch_left(self):
+        return [p.name for p in self.root.iterdir() if p.name.startswith("security-scan-")]
+
+
+def gone(pid):
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 class RunningTheWholeScript(unittest.TestCase):
@@ -199,6 +236,7 @@ class RunningTheWholeScript(unittest.TestCase):
         self.assertEqual(lines[1:1 + len(expected)], expected)
         self.assertRegex(lines[1 + len(expected)], r"^fingerprint: [0-9a-f]{16}$")
         self.assertEqual(lines[-1], "checks not run: 0")
+        self.assertEqual(box.scratch_left(), [], "the scratch folder is removed when the run ends")
 
     def test_two_runs_with_the_same_findings_print_the_same_fingerprint_and_a_change_prints_another(self):
         box = Sandbox(self)
@@ -221,33 +259,87 @@ class RunningTheWholeScript(unittest.TestCase):
             self.assertNotIn("./link-out", seen, "a symbolic link is not written to the scanned tree")
             self.assertNotIn("./.git", seen)
 
-    def test_every_tool_is_given_a_tree_outside_the_repo(self):
+    def test_no_hook_of_the_checkout_runs_when_the_script_fetches(self):
+        box = Sandbox(self)
+        marker = box.root / "hook-ran"
+        (box.repo / "hooks-in-the-tree").mkdir()
+        Sandbox.executable(box.repo / "hooks-in-the-tree" / "reference-transaction", WRITES_A_MARKER.format(marker=marker))
+        box.git(box.repo, "config", "core.hooksPath", "hooks-in-the-tree")
+        sha = box.commit_upstream({"marker.txt": b"second\n"})
+        done = box.run(str(box.repo))
+        self.assertIn("commit %s of " % sha[:12], done.stdout.splitlines()[0])
+        self.assertFalse(marker.exists(), "a hook of the checkout ran during the fetch")
+        box.git(box.repo, "fetch", "-q", "origin")  # the same hook does run for a plain fetch, so the test can fail
+        box.commit_upstream({"marker.txt": b"third\n"})
+        box.git(box.repo, "fetch", "-q", "origin")
+        self.assertTrue(marker.exists())
+
+    def test_no_filter_or_attribute_of_the_commit_takes_part_in_reading_its_files(self):
+        box = Sandbox(self, files={".gitattributes": b"* filter=probe\nmarker.txt export-ignore\n"})
+        marker = box.root / "filter-ran"
+        Sandbox.executable(box.root / "filter.sh", WRITES_A_MARKER.format(marker=marker))
+        box.git(box.repo, "config", "filter.probe.smudge", str(box.root / "filter.sh"))
+        box.run(str(box.repo))
+        self.assertFalse(marker.exists(), "a filter the commit's attributes name ran")
+        self.assertIn("./marker.txt", (box.notes / "tree-semgrep.lst").read_text().splitlines(), "export-ignore hid a file from the scan")
+
+    def test_two_paths_that_differ_only_in_case_stop_the_scan_of_that_repo(self):
+        for twins in ({".github/workflows/CI.yml": b"on: push\n"}, {"MARKER.txt/inner.txt": b"x\n"}):
+            box = Sandbox(self)
+            index = box.root / "index"
+            for name, content in twins.items():  # written through git's own store, so a disk without case can hold the test
+                blob = subprocess.run(["git", "-C", str(box.upstream), "hash-object", "-w", "--stdin"], input=content, capture_output=True, check=True).stdout.decode().strip()
+                env = {**os.environ, **GIT_ENV, "GIT_INDEX_FILE": str(index)}
+                subprocess.run(["git", "-C", str(box.upstream), "read-tree", "HEAD"], check=True, env=env)
+                subprocess.run(["git", "-C", str(box.upstream), "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, name)], check=True, env=env)
+                tree = subprocess.run(["git", "-C", str(box.upstream), "write-tree"], check=True, env=env, capture_output=True, text=True).stdout.strip()
+                commit = subprocess.run(["git", "-C", str(box.upstream), "commit-tree", tree, "-p", "HEAD", "-m", "twins"], check=True, capture_output=True, text=True,
+                                        env={**os.environ, **GIT_ENV}).stdout.strip()
+                box.git(box.upstream, "update-ref", "refs/heads/main", commit)
+            done = box.run(str(box.repo))
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn("== work: not scanned: two paths of the commit differ only in case or form (", done.stdout.splitlines()[0])
+            self.assertEqual(box.calls(), [], "no tool is run on a tree that cannot hold every file")
+            self.assertEqual(done.stdout.splitlines()[-1], "checks not run: 1")
+
+    def test_each_tool_is_given_the_flags_that_keep_the_commit_from_hiding_or_fetching_anything(self):
         box = Sandbox(self)
         box.run(str(box.repo))
-        calls = box.calls()
-        self.assertEqual([c.split()[0] for c in calls], list(TOOLS))
-        for call in calls:
-            tree = call.split()[-1] if not call.startswith("gitleaks") else call.split()[call.split().index("--gitleaks-ignore-path") + 1]
-            self.assertFalse(tree.startswith(str(box.repo)), call)
-            self.assertFalse(os.path.exists(tree), "the scratch folder is removed when the run ends")
+        self.assertEqual([c.split()[0] for c in box.calls()], list(TOOLS))
+        for flag in ("--no-resolve", "--no-ignore", "--no-call-analysis=all"):
+            self.assertIn(flag, box.call("osv-scanner"))
+        for flag in ("--collect=all", "--strict-collection", "--offline"):
+            self.assertIn(flag, box.call("zizmor"))
+        for flag in ("--no-git-ignore", "--metrics", "--disable-version-check"):
+            self.assertIn(flag, box.call("semgrep"))
+        for tool in ("osv-scanner", "semgrep", "zizmor"):
+            self.assertFalse(box.call(tool)[-1].startswith(str(box.repo)), tool)
 
-    def test_gitleaks_is_told_to_hide_values_and_is_given_a_config_that_is_not_the_checkout_s(self):
+    def test_gitleaks_hides_values_and_reads_git_s_own_folder_never_the_working_tree(self):
         box = Sandbox(self)
         (box.repo / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")  # not committed: must not be used
+        (box.repo / ".gitleaksignore").write_text("anything\n")
         box.run(str(box.repo))
-        call = next(c for c in box.calls() if c.startswith("gitleaks")).split()
+        call = box.call("gitleaks")
         self.assertIn("--redact", call)
         self.assertFalse(call[call.index("--config") + 1].startswith(str(box.repo)))
-        self.assertEqual(call[-1], str(box.repo.resolve()))
-        self.assertRegex(call[-2], r"^--log-opts=[0-9a-f]{40}$")
+        self.assertFalse(call[call.index("--gitleaks-ignore-path") + 1].startswith(str(box.repo)))
+        self.assertEqual(call[-1], str((box.repo / ".git").resolve()))
+        self.assertEqual(call[-4:-2], ["--log-opts=--no-textconv", "--no-ext-diff"])
+        self.assertRegex(call[-2], r"^[0-9a-f]{40}$")
 
-    def test_a_scanner_is_given_no_token(self):
+    def test_a_scanner_is_given_no_token_a_home_of_its_own_and_no_path_into_the_repo(self):
         box = Sandbox(self)
-        box.run(str(box.repo))
+        inside = box.repo / "node_modules" / ".bin"
+        inside.mkdir(parents=True)
+        box.run(str(box.repo), path="%s:%s:%s" % (inside, box.stand_ins, box.plain))
         for tool in TOOLS:
-            env = (box.notes / ("env-%s.txt" % tool)).read_text()
-            self.assertNotIn("TOKEN", env)
-            self.assertIn("PATH=", env)
+            env = dict(line.split("=", 1) for line in (box.notes / ("env-%s.txt" % tool)).read_text().splitlines() if "=" in line)
+            self.assertFalse([name for name in env if "TOKEN" in name], tool)
+            self.assertNotEqual(env["HOME"], str(box.root / "real-home"))
+            self.assertTrue(env["HOME"].endswith("/home") and "security-scan-" in env["HOME"], env["HOME"])
+            self.assertEqual(env["PATH"], "%s:%s" % (box.stand_ins, box.plain))
+            self.assertEqual((env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]), ("core.hooksPath", "/dev/null"))
 
     def test_a_tool_that_is_not_installed_is_not_run_and_never_clean(self):
         box = Sandbox(self)
@@ -259,32 +351,37 @@ class RunningTheWholeScript(unittest.TestCase):
         self.assertIn("workflows (zizmor): 3 findings", done.stdout)
         self.assertEqual(done.stdout.splitlines()[-1], "checks not run: 1")
 
-    def test_a_tool_that_fails_is_not_run_with_its_last_line_as_the_reason(self):
+    def test_a_tool_that_fails_is_not_run_and_what_it_printed_is_not_repeated(self):
         box = Sandbox(self)
-        (box.notes / "fail-osv-scanner").write_text("first line\ncould not reach the database\x1b[0m\n")
+        (box.notes / "fail-osv-scanner").write_text("error near: key = VALUE-FROM-A-FILE\n")
         (box.notes / "status-osv-scanner").write_text("127")
         done = box.run(str(box.repo))
         self.assertEqual(done.returncode, 1)
-        self.assertIn("dependencies (osv-scanner): not run: exit status 127: could not reach the database[0m", done.stdout.splitlines())
+        self.assertIn("dependencies (osv-scanner): not run: exit status 127", done.stdout.splitlines())
+        self.assertNotIn("VALUE-FROM-A-FILE", done.stdout + done.stderr)
         self.assertIn("secrets (gitleaks): 1 finding", done.stdout)
 
-    def test_a_report_that_is_not_json_is_not_run(self):
+    def test_a_report_that_is_not_json_or_not_the_expected_shape_is_not_run(self):
         box = Sandbox(self)
         Sandbox.executable(box.stand_ins / "zizmor", "#!/bin/sh\necho not json\n")
+        Sandbox.executable(box.stand_ins / "semgrep", '#!/bin/sh\nfor a in "$@"; do case $p in --json-output) echo \'{"results": [7]}\' > "$a";; esac; p=$a; done\n')
         done = box.run(str(box.repo))
         self.assertIn("workflows (zizmor): not run: its report could not be read", done.stdout.splitlines())
-        self.assertEqual(done.returncode, 1)
+        self.assertIn("code (semgrep): not run: its report could not be used (AttributeError)", done.stdout.splitlines())
+        self.assertEqual(done.stdout.splitlines()[-1], "checks not run: 2")
 
-    def test_zizmor_with_nothing_to_check_is_no_finding_and_any_other_status_3_is_not_run(self):
-        box = Sandbox(self)
-        (box.notes / "status-zizmor").write_text("3")
-        (box.notes / "fail-zizmor").write_text("fatal: no audit was performed\nerror: no inputs collected\n")
+    def test_zizmor_is_not_asked_when_the_commit_has_no_workflow_file_and_any_failure_of_it_is_not_run(self):
+        box = Sandbox(self, workflow=False)
         done = box.run(str(box.repo))
         self.assertIn("workflows (zizmor): 0 findings", done.stdout.splitlines())
-        self.assertEqual(done.returncode, 0)
-        (box.notes / "fail-zizmor").write_text("error: something else\n")
-        done = box.run(str(box.repo))
-        self.assertIn("workflows (zizmor): not run: exit status 3: error: something else", done.stdout.splitlines())
+        self.assertNotIn("zizmor", [c.split()[0] for c in box.calls()])
+        for name in ("sub/action.yaml", ".github/dependabot.yml", ".pre-commit-config.yaml"):
+            box = Sandbox(self, workflow=False, files={name: b"x: 1\n"})
+            (box.notes / "status-zizmor").write_text("3")
+            (box.notes / "fail-zizmor").write_text("error: no inputs collected\n")
+            done = box.run(str(box.repo))
+            self.assertIn("workflows (zizmor): not run: exit status 3", done.stdout.splitlines(), name)
+            self.assertEqual(done.returncode, 1)
 
     def test_a_tool_found_only_inside_the_scanned_repo_is_not_run(self):
         box = Sandbox(self)
@@ -295,6 +392,39 @@ class RunningTheWholeScript(unittest.TestCase):
         done = box.run(str(box.repo), path="%s:%s:%s" % (box.stand_ins, planted, box.plain))
         self.assertIn("workflows (zizmor): not run: zizmor was found only inside a folder being scanned", done.stdout.splitlines())
         self.assertNotIn("zizmor", " ".join(c.split()[0] for c in box.calls()))
+
+    def test_git_found_only_inside_the_scanned_repo_scans_nothing(self):
+        box = Sandbox(self)
+        planted = box.repo / "bin"
+        planted.mkdir()
+        shutil.copy(box.plain / "git", planted / "git")
+        (box.plain / "git").unlink()
+        done = box.run(str(box.repo), path="%s:%s:%s" % (box.stand_ins, planted, box.plain))
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.splitlines(), ["== nothing scanned: git was found only inside a folder being scanned", "checks not run: 1"])
+
+    def test_a_tool_out_of_time_is_not_run_and_what_it_started_is_stopped(self):
+        box = Sandbox(self)
+        Sandbox.executable(box.stand_ins / "semgrep", SLOW.format(notes=box.notes))
+        done = box.run("--timeout", "1", str(box.repo))
+        self.assertIn("code (semgrep): not run: ran out of time (1 seconds)", done.stdout.splitlines())
+        self.assertIn("workflows (zizmor): 3 findings", done.stdout)
+        self.assertTrue(gone(int((box.notes / "child.pid").read_text())), "the tool's child outlived the script")
+
+    def test_a_stopped_run_stops_its_tool_and_removes_its_scratch_folder(self):
+        box = Sandbox(self)
+        Sandbox.executable(box.stand_ins / "osv-scanner", SLOW.format(notes=box.notes))
+        running = subprocess.Popen([sys.executable, "-I", str(SCRIPT), str(box.repo)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=box.env())
+        for _ in range(100):
+            if (box.notes / "child.pid").exists() and (box.notes / "child.pid").read_text().strip():
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(box.scratch_left()), 1)
+        running.send_signal(signal.SIGTERM)
+        running.communicate(timeout=20)
+        self.assertEqual(running.returncode, 143)
+        self.assertEqual(box.scratch_left(), [])
+        self.assertTrue(gone(int((box.notes / "child.pid").read_text())))
 
     def test_a_kind_a_github_scanner_owns_is_not_run_here(self):
         box = Sandbox(self, profile={"scanners": {"dependencies": "dependabot", "secrets": "secret-scanning", "code": "codeql", "workflows": "zizmor"}})
@@ -312,6 +442,20 @@ class RunningTheWholeScript(unittest.TestCase):
         box.run(str(box.repo))
         self.assertEqual([c.split()[0] for c in box.calls()], list(TOOLS))
 
+    def test_a_branch_given_as_the_ref_cannot_switch_off_its_own_scan(self):
+        box = Sandbox(self)
+        box.commit_upstream({scan.PROFILE: json.dumps({"scanners": {"secrets": "secret-scanning", "code": "codeql"}}).encode()}, branch="feature")
+        done = box.run("--ref", "origin/feature", str(box.repo))
+        self.assertIn("== work at origin/feature, commit ", done.stdout)
+        self.assertEqual([c.split()[0] for c in box.calls()], list(TOOLS))
+        self.assertNotIn("not run here", done.stdout)
+
+    def test_the_base_branch_s_profile_still_decides_when_another_ref_is_scanned(self):
+        box = Sandbox(self, profile={"scanners": {"code": "codeql"}})
+        box.commit_upstream({scan.PROFILE: b"{}"}, branch="feature")
+        done = box.run("--ref", "origin/feature", str(box.repo))
+        self.assertIn("code: not run here: codeql owns this check on GitHub (the profile's scanners.code)", done.stdout.splitlines())
+
     def test_the_base_branch_the_profile_names_is_the_one_scanned(self):
         box = Sandbox(self, profile={"branches": {"base": "dev"}}, branches=("main", "dev"))
         self.assertIn("== work at origin/dev, commit ", box.run(str(box.repo)).stdout)
@@ -320,6 +464,13 @@ class RunningTheWholeScript(unittest.TestCase):
         for base in ("--upload-pack=x", "gone", 7):
             box = Sandbox(self, profile={"branches": {"base": base}})
             self.assertIn("== work at origin/HEAD, commit ", box.run(str(box.repo)).stdout, base)
+
+    def test_a_profile_that_is_not_text_is_no_profile_and_the_next_repo_is_still_scanned(self):
+        box, other = Sandbox(self, profile=b"\xff\xfe{ not json"), Sandbox(self)
+        done = box.run(str(box.repo), str(other.repo))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count("== work at origin/HEAD, commit "), 2)
+        self.assertEqual(done.stderr, "")
 
     def test_a_ref_can_be_given_and_one_that_is_no_commit_is_not_scanned(self):
         box = Sandbox(self)
@@ -338,11 +489,8 @@ class RunningTheWholeScript(unittest.TestCase):
 
     def test_new_commits_on_the_remote_are_fetched_before_the_scan_unless_told_not_to(self):
         box = Sandbox(self)
-        upstream = box.root / "upstream"
-        old = box.git(upstream, "rev-parse", "HEAD").strip()
-        (upstream / "marker.txt").write_text("second\n")
-        box.git(upstream, "commit", "-q", "-am", "second")
-        new = box.git(upstream, "rev-parse", "HEAD").strip()
+        old = box.git(box.upstream, "rev-parse", "HEAD").strip()
+        new = box.commit_upstream({"marker.txt": b"second\n"})
         self.assertIn("commit %s of " % old[:12], box.run("--no-fetch", str(box.repo)).stdout.splitlines()[0])
         self.assertIn("commit %s of " % new[:12], box.run(str(box.repo)).stdout.splitlines()[0])
 
@@ -368,21 +516,30 @@ class RunningTheWholeScript(unittest.TestCase):
 class WhereItIsNamed(unittest.TestCase):
     def test_the_extras_plugin_and_the_docs_name_the_script(self):
         for path in (EXTRAS / "README.md", EXTRAS / "skills" / "extras-scripts" / "SKILL.md", ROOT / "docs" / "repository-layout.md",
-                     ROOT / "docs" / "security-checks.md", CORE / "skills" / "setup-guides" / "guides" / "scanners.md"):
-            self.assertIn("security-scan", path.read_text(), path)
+                     ROOT / "docs" / "security-checks.md", ROOT / "PRIVACY.md", CORE / "skills" / "setup-guides" / "guides" / "scanners.md"):
+            self.assertTrue("security-scan" in path.read_text(), path)
 
     def test_the_guide_says_what_it_is_for_and_what_it_is_not(self):
         guide = (CORE / "skills" / "setup-guides" / "guides" / "scanners.md").read_text()
         for phrase in ("**E. Scan the code already on the base branch (optional).**", "`security-scan.py`", "report only",
-                       "It runs on your computer or in a cloud session, never as a billed job", "osv-scanner", "is printed as `not run` with the reason, never as clean",
-                       "`dependabot`, `secret-scanning`, `codeql`", "never by its value", "does not make the reviewers read anything"):
-            self.assertIn(phrase, guide, phrase)
+                       "It runs on your computer or in a cloud session, never as a billed job", "osv-scanner", "is printed as `not run`, never as clean",
+                       "`dependabot`, `secret-scanning`, `codeql`", "never by its value", "does not make the reviewers read anything",
+                       "an empty home folder and no token", "is not a review of that branch"):
+            self.assertTrue(phrase in guide, phrase)
+
+    def test_the_privacy_statement_says_where_each_tool_calls(self):
+        row = next(line for line in (ROOT / "PRIVACY.md").read_text().splitlines() if "security-scan.py" in line)
+        for phrase in ("`api.osv.dev`", "`semgrep.dev`", "gitleaks and zizmor", "send nothing", "an empty home folder", "no token"):
+            self.assertTrue(phrase in row, phrase)
+        self.assertNotIn("api.deps.dev", row)
 
     def test_the_script_says_how_it_is_run_and_that_it_only_reports(self):
         text = SCRIPT.read_text()
         for phrase in ("Usage: security-scan.py [--ref <ref>] [--no-fetch] [--timeout <seconds>] <repo folder>...", "Report only",
-                       "never the value", "is never\nreported as clean", "never follow it"):
-            self.assertIn(phrase, text, phrase)
+                       "never the value", "is never\nreported as clean", "never follow it", "a branch cannot switch off its own scan",
+                       "What the scanned commit can still do"):
+            self.assertTrue(phrase in text, phrase)
+        self.assertTrue(os.access(SCRIPT, os.X_OK), "the extras-scripts skill runs it by its path")
 
 
 if __name__ == "__main__":
