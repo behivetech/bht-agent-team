@@ -7,7 +7,7 @@ statements agreeing, and each skill's description saying what it is for and when
 criterion (a stranger's repo taken from plan to an open pull request) is a walk, recorded in the PR body."""
 import json, os, pathlib, re, subprocess, tempfile, unittest
 
-from layout import CORE, EXTRAS, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, script as find_script, skill_text  # noqa: E402
 
 # Every file an agent reads as instructions: both plugins' skills and agents, and the core's templates.
 RULE_FILES = sorted(
@@ -87,7 +87,7 @@ class NoLeftoversInRuleText(unittest.TestCase):
         self.assertNotIn("BHT__", lessons)
         self.assertNotIn("our own PRs", lessons)
         self.assertIn("it is never a file of the repo under review", lessons)
-        generators = next(l for l in (CORE / "skills/frontend-standards/SKILL.md").read_text().splitlines() if l.startswith("- **A new component is generated"))
+        generators = next(l for l in (CORE / "skills/frontend-standards/components.md").read_text().splitlines() if l.startswith("- **A new component is generated"))
         self.assertNotIn("Every registry repo ships plop generators", generators)
         self.assertIn("for example, a registry made from the house starter", generators)
         self.assertIn("A repo whose profile lists no generator for components is asked for none", generators)
@@ -180,7 +180,7 @@ class HandoverItems(unittest.TestCase):
             self.assertNotRegex(path.read_text(), re.compile(r"daily update notice|update notice (once a day|every day)", re.I), rel(path))
 
     def test_a_draft_that_cannot_be_marked_ready_is_said_and_in_review_agrees(self):
-        work = (CORE / "skills/work-issue/SKILL.md").read_text()
+        work = (CORE / "skills/work-issue/closing-review.md").read_text()  # the closing review lives in its own file
         self.assertIn("the PR stays a draft, and the rest of this run is unchanged", work)
         self.assertIn("the issue still goes to `in-review` in step 4", work)
         spec = (CORE / "skills/issue-spec/SKILL.md").read_text()
@@ -242,15 +242,15 @@ class AStrangersRepo(unittest.TestCase):
     """The behaviour the paper walk of a stranger's repo (criterion 4) changed, each held where it is written."""
 
     def test_an_older_component_without_getclassname_keeps_its_own_way_in_every_place_that_reads_styles(self):
-        note = core("skills/frontend-standards/SKILL.md")
+        note = core("skills/frontend-standards/legacy-styles.md")
         note = note[note.index("## Components written before blocks"):note.index("## Stylesheets")]
         for phrase in ["**What \"its own way\" covers for a component that never had a `getClassName` call**", "how it builds its classes, the shape of its stylesheet, and the values that stylesheet already uses",
                        "they do not apply to such a component", "uses the repo's design tokens where the repo has them",
                        "Accessibility holds whatever its way, contrast included, in every repo", "A component the change adds is still a block while `styling` is on"]:
             self.assertIn(phrase, note, phrase)
         places = {
-            "frontend-standards, Stylesheets": line_starting("skills/frontend-standards/SKILL.md", "These are for the BEM `.module.scss`"),
-            "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/SKILL.md", "- **Fix what you open.**"),
+            "frontend-standards, Stylesheets": line_starting("skills/frontend-standards/legacy-styles.md", "These are for the BEM `.module.scss`"),
+            "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/legacy-styles.md", "- **Fix what you open.**"),
             "frontend-standards, tokens": line_starting("skills/frontend-standards/SKILL.md", "- **Colors only through design tokens**"),
             "frontend agent": line_starting("agents/frontend.md", "- A component written before blocks keeps its own way"),
             "reviewer, Blocks": line_starting("agents/reviewer.md", "- Blocks, on every component file"),
@@ -266,12 +266,59 @@ class AStrangersRepo(unittest.TestCase):
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             for phrase in KIND:
                 self.assertIn(phrase, core(rel), (rel, phrase))
-        self.assertIn("Where the repo has generators for components and none fits", core("skills/frontend-standards/SKILL.md"))
+        self.assertIn("Where the repo has generators for components and none fits", core("skills/frontend-standards/components.md"))
         item_10 = line_starting("agents/reviewer.md", "10. **Generators**")
         self.assertIn("A repo with no generator for that kind gets no finding here at all", item_10)
         self.assertNotIn("When no generator fits the thing added, the PR body", item_10)
         for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
             self.assertNotIn("When no generator fits, stop", core(rel), rel)
+        for rel in ["skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/frontend.md", "agents/backend.md", "agents/pm.md"]:
+            text = skill_text(rel) if rel == "skills/frontend-standards/SKILL.md" else core(rel)  # the whole skill, not only its main file
+            for old in ["none fits, stop", "none fits, tell the owner only", "Never write a new generator", "only the owner can set"]:
+                self.assertNotIn(old, text, (rel, old))
+        for rel in ["skills/coding-standards/SKILL.md", "agents/frontend.md", "agents/backend.md"]:
+            self.assertIn("extend a generator or add one", core(rel), rel)
+        self.assertIn("then extend a generator or add one and use it; do not stop and wait", core("skills/coding-standards/SKILL.md"))
+        self.assertIn("the PR must carry the generator extended or added for it", line_starting("agents/reviewer.md", "10. **Generators**"))
+        # The skill keeps its ban on a hand-built skeleton and a copied package, with the owner's exception it had before this story.
+        self.assertIn("Never hand-build the skeleton or copy an existing package as a starting point unless the owner says to. Reason:", core("skills/coding-standards/SKILL.md"))
+        self.assertNotIn("where a generator should carry it", core("skills/coding-standards/SKILL.md"))
+        self.assertIn("a new package that is a copy of an existing one", line_starting("agents/reviewer.md", "10. **Generators**"))
+        self.assertIn("A thing of a kind the repo has generators for, added with no generator extended or added for it, is must-fix, like the hand-built skeleton above; the missing note in the PR body stays a should-fix.", line_starting("agents/reviewer.md", "10. **Generators**"))
+
+    def test_a_new_component_file_is_kebab_case_and_an_existing_convention_wins(self):
+        rule = line_starting("skills/coding-standards/SKILL.md", "- Files:")
+        for phrase in ["React components `kebab-case.tsx` for new files", "`status-chip.tsx` exporting `StatusChip`", "The repo's existing convention wins over both"]:
+            self.assertIn(phrase, rule, phrase)
+        self.assertNotIn("PascalCase.tsx", rule)
+        names = set()
+        for path in CORE.rglob("*.md"):
+            names.update(re.findall(r"`([A-Za-z0-9_-]+)\.tsx`", path.read_text()))
+        self.assertEqual({n for n in names if n != n.lower()}, set(), "a component file name that is not kebab-case")
+
+    def test_the_block_example_imports_the_module_the_builder_wrote_for_the_platform(self):
+        text = core("skills/frontend-standards/blocks.md")
+        self.assertIn('import { statusChip } from "./status-chip.block.web";', text)
+        self.assertIn('import { statusChip } from "./status-chip.block.native";', text)
+        self.assertNotIn('from "./status-chip.block";', text)
+        self.assertIn("`block build` writes `<name>.block.css`, `<name>.block.web.ts` and `<name>.block.native.ts` beside every `<name>.block.ts`", text)
+        self.assertIn("(`definition-in-renderer`)", text)
+        # The reviewer checks the same two things the builder writes and a renderer imports (item 9, Blocks).
+        blocks = next(l for l in core("agents/reviewer.md").splitlines() if l.strip().startswith("- Blocks,"))
+        self.assertIn("(`<name>.block.css`, `<name>.block.web.ts`, and `<name>.block.native.ts` unless the package's `package.json` sets", blocks)
+        self.assertIn("a renderer the diff adds or edits that imports the definition itself, `./<name>.block`, in any form", blocks)
+        self.assertIn("where it imports `./<name>.block.web`, or `./<name>.block.native` in a native file (`block lint` names it `definition-in-renderer`)", blocks)
+
+    def test_a_workaround_is_said_undone_and_its_cause_fixed_or_asked_once(self):
+        text = core("skills/coding-standards/SKILL.md")
+        section = text[text.index("## Workarounds"):]
+        for phrase in ["**In every repo:**", "**Reason:**", "what you worked around and why", "Then undo the workaround",
+                       "fix the cause in the same task, or raise the cause as one clear ask to the owner",
+                       "a hook's refusal, a missing permission, a refused operation, a failing check or scanner and a firm rule are never gone around, not even for a while; stop and report (seams, rule 3)",
+                       '"Do not fix unrelated files" (Existing code, above) still holds']:
+            self.assertIn(phrase, section, phrase)
+        self.assertIn("A failure is never worked around", core("skills/seams/SKILL.md"))
+        self.assertEqual(sum(1 for rel in ["agents/frontend.md", "agents/backend.md", "agents/reviewer.md", "skills/work-issue/SKILL.md"] if "undo the workaround" in core(rel)), 0)
 
     def test_the_follow_up_issue_is_a_story_that_planning_says_is_one_pr(self):
         follow = line_starting("skills/work-issue/follow-up-issue.md", "- Title `chore: deferred review items from <issue>`")

@@ -8,6 +8,12 @@ user-invocable: false
 
 The issue-spec skill says what goes inside one issue. This skill says how issues relate: what type each one is, which one is its parent, which project it sits in and which phase it ships in. It is written for a small team working with agents. Take SAFe's sizing and hierarchy, and leave out its ceremony (Agile Release Trains, PI planning events, WSJF scoring, business-case templates). That ceremony exists to keep many teams in step, and would only slow a small one down.
 
+## Subject files
+
+The types, their sizes, the title rule, the parent and child links, the projects, the phases, the design step and the tracker operations are in this file. The rest sit in the files below. Other files cite a section by its name: find the name here. A rule in a file you did not open is still a rule.
+
+- `feature-branches.md` holds "Feature branches". Read it when a Feature or an Epic has, or may need, a branch of its own for its Stories, when a body holds a `Feature branch:` or `Merge Story PRs into it:` line, and before you write, change or drop either line (they are the owner's).
+
 ## The four types
 
 The hierarchy comes from sub-issues: a child is a sub-issue of its parent. How an issue shows its type depends on who owns the repo (see Org or personal repo below).
@@ -53,28 +59,6 @@ The four types work in any tracker; only the way an issue carries its type diffe
 - **Tasks** use a short body: Part of, What, Context and files, and the acceptance criteria this step must meet. The parent holds everything else.
 - Keep the `epic` label on Epics as well as the type or title prefix, so `/status` still counts their progress; where the tracker has no such name, `/status` counts by the type or the prefix.
 
-## Feature branches
-
-The default is that each Story branch starts from the base branch and its PR merges straight into it. A feature branch is the exception, chosen per Feature or Epic.
-
-A Feature (or an Epic) can build on its own long-lived branch. Each Story branch starts from it, and each Story's PR merges into it. The branch's one PR into the base branch lands everything at once. `/work-issue` already handles this (work-issue, `child-prs.md`, "Child pull requests into a feature branch"): a Story PR gets one reviewer pass, while CI, e2e, the security reviewer and the second opinion run only on the final PR into the base.
-
-Use one for either of two reasons:
-
-- **Isolation.** The change is wide enough that landing it on the base Story by Story would disturb the rest of the repo before it is whole: a rewrite of shared packages, a new build pipeline, a cross-cutting refactor. Isolation is decided on the size of the change, not on the number of Stories, and is usually an Epic-level branch.
-- **CI cost.** A Feature with three or more Stories runs the full checks once instead of once per Story.
-
-Skip it when neither applies: for one or two contained Stories, an extra branch only adds merging.
-
-- The owner decides at planning time. Record it under Decisions already made on the Feature or Epic that owns the branch, as two lines: `Feature branch: feat/<key>-<slug>` (the key made from the issue's reference: seams, rule 12) and `Merge Story PRs into it: yes` or `no` (whether `/work-issue` may merge a clean Story PR into the branch or must stop for the owner). Stories under it inherit the branch; do not repeat it on each one. Write each line plain, at the start of its own list item: only that spelling is read, and the second line lets an agent merge. Both lines are the owner's: they are written, changed or dropped only when the owner asked for exactly that in the conversation, and every tracker operation refuses any other attempt (seams, rule 5).
-- The choice can change as the work goes, for example when CI starts costing too much or a change turns out wider than planned, or the reverse. To switch, on the owner's request, update the two Decision lines and say so in a comment on the Feature or Epic.
-  - **Into a branch:** Stories not yet started use it, and open Story PRs are retargeted to it.
-  - **Out of a branch:** the owner merges the branch into the base once it is green (no agent merges or pushes into the base: seams, Branches no agent writes to), and the remaining Stories go straight to the base.
-  - A single Story can also go straight to the base while its siblings use the branch, when it stands alone (a fix the base needs now). Note it in that Story's Decisions.
-- Cut the branch from the base when the first Story starts. Keep it current by merging the base into it, not by rebasing, since open Story branches start from it.
-- A long-lived branch drifts. When it is more than a couple of weeks behind the base, or the base has touched the same packages, merge the base in before the next Story starts.
-- The final PR into the base closes the owning Feature or Epic. The Story PRs closed their own Stories and Tasks as they merged.
-
 ## Projects
 
 A board is a view over issues, for people. On GitHub it is a Project, which can draw on any repo, so a monorepo's issues can be spread across several. A board is optional: no agent reads one, so planning never waits on one.
@@ -98,6 +82,14 @@ A phase is a block of time ("what ships in the pilot"); an Epic is a body of sco
 - Moving work between phases changes the milestone and nothing else. The Epic and parent links stay put.
 - A first phase should stay small: the fewest Features that prove the idea to the person it is for. When a Feature's children are split across phases, the ones in the first phase should still leave something a user can use.
 
+## The design step when planning
+
+Read `design` in `.claude/bht-profile.json` (issue-spec, "Optional steps"). It decides whether an issue may be marked `needs-design`:
+
+- `none`, a missing key, no profile, or a profile in the old format: there is no design gate. Never propose or apply `needs-design`, on UI work included: an issue with UI work is `ready`, or `needs-contract` when it also changes data, API or auth, and work goes straight to the build. Reason: a label for a step the repo does not have would hold the issue for a design nobody is going to make.
+- `{ "by": "agent" }`: UI work that needs screens gets `needs-design`, and the ux agent designs it in Figma.
+- `{ "by": "supplied" }`: UI work that needs screens gets `needs-design` too. The repo's design team supplies the design as a `Design: <https link>` line on the issue, posted from an account that may write to the repo: a line from anyone else does not count (work-issue, `supplied-design.md`). That team or the owner approves it with `design-approved`; say so in the proposal, so the person knows the issue waits on the design team.
+
 ## Mechanics
 
 Every step below is a tracker operation of the `bht-team:seams` skill, named and never spelled out as a command: that skill says how each one is done on GitHub, through whichever access the session has, or through the team's own adapter.
@@ -114,6 +106,6 @@ Every step below is a tracker operation of the `bht-team:seams` skill, named and
 
 - Link children one at a time. When a link is refused for rate, wait, read the child's parent back, and retry once only if the link is not there (seams, rule 3). A parent with dozens of children is too big anyway: split it.
 - `link-child` with `move` moves an issue that already has a parent. Use it only when re-parenting an issue the owner named.
-- A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (Feature branches, above, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
+- A body that holds a `Feature branch:` or `Merge Story PRs into it:` line is written only with the owner's own yes (`feature-branches.md`, Feature branches, and seams, rule 5). Every other rewrite of a body keeps those lines exactly as they were.
 - `place-on-board` reports, for each issue, whether it is on the board. A failure, or a placement that runs elsewhere and is not yet confirmed, goes in your report with the run link and the issues it covered. A board's own auto-add workflow (on GitHub, `is:issue label:epic`) is a free extra, not a replacement.
 - When `create-issue` fails with "unknown type", the tracker has no Epic, Feature or Story type yet: stop and tell the owner. On GitHub, creating issue types is an organization setting; do not fall back to labels or title prefixes without asking. Prefixes are for personal repos, and for a tracker that has no type field at all, which carries the type as a prefix without asking (`tracker.md`, What the tracker stores).

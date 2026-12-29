@@ -1,5 +1,7 @@
 # Upgrading a profile written by plugin 2.x
 
+Read this when the profile has `"version": 1` or no `version`.
+
 Plugin 2.x wrote profile version 1. A profile with `"version": 1`, or with no `version`, is upgraded here, in the setup conversation. It is never rejected and never rewritten without a yes. Until then no agent is blocked: an old profile is read at safe defaults with a one-line notice, as the guide says ("A profile in the old format").
 
 Read the repo first, as section 1 of `SKILL.md` says. Then, in this order:
@@ -8,7 +10,7 @@ Read the repo first, as section 1 of `SKILL.md` says. Then, in this order:
 2. Find a value for every new key as the second table says, and read the settings plugin 2.x kept in `CLAUDE.md` as the third table says.
 3. Propose from the repo, as section 1 of `SKILL.md` does, any other key the old profile lacks and the repo shows: a command with a script of its own, `branches.releasePrefix`, a generator.
 4. Ask what is still open: a question of section 3 only for a new key that neither the old profile, the repo nor `CLAUDE.md` answers (this rule replaces each question's own "asked when"), and the house style question of section 4.
-5. Show the upgrade and ask for one yes, as "Show it, then ask for one yes" says. This message stands in for sections 2 and 6 of `SKILL.md`. It also carries section 6's Node pin line when the repo has a `package.json` and no pin, or one below the team's Node, and the pin is written on the same yes.
+5. Show the upgrade and ask for one yes, as "Show it, then ask for one yes" says. This message stands in for sections 2 and 6 of `SKILL.md`. It also carries section 6's Node pin line (`write-profile.md`) when the repo has a `package.json` and no pin, or one below the team's Node, and the pin is written on the same yes.
 6. Add the profile, and every file the upgrade changes in `CLAUDE.md` or elsewhere, to the list of files setup wrote, and end with section 8 of `SKILL.md`: a branch, a commit of only those files and a pull request.
 
 ## Every version 1 key
@@ -43,7 +45,7 @@ Each key is kept, renamed or dropped. A kept value that version 2 no longer acce
 | New key | Value proposed |
 | --- | --- |
 | `packageManager` | From the lockfile. |
-| `commands.lintFile` | From the lint config and the installed linter, as section 1 of `SKILL.md` says. With no lint config, or no linter installed, the key is left out and the upgrade message says so. |
+| `commands.lintFile` | From the lint config and the installed linter, as `read-repo.md` says. With no lint config, or no linter installed, the key is left out and the upgrade message says so. |
 | `tracker`, `codeHost` | `github`: plugin 2.x ran on GitHub only. The `origin` remote is shown beside it when it says otherwise. |
 | `github` | The access the session has. |
 | `design` | From `## Design` in `CLAUDE.md`: `Figma: on` with a file link gives `by: agent` and `file`. Anything else gives `none`. |
@@ -107,7 +109,7 @@ Write this?
 ```
 
 - **Yes:** write the profile, in the form section 6 of `SKILL.md` gives, and remove the listed lines from `CLAUDE.md`. Then go on to section 7.
-  An upgrade always writes over an existing profile. Say before you write it that the lint-config guard will block the write (the profile is lint config to the guard, because the lint hook runs its command), and give the two ways through: the person sets `BHT_ALLOW_LINT_CONFIG=1` in the environment Claude Code starts from and restarts it, or they save the profile you showed themselves. Either way the new or changed profile must be merged on the base branch and fetched before the lint hook uses it: the hook now uses the profile as merged on the base branch and fetched locally (the remote's default branch, `refs/remotes/origin/HEAD`, or the base branch that profile names), so a new or changed `lintFile` takes effect only after the pull request is merged and `git fetch` has run, and until then it runs nothing and logs one line. A repo with no `origin/HEAD` needs `git remote set-head origin --auto` once. On a disk whose file names are not compared byte for byte (macOS and Windows defaults, APFS normalisation) with git's default ref files, someone who can push a branch named like the base branch but for case can replace the local `origin/main` once it is fetched and so choose the command's text; the hook catches the two names only while git still lists both. Migrating with `git refs migrate --ref-format=reftable` (git 2.46 or later; not with linked worktrees; tools on a library without reftable cannot open the repo) closes it and is optional. It also needs git 2.38 or later and does nothing in a submodule. The hook ties only the command's text to the base branch: the linter, its configuration and any program the command names inside the repo are the checked-out branch's, and in a repo's own copy of the team the hook scripts and `.claude/settings.json` are branch content too. It cannot stop someone who can write to the base branch, or to the local remote-tracking ref or tags (`git update-ref refs/remotes/origin/main ...` from a shell).
+  An upgrade always writes over an existing profile. Say before you write it that the lint-config guard will block the write (the profile is lint config to the guard, because the lint hook runs its command), and give the two ways through: the person sets `BHT_ALLOW_LINT_CONFIG=1` in the environment Claude Code starts from and restarts it, or they save the profile you showed themselves. What must happen before the lint hook uses the new profile, and what the hook cannot stop, are in `write-profile.md`, "A profile that exists: the lint-config guard": tell the person both as written there.
 - **No, or anything that is not a yes:** write nothing. The version 1 profile and `CLAUDE.md` stay as they are.
 
 The house style question (section 4 of `SKILL.md`) is asked during an upgrade too, before the upgrade is shown, with `adopt` as its default: plugin 2.x held every repo to the whole style, so adopting changes nothing, and the question is the person's first chance to keep their own conventions. A renamed value is carried as it is: `standards.a11y` keeps the level the old profile named and does not go back to the default.

@@ -8,7 +8,20 @@ user-invocable: false
 
 Every entry here is a defect that reached a second reviewer after the team's own reviewer had passed the pull request, in the agent team's own repository and the repos it was first used on. They are the checks the reviewer is demonstrably weakest at, and they apply to any repo. Run each one that applies to the diff, deliberately, before writing the review; do not rely on noticing them while reading.
 
-How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket. A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review. In any other repo the line goes into the handoff instead (work-issue, `follow-up-issue.md`, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it. Never a pull request or issue number: a number means nothing outside the repo it came from. A new heading only when no existing one fits. Never more than one line per lesson.
+How it grows: when a second opinion (Codex, Copilot, the security reviewer, or a bug found after merge) is confirmed, the fix PR adds one line under the matching heading here, in the same shape: the check, then the file it was found in, in brackets (`[file]`), or no bracket.
+- A bracketed file is one of the agent team's own files (its agents, skills and scripts), named so the case can be looked up; it is never a file of the repo under review.
+- In any other repo the line goes into the handoff instead (work-issue, `follow-up-issue.md`, Lessons lines), with that repo's file in the bracket, and the skill is changed only in the plugin's own repository: the maintainer who carries a lesson into it swaps the bracket for the agent team's own file, or drops it.
+- Never a pull request or issue number: a number means nothing outside the repo it came from.
+- A new heading only when no existing one fits.
+- Never more than one line per lesson.
+
+## Subject files
+
+The headings in this file are the checks every diff gets. One kind of change has more, in the file below, with the same shape. Other files cite a heading by its name: find the name here. A rule in a file you did not open is still a rule.
+
+- `react-native.md` holds "React Native is not the web". Read it when the diff holds a React Native or Expo component or a test that renders one, and walk its checks with the headings here.
+
+When you add a lesson, put it under the matching heading, in whichever file holds it.
 
 ## Who controls the input
 
@@ -76,15 +89,6 @@ Behaviour that depends on an external service is checked against that service's 
 - Events caused by `GITHUB_TOKEN` start no other workflow; a review comment's `commit_id` moves with the head while `original_commit_id` does not.
 - An environment variable or flag exists only from a given runtime version (`NODE_USE_ENV_PROXY`: Node 22.21+ and 24+, no 23.x); a version check is a range, not a minimum. BSD and GNU tools differ (`mktemp` suffixes, `sort -V`, `sed -i`). [bht-cli.sh, setup-project.sh]
 - A development check written as `typeof process !== "undefined" && process.env.NODE_ENV …` is always false in a browser bundle that only replaces `process.env.NODE_ENV`. Bundle it with a define for the browser and run it without a `process` before trusting it.
-
-## React Native is not the web
-
-For every native component in the diff, check the web habit it relies on still holds on React Native, and that the test asserts on what the device renders.
-- A raw string outside `Text` throws on a device: a `ReactNode` slot that can land in a `View` wraps strings, including those inside fragments and arrays. The test renderer does not throw, so assert with `getByText`.
-- Nothing inherits from a `View`: `textAlign` and `color` set on a wrapper reach no `Text`, and an icon does not take its wrapper's color. Check the native plan puts them on the `Text` (or passes the tint to the icon), and assert on that element.
-- A nested `Text` is virtual: its accessibility props are ignored and its text joins the parent's accessible name. Hide a glyph through the parent's `accessibilityLabel`, and test the name with `getByRole(…, { name })`.
-- A third-party native element may read props from a shallow merge of `style` (react-native-svg's `Svg` takes width and height from `Object.assign({}, ...style)`), so a nested style array loses them. Flatten composed styles and assert on the host view.
-- A panel capped by `maxHeight` with `overflow: hidden` that holds a caller-length list needs a scroll container, or the rest of the list cannot be reached.
 
 ## Limits and defaults
 

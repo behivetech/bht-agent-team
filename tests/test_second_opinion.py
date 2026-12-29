@@ -284,7 +284,7 @@ class Copilot(Harness):
         self.assertIn("pulls/N/copilot-code-review", host)
         self.assertIn("--add-reviewer @copilot", host)
         self.assertNotIn("reviewers[]=copilot-pull-request-reviewer[bot]", host)
-        reviewer = (CORE / "agents" / "reviewer.md").read_text()
+        reviewer = (CORE / "skills" / "review-cases" / "second-opinion.md").read_text()  # the tool steps sit in a file of the reviewer's review-cases skill
         self.assertIn("**Copilot** (`{ \"tool\": \"copilot\" }`, the core plugin: GitHub access only)", reviewer)
         self.assertIn("`skipped: Copilot could not be asked: <reason>`", reviewer)
         self.assertIn("nothing else is tried", reviewer)
@@ -292,7 +292,7 @@ class Copilot(Harness):
     def test_every_documented_reply_has_an_end_state(self):
         """C2: each status the endpoint documents ends on the Second opinion line in a known way."""
         host = (CORE / "skills" / "seams" / "github-code-host.md").read_text()
-        reviewer = (CORE / "agents" / "reviewer.md").read_text()
+        reviewer = (CORE / "skills" / "review-cases" / "second-opinion.md").read_text()  # the tool steps sit in a file of the reviewer's review-cases skill
         for status in ("201", "409", "422", "429", "503", "403", "404"):
             self.assertIn(status, host, status)
         for phrase in ["already requested", "not eligible", "no quota", "rate limit", "cannot be serviced right now",
@@ -523,7 +523,7 @@ class CodexContainer(Harness):
         prof = {**profile("codex"), "extras": {"codex": {"copilotFallback": True, "pausedUntil": "2999-01-01"}}}
         code, out = self.go(prof, CLEAN)
         self.assertIn("FALLBACK: copilot", out)  # without the container it still does, as before
-        reviewer = (CORE / "agents" / "reviewer.md").read_text()
+        reviewer = (CORE / "skills" / "review-cases" / "second-opinion.md").read_text()  # the tool steps sit in a file of the reviewer's review-cases skill
         self.assertIn("Codex is never run outside the container, and the App path is not tried either", reviewer)
         self.assertIn("`secondOpinion.container` not `true`", reviewer)
 
@@ -725,7 +725,7 @@ class ProfileText(unittest.TestCase):
         for phrase in ["never choose for them", "`none`** (the default)", "`copilot`", "Docker installed and running",
                        "the contents of no other file of your account"]:
             self.assertIn(phrase, questions, phrase)
-        setup = (CORE / "skills" / "setup-project" / "SKILL.md").read_text()
+        setup = (CORE / "skills" / "setup-project" / "ask-list.md").read_text()
         self.assertIn("The owner picks: never pick for them", setup)
 
     def test_the_consent_variable_is_documented_everywhere_it_is_named(self):

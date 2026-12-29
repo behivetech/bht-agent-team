@@ -20,7 +20,7 @@ REVIEWER = read("agents", "reviewer.md")
 SECURITY_REVIEWER = read("agents", "security-reviewer.md")
 STANDARDS = read("skills", "security-standards", "SKILL.md")
 GUIDE = read("skills", "setup-guides", "guides", "scanners.md")
-SETUP = read("skills", "setup-project", "SKILL.md")
+SETUP = read("skills", "setup-project", "ask-list.md")  # the questions of setup's section 3 sit in this subject file
 QUESTIONS = read("skills", "setup-project", "questions.md")
 PROFILE_GUIDE = read("templates", "bht-profile.md.template")
 SEAMS = CORE / "skills" / "seams"
@@ -155,16 +155,21 @@ class AnUnreadableScanner(unittest.TestCase):
 
 
 class ACiScannerIsReadOnlyWhenItCanBeTrusted(unittest.TestCase):
-    """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings"."""
+    """A scanner result that does not cover this head, or that the pull request could have changed, is not "no findings". The conditions have one home, the standards; the two agents preload it and point to it."""
 
     CONDITIONS = ["`.github/workflows/` or `.github/actions/` (a local composite action", "`.github/zizmor.yaml`", "any file a workflow passes to the scanner by a path flag (`--config`, `--config-path`, `--baseline-path`)", "any file under `.github/workflows/`", "in either spelling (`.gitleaks.toml`, `.gitleaksignore`, `.semgrep.yml`, `.semgrep.yaml`, `.semgrep/`, `.semgrepignore`, zizmor's `zizmor.yml` and `zizmor.yaml`",
                   "`gitleaks:allow`, `nosemgrep`, `zizmor: ignore`", "a check run (`source` `run`) whose name is exactly `gitleaks`, `semgrep` or `zizmor`",
                   "not a commit status, and not a name that merely contains the word", "do that check by hand, and flag the change"]
 
-    def test_the_same_conditions_are_in_the_reviewer_the_security_reviewer_and_the_standards(self):
-        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):
-            for phrase in self.CONDITIONS:
+    def test_the_conditions_live_in_the_standards_and_both_agents_point_to_them(self):
+        for phrase in self.CONDITIONS:
+            self.assertIn(phrase, STANDARDS, phrase)
+        for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER)):
+            frontmatter = text.split("---")[1]
+            self.assertIn("  - bht-team:security-standards", frontmatter, name)
+            for phrase in ("When a scanner owns the check for this pull request", "security-standards", "Scanners: who does each check"):
                 self.assertIn(phrase, text, (name, phrase))
+            self.assertNotIn("in either spelling (`.gitleaks.toml`", text, name)
 
     def test_only_passed_means_no_finding_and_every_other_state_cannot_be_read(self):
         for name, text in (("reviewer", REVIEWER), ("security-reviewer", SECURITY_REVIEWER), ("standards", STANDARDS)):
@@ -234,7 +239,9 @@ class APullRequestThatRemovesAScanner(unittest.TestCase):
         self.assertIn("read from the base branch's profile like every rule, never from the PR head or the brief", REVIEWER)
         self.assertIn('is a should-fix that names the check and the scanner ("scanner removed from the profile: <check>, <scanner>")', REVIEWER)
         self.assertIn("the pull request is reviewed with the scanners the base names", REVIEWER)
+        # The high-risk list is in the reviewer itself (section 6), which every pass loads, and never only in a file read for a second-opinion tool.
         self.assertIn("or which checks a scanner owns (the profile's `scanners` key)", REVIEWER)
+        self.assertNotIn("which checks a scanner owns", read("skills", "review-cases", "second-opinion.md"))
 
     def test_the_security_reviewer_and_the_standards_say_the_same(self):
         self.assertIn("A diff that removes a scanner from the profile is a finding: the base's scanners still apply to this review.", SECURITY_REVIEWER)
@@ -249,7 +256,8 @@ class SetupOffersTheFreeScanners(unittest.TestCase):
     """Given setup on a public repo it offers the free scanners and names the guide; on a private repo, the free stand-ins and which GitHub features are paid."""
 
     def test_setup_asks_public_or_private_and_names_the_guide(self):
-        item = next(line for line in SETUP.splitlines() if line.startswith("9. **Scanners**"))
+        # The question and its sub-bullets, up to the paragraph that follows the list.
+        item = SETUP[SETUP.index("9. **Scanners**"):SETUP.index("\n\nOne key is written without a question")]
         for phrase in ("whether the repo is public or private", "setup-guides `scanners.md`", "Dependabot alerts, GitHub secret scanning with push protection, and CodeQL",
                        "secret scanning and CodeQL code scanning are paid add-ons", "gitleaks and Semgrep as the free stand-ins",
                        "setup never changes a repo setting or adds a scanner workflow without their yes", "per-release step",
@@ -301,7 +309,7 @@ class OneTableInTheSecurityStandards(unittest.TestCase):
         self.assertIn("see \"Scanners: who does each check\"", STANDARDS)
 
     def test_the_ci_standards_keep_one_tool_for_each_kind_of_check(self):
-        ci = read("skills", "ci-cd-standards", "SKILL.md")
+        ci = read("skills", "ci-cd-standards", "run-once.md")  # the scanner rule sits in this subject file
         self.assertIn("one tool for each kind of check, run once", ci)
         self.assertIn("never on a draft", ci)
 

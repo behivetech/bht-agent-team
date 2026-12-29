@@ -1,5 +1,7 @@
 # Once the profile is written
 
+Read this when the profile is written and you reach section 7 of `SKILL.md`: the labels, the board, the templates and docs, and what each answer sets in motion.
+
 The profile says which tools the repo uses. The workflow also needs a few things in the repo and on the code host: the workflow labels, the feature issue template, the profile's guide, the compliance doc and a starter `CLAUDE.md`. Setup creates them here, in the conversation.
 
 Three rules for everything below:

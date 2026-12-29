@@ -9,6 +9,13 @@ allowed-tools: Bash(gh *), Bash(test *), Read, Grep, Glob, Skill(bht-team:seams)
 
 Run QA on pull request $0. You are the orchestrator; the `bht-team:qa` agent does the checking. Load the issue-spec and seams skills if they are not already in context: every read and write of the pull request and of an issue below is an operation of the seams skill, named and never written as a command. When `--repo owner/name` is given, every operation runs against that repository (on GitHub, the seams skill's `github.md` says how).
 
+## Subject files
+
+The steps and rules below are in this file. Two cases sit in the files below. A rule in a file you did not open is still a rule.
+
+- `qa-off.md` holds what the QA agent would do and how to turn the step on. Read it when the profile's `qa` is `none` and step 0 tells you to say it once.
+- `smoke-scope.md` holds how the agent sizes the smoke pass from the QA notes ("Which steps a release needs"), and what follows a failed report. Read it when you check a report's `**Scope:**` line or rows, when the pass looks too small or too large, and when `/qa-release` runs again on a new head after a fix.
+
 ## 0. Which release steps run
 
 Read the repo's profile, `.claude/bht-profile.json`, before anything else, and never `CLAUDE.md` for these settings. A release has two optional steps, and each key is the word `none` or one object (issue-spec, "Optional steps", says how a missing key and a profile in the old format read):
@@ -20,9 +27,7 @@ The release pull request goes from `branches.staging` (the head branch) into `br
 
 Report both steps on every run, one line each, so nobody has to wonder whether a step ran:
 
-- **QA.** When `qa` is `none`, say `QA skipped: the profile names no QA step`, change nothing (no label, no claim, no comment), and run no agent. That is a normal result, not a failure, and it never blocks the release: the owner merges without a QA report. Then say, once:
-  - What the QA agent would do: before a release it opens the staging site in a real browser and signs in with a test account, checks each shipped issue's acceptance criteria and a smoke checklist with a screenshot per check and returns a QA report and a verdict, which the main session posts on the release pull request with `qa-passed` or `qa-failed`. It never merges.
-  - How to turn it on: run `/bht-team:setup-project` again and say yes to QA. It walks through setup-guides `qa-agent.md` (the branches, the staging address, a dedicated QA account, the QA notes, the labels, the cloud variables and allowed hosts) and records the names in the profile under `qa`.
+- **QA.** When `qa` is `none`, say `QA skipped: the profile names no QA step`, change nothing (no label, no claim, no comment), and run no agent. That is a normal result, not a failure, and it never blocks the release: the owner merges without a QA report. Then say, once, what the QA agent would do and how to turn it on: `qa-off.md` holds both.
 - **Deploy.** When `hosting` is `none`, say `deploy skipped: the profile names no host`, and look for no preview and no deploy command. Otherwise name the step: the host and, when the profile records it, `hosting.productionCommand`, and say that the owner starts the deploy once the release is merged. This skill never deploys, and an agent runs that command only when a person gives it permission for that one deploy. Reason: a deploy changes what users see, so it is a person's choice each time.
 
 With `qa` set to `none`, give the two lines and stop: steps 1 to 5 are the QA run. Otherwise go on, and give the deploy line with the outcome in step 4. Below, "the head branch", "the target branch" and "the QA variables" mean the values the profile records.
@@ -52,7 +57,7 @@ Clear `blocked` on the PR too when the target is the tracking issue and the PR c
 
 Launch `bht-team:qa` in the foreground with only: the PR number, the repo, and the head sha. When this session reaches the code host only by a way the agent's tools do not hold (a connector, say), add what `read-pull-request` returned, since the agent cannot read it itself. It reads the PR body, the issues, the QA notes and the environment itself; do not paste them. It returns the report text and the label change, the verdict, the failed rows, the scope line and its open questions; it posts nothing and sets no label.
 
-The agent sizes the smoke pass itself. When the app's QA notes have the section "Which steps a release needs", it always runs the core steps, runs an area's steps only when the shipped issues or the release diff touch that area, runs everything when something shared changed or when in doubt, trims the setup to what the chosen steps need, and gives a release that does not change the app only the core steps. After a fix lands on the head branch it re-checks only the rows that failed and the areas the fix touched, and carries the other rows over from the report of the earlier head. The shipped issues' acceptance criteria are all verified regardless. When the notes have no such section, it runs the whole checklist, as before. Do not tell it which steps to run or skip; that decision comes from the notes.
+How the agent sizes the smoke pass, and how a rerun after a fix is sized, is in `smoke-scope.md`. Do not tell it which steps to run or skip; that decision comes from the notes.
 
 Then verify its work rather than trust the summary. Re-read the PR first: if `.head.sha` is no longer the sha you launched with, a push landed during the run. Post nothing it returned, add a line to the handoff, and run step 3 again on the new head (once). If the head moves a second time, treat it as step 5: release `in-progress` on the claim target, post the handoff saying the head keeps moving, Next label `qa-review`, and stop. Otherwise:
 
@@ -83,7 +88,7 @@ Post one comment on the claim target (the issue, or the PR when there is no trac
 
 Then release, removing only what you added: `in-progress`, with the operation that claimed it.
 
-The verdict label lives on the PR only (issue-spec, Statuses and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. Then the deploy line from step 0: `deploy skipped: the profile names no host`, or the host and the command the owner starts once the release is merged. A failed report names the shipped issue; the fix goes on the head branch and the release PR runs again, then `/qa-release` runs again on the new head. That run is still one complete report for the new head; with the scope section in the notes it re-checks only what failed and what the fix touched and says which rows it carried, and without it the whole pass runs again.
+The verdict label lives on the PR only (issue-spec, Statuses and flow); a tracking issue gets the handoff comment and never `qa-passed` or `qa-failed`, since it can outlive the release. The Next label in the comment names the PR's label. Say the outcome to the user in one line: the verdict, the report link, and what the owner decides next. Then the deploy line from step 0: `deploy skipped: the profile names no host`, or the host and the command the owner starts once the release is merged. What follows a failed report (the fix, the rerun on the new head and what it re-checks) is in `smoke-scope.md`.
 
 ## 5. Blocked
 

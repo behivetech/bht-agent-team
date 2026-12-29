@@ -1,5 +1,7 @@
 # Tracker operations, one by one
 
+Read this when you call, plan around or check a tracker operation, and when a line of an issue body may be a guarded line (rule 5).
+
 What each tracker operation takes, gives back and does when it cannot be done. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 ## What the tracker stores

@@ -147,6 +147,13 @@ test("--update replaces the team's own files, keeps yours, and removes what the 
   assert.equal(withUpdate.find((each) => each.path === `${NS}/scripts/gone.sh`).action, "remove");
 });
 
+test("STANDARDS.md is the whole coding-standards skill: it holds its generator and workaround rules and names no subject file", () => {
+  const text = teamFiles().find((each) => each.path === `${NS}/STANDARDS.md`).content;
+  assert.match(text, /^## Generators first$/m);
+  assert.match(text, /^## Workarounds$/m);
+  assert.doesNotMatch(text, /^## Subject files$/m);
+});
+
 test("shared files only get lines added: settings.json keeps every key and hook of yours, and isn't touched when it isn't valid JSON", () => {
   const yours = { permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-hook" }] }] } };
   const merged = mergeSettings(JSON.stringify(yours, null, 4), hookGroups());
@@ -342,9 +349,12 @@ test("setup-project is copied as /bht-setup-project, a conversation that reads t
   assert.ok(skillNames().includes("bht-setup-project"));
   const skill = files.find((file) => file.path === ".claude/skills/bht-setup-project/SKILL.md").content;
   assert.match(skill, /^name: bht-setup-project$/m);
-  // The skill and the three files it sends the agent to read the templates from the repo's own copy, and none runs a script.
+  // The skill and the subject files it sends the agent to read the templates from the repo's own copy, and none runs a script.
   const setup = files.filter((file) => file.path.startsWith(".claude/skills/bht-setup-project/"));
-  assert.deepEqual(setup.map((file) => file.path.split("/").at(-1)).sort(), ["SKILL.md", "questions.md", "repo-setup.md", "upgrade.md"]);
+  assert.deepEqual(setup.map((file) => file.path.split("/").at(-1)).sort(), [
+    "SKILL.md", "ask-list.md", "branch-and-pr.md", "first-message.md", "house-style.md", "questions.md", "read-repo.md", "repo-setup.md",
+    "rerun.md", "upgrade.md", "write-profile.md",
+  ]);
   assert.deepEqual(setup.filter((file) => /setup-project\.sh|repo-profile\.py|python3/.test(file.content)).map((file) => file.path), []);
   const templates = [...setup.flatMap((file) => [...file.content.matchAll(/\$\{CLAUDE_PROJECT_DIR\}\/(\.claude\/bht\/templates\/[^`\s]+)/g)])].map((match) => match[1]);
   assert.ok(templates.length > 5);

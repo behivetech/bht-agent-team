@@ -6,6 +6,8 @@ from layout import CORE, EXTRAS, ROOT
 
 SEAMS = CORE / "skills" / "seams"
 SKILL = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+AUDIT = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### Counting a verdict")]  # both sections are in the main file; the rounds live in their own file
+VERDICT = SKILL[SKILL.index("### Counting a verdict"):SKILL.index("## 4. Report")]
 DOC = (ROOT / "docs" / "review-and-compliance.md").read_text()
 HOOKS_DOC = (ROOT / "docs" / "hooks.md").read_text()
 
@@ -43,14 +45,14 @@ class BuildersPostNothing(unittest.TestCase):
 
     def test_work_issue_audits_after_every_builder(self):
         self.assertIn("### The audit after a builder", SKILL)
-        audit = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### The draft pull request")]
+        audit = AUDIT
         for needed in ("read-label-events", "bodyHash", "updatedAt", "never by this computer's clock", "deleted", "Anything else is a finding",
                        "guard-rail", "partial"):
             self.assertIn(needed, audit, needed)
         self.assertIn("After each builder returns, run the audit below", SKILL)
 
     def test_a_verdict_counts_only_by_the_id_the_main_session_holds(self):
-        counting = SKILL[SKILL.index("### Counting a verdict"):SKILL.index("### After the pull request exists")]
+        counting = VERDICT
         for needed in ("the review this session itself posted", "never written down", "holds no id", "(unverified)",
                        "No re-review runs on its own", "`reviewLogin`"):
             self.assertIn(needed, counting, needed)
@@ -134,13 +136,13 @@ class BuildersPostNothing(unittest.TestCase):
         self.assertIn("A report this session did not post is never a reason to repair a label", release)
 
     def test_the_audit_covers_the_parent_the_branch_and_the_inline_comments_and_says_what_it_cannot_see(self):
-        audit = SKILL[SKILL.index("### The audit after a builder"):SKILL.index("### The draft pull request")]
+        audit = AUDIT
         for needed in ("**parent**", "Merge Story PRs into it:", "`list-pull-requests`", "inline review comments", "What the audit covers, and what it cannot see",
                        "during the builder's window", "partial", "no longer holds the snapshot"):
             self.assertIn(needed, audit, needed)
 
     def test_a_session_that_lost_its_id_and_a_resumed_run_stop_at_the_unverified_gate(self):
-        self.assertIn("whose context was summarized after it posted", SKILL)
+        self.assertIn("whose context was summarized after it posted", VERDICT)
         gate = next(line for line in SKILL.splitlines() if "did not post (unverified)" in line and line.startswith("|"))
         self.assertTrue(gate.startswith("| `in-progress` or `in-review`"))
         self.assertIn("starts no second round 1", gate)
@@ -149,7 +151,7 @@ class BuildersPostNothing(unittest.TestCase):
 
     def test_a_merge_checks_the_review_login_like_counting_a_verdict_does(self):
         merge = (SEAMS / "code-host.md").read_text()
-        self.assertIn("a GitHub App's bot account is never `trusted`", SKILL)
+        self.assertIn("a GitHub App's bot account is never `trusted`", VERDICT)
 
     def test_every_place_that_counts_a_verdict_words_the_author_rule_the_same_way(self):
         phrase = "a trusted author or, when `reviewLogin` names an account, from exactly that login and then from no other, a trusted one included"
@@ -158,7 +160,7 @@ class BuildersPostNothing(unittest.TestCase):
         self.assertIn("among the reviews from " + phrase, merge)
         self.assertNotIn("among the reviews from a trusted author whose", merge)
         self.assertIn("one from " + phrase, SKILL)
-        self.assertIn("its author is " + short, SKILL)
+        self.assertIn("its author is " + short, VERDICT)
         self.assertIn("review from " + phrase, (CORE / "skills" / "status" / "SKILL.md").read_text())
         self.assertIn("its author is " + short, (CORE / "agents" / "reviewer.md").read_text())
 
@@ -189,7 +191,7 @@ class BuildersPostNothing(unittest.TestCase):
         # The shell test lives in tests/test_hooks.py; here the docs say which words are text and which are calls.
         for text in ("starts with `gh`, `curl` or `wget`", "no here-document or quote parsing", "a commit message, a test name, an `echo` or a `grep`"):
             self.assertIn(text, HOOKS_DOC)
-        self.assertIn("changes the hooks themselves", SKILL)
+        self.assertIn("changes the hooks themselves", AUDIT)
 
     def test_the_gh_hash_recipe_says_what_it_hashes(self):
         for name in ("github-tracker.md", "github-code-host.md"):

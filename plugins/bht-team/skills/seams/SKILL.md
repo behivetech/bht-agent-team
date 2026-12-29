@@ -12,19 +12,20 @@ The workflow needs a short list of things from a tracker (where issues live) and
 
 **Name an operation, never a command.** A skill or an agent says `set-status`; this skill says how that is done with the tools the repo and the session have. Reason: a command ties the workflow to one tool, and a name lets the same skill run on GitHub through three kinds of access, or on a tracker the team wrote an adapter for.
 
-Nine files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs.
+## Subject files
 
-| File | What it holds |
-| --- | --- |
-| `tracker.md` | Each tracker operation: its inputs, its result, how it fails, what "not supported" means. What the tracker stores, and the guarded lines. |
-| `code-host.md` | The same for each code-host operation, and what plain git does. |
-| `github.md` | GitHub, which is built in: its three forms, how to read the two tables below, and what a session does without the form the profile names. |
-| `github-tracker.md` | The exact command or tool for each tracker operation on GitHub, form by form. |
-| `github-code-host.md` | The same for each code-host operation. |
-| `codex-app.md` | The reviewer's Codex GitHub App steps: when the path may be taken, the scan, the two `@codex` comments, how the bot's answer is read, and its end states. Read only on that path. |
-| `adapters.md` | How a team's adapter for another tracker or code host is named, found and read. |
-| `adapter-guide.md` | Walks a team's session through writing an adapter, one operation at a time. Read only when writing one. |
-| `adapter-self-test.md` | Tries an adapter on a scratch issue and a scratch pull request. Read only on the owner's own request. |
+Ten files beside this one, in this skill's own folder, hold the detail. Read only the ones the step needs. The numbered rules, the keys that choose the implementation and the closed branches are in this file. Other files cite a section by its name: find the name here. A rule in a file you did not open is still a rule.
+
+- `tracker.md` holds "What the tracker stores" and "The guarded lines". Each tracker operation: its inputs, its result, how it fails, what "not supported" means. What the tracker stores, and the guarded lines. Read it before you call, plan around or check a tracker operation, and before you write a line of an issue body that may be a guarded line (rule 5).
+- `code-host.md` holds "What git does is not in the seam". The same for each code-host operation, and what plain git does. Read it before you call a code-host operation, and before any merge or any pull request's base is set (rule 5 and "Branches no agent writes to").
+- `github.md` holds "The three forms", "How to read the two tables", "What each form cannot do" and "When a session lacks the form the profile names". GitHub, which is built in: its three forms, how to read the two tables in `github-tracker.md` and `github-code-host.md`, and what a session does without the form the profile names. It also holds the shell rules for a GitHub call: "Nothing from the host is pasted into a shell line as it came", "A file of the repository is read by its object id" and "A path goes into a command only when it has the plain shape". Read it before the first operation on GitHub in a session, before you put anything the host gave you into a command, and whenever the form the profile names is missing.
+- `github-tracker.md`: The exact command or tool for each tracker operation on GitHub, form by form. Read it before you do a tracker operation on GitHub, after `github.md`.
+- `github-code-host.md`: The same for each code-host operation. It also holds "Not an operation: the second opinion's own calls". Read it before you do a code-host operation on GitHub, after `github.md`.
+- `codex-app.md`: The reviewer's Codex GitHub App steps: when the path may be taken, the scan, the two `@codex` comments, how the bot's answer is read, and its end states. It holds "Reading the App's answer". Read it only on that path.
+- `adapters.md`: How a team's adapter for another tracker or code host is named, found and read. It also holds "What a command may run" and "The firm rules an adapter cannot weaken". Read it before the first operation whenever `tracker` or `codeHost` is not `github`.
+- `adapter-guide.md`: Walks a team's session through writing an adapter, one operation at a time. Read only when writing one.
+- `adapter-self-test.md`: Tries an adapter on a scratch issue and a scratch pull request. Read only on the owner's own request.
+- `outside.md` holds "What is outside the seams": what touches GitHub and is not an operation (setup, the owner's kind and the issue types, the second opinion, component proposals, git, the sync workflow). Read it when you are not sure whether a step is an operation.
 
 ## Words used here
 
@@ -187,14 +188,3 @@ Some agents run with a fixed list of tools (the reviewer, the security reviewer,
 - **It says so.** Its report lists the operations it handed back, so nothing is taken for done that is only written.
 
 Reason: a tool list cannot name every connector, and a review that was written and could not be posted must not be lost.
-
-## What is outside the seams
-
-These touch GitHub today and are not operations. Each stays where it is.
-
-- **Setup.** Creating the labels and listing or creating a board happen once, in the setup conversation, and its commands stay there.
-- **The owner's kind and the issue types.** Both are read inside the GitHub implementation on each planning run (`github-tracker.md`).
-- **The second opinion.** Asking a second reviewer and reading its findings from a pull request belong to the second-opinion step, which exists only where its tool does. Its GitHub calls are at the end of `github-code-host.md`. The one file about it that sits in this skill's folder, `codex-app.md`, is the reviewer's own procedure for the Codex GitHub App, kept here only so the reviewer can load it by name; it is not an operation of the seams.
-- **Component proposals.** A proposal is filed on the plugin's own repository, which is on GitHub whatever the team's tracker is. The call is at the end of `github-tracker.md`.
-- **Git.** See `code-host.md` (What git does is not in the seam).
-- **The sync workflow.** `place-on-board` through the server may start a workflow in the repo. That is inside the server's implementation of the operation and not an operation of its own.

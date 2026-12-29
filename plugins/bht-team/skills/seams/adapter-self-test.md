@@ -1,5 +1,7 @@
 # The adapter self-test
 
+Read this when the owner's own message to the main session asks to try an adapter, and only then.
+
 It tries an adapter against a scratch issue and a scratch pull request and says, per operation, whether it works. It is for the owner to run on an adapter just written or changed. The rules cited by number are the numbered rules of `SKILL.md`; the adapter's file is described in `adapters.md`.
 
 ## Who may start it

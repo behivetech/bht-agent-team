@@ -1,6 +1,6 @@
 ---
 name: backend-architecture
-description: "Backend rules for an API or a service: business-component folders with three layers and one-way dependencies, a functional core with an imperative shell, validation at the boundary from the approved contract, one error type, safe data access, and operational hygiene. Each rule gives its reason and says what it belongs to: the layout rules are the house style group backendLayout, which a repo can turn off in its profile (standards.off), and the rules that keep data safe hold in every repo and are marked. Preloaded into backend and reviewer; load it for any API, data or auth work elsewhere."
+description: "Backend rules for an API or a service: business-component folders with three layers and one-way dependencies, a functional core with an imperative shell, validation at the boundary from the approved contract, one error type, safe data access, and operational hygiene. Each rule gives its reason and says what it belongs to: the layout rules are the house style group backendLayout, which a repo can turn off in its profile (standards.off), and the rules that keep data safe hold in every repo and are marked. Preloaded into backend; reviewer loads it for a diff with server code; load it for any API, data or auth work elsewhere."
 user-invocable: false
 ---
 

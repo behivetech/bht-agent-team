@@ -5,7 +5,7 @@ Run: python3 -I -m unittest discover -s tests
 test_seams_contract.py holds the skill's own files. This file holds what the rest of the plugin does with them."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_files  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -101,16 +101,17 @@ class CommandsLiveInOnePlace(unittest.TestCase):
                 found = [line for line in body.splitlines() if name in line and f"[{name}" not in line]
                 # The reviewer's provenance rule names the copied script by its path in a repo's copy, and the installer's
                 # substitutions (including the server tool prefix): it is about which bytes a file holds, not about which form an operation takes.
-                if rel == "agents/reviewer.md":
-                    found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line]
+                if rel in ("agents/reviewer.md", "skills/review-cases/vendored-copies.md"):  # the rule moved to a file of the reviewer's review-cases skill
+                    # The rule is split into paragraphs in its new file: the one that lists the four substitutions was part of the same bullet.
+                    found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line and not line.startswith("**The installer's rewrite, applied to the source")]
                 self.assertEqual(found, [], f"{rel}: {name} is one form of an operation; name the operation")
 
     def test_the_two_calls_that_are_not_operations_are_in_the_reference_too(self):
         self.assertIn("## Not an operation: a component proposal", REFERENCE[1].read_text())
         self.assertIn("## Not an operation: the second opinion's own calls", REFERENCE[2].read_text())
-        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/SKILL.md"))
+        self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/component-source.md"))
         # The App path's steps moved to a side file of the seams skill (#89); its citation moved with them.
-        self.assertEqual(text("agents/reviewer.md").count("The second opinion's own calls"), 1)
+        self.assertEqual(text("skills/review-cases/second-opinion.md").count("The second opinion's own calls"), 1)  # the reviewer's tool steps sit in this file
         self.assertEqual(text("skills/seams/codex-app.md").count("The second opinion's own calls"), 1)
 
 
@@ -134,10 +135,11 @@ class EveryActionIsAnOperation(unittest.TestCase):
             self.assertEqual(bool(names_one), "  - bht-team:seams\n" in markdown, path.name)
 
     def test_every_skill_that_names_an_operation_points_at_the_seams_skill(self):
+        # A skill is its main file and the subject files beside it: an operation named in any of them needs the pointer.
         for path in sorted(ROOT.glob("skills/*/SKILL.md")):
-            markdown = path.read_text()
-            if path.parent.name != "seams" and set(named(body_of(markdown))) & set(OPERATIONS):
-                self.assertIn("seams", body_of(markdown), path.parent.name)
+            whole = body_of(path.read_text()) + "".join("\n\n" + each.read_text() for each in skill_files(f"skills/{path.parent.name}/SKILL.md")[1:])
+            if path.parent.name != "seams" and set(named(whole)) & set(OPERATIONS):
+                self.assertIn("seams", whole, path.parent.name)
 
     def test_issue_spec_maps_each_need_to_its_operation_and_writes_no_command(self):
         spec = text("skills/issue-spec/SKILL.md")
@@ -202,13 +204,18 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
                       text("skills/work-issue/SKILL.md"))
 
     def test_the_lines_are_written_plain_because_only_that_spelling_is_read(self):
-        self.assertIn("Write each line plain, at the start of its own list item: only that spelling is read", text("skills/planning-breakdown/SKILL.md"))
+        self.assertIn("Write each line plain, at the start of its own list item: only that spelling is read", text("skills/planning-breakdown/feature-branches.md"))
 
     def test_everyone_who_pushes_or_merges_knows_the_closed_branches(self):
-        for rel in ["agents/backend.md", "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/issue-spec/SKILL.md", "skills/planning-breakdown/SKILL.md"]:
+        # The builders' push rule is written once, in builder-rules, which each builder preloads and points at.
+        for rel in ["skills/builder-rules/SKILL.md", "skills/work-issue/SKILL.md", "skills/issue-spec/SKILL.md"]:
             self.assertIn("Branches no agent writes to", text(rel), rel)
         for rel in ["agents/backend.md", "agents/frontend.md"]:
-            self.assertIn("You push to one branch only: the working branch you cut for this issue.", text(rel), rel)
+            self.assertIn("  - bht-team:builder-rules\n", text(rel), rel)
+            self.assertIn('1. Push the branch (builder-rules, "Push the branch").', text(rel), rel)
+        # planning-breakdown says it in its Feature branches section, which is in feature-branches.md and not in SKILL.md.
+        self.assertIn("Branches no agent writes to", text("skills/planning-breakdown/feature-branches.md"), "skills/planning-breakdown/feature-branches.md")
+        self.assertIn("You push to one branch only: the working branch you cut for this issue.", text("skills/builder-rules/SKILL.md"))
         self.assertIn("Git is not a way around `merge-pull-request`.", text("skills/work-issue/SKILL.md"))
         self.assertIn("No agent pushes to, or merges into, the base, staging, production, a release or the default branch, or any branch the code host protects.",
                       text("templates/CLAUDE.md.template"))
@@ -239,6 +246,7 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
     def test_the_reviewer_reads_the_seam_settings_from_the_repos_base_and_flags_a_change_to_them(self):
         reviewer = text("agents/reviewer.md")
         self.assertIn("never from the feature branch a child PR targets and never from the PR head (seams, rule 7)", reviewer)
+        # The high-risk list is in the reviewer itself (section 6), which every pass loads.
         self.assertIn("the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`", reviewer)
 
 
@@ -259,7 +267,7 @@ class TheCodeHost(unittest.TestCase):
     def test_a_pull_request_targets_the_profiles_base_branch(self):
         work = text("skills/work-issue/SKILL.md")
         self.assertIn("Resolve the base branch once: `branches.base` in `.claude/bht-profile.json`, else the repository's default branch (`read-default-branch`).", work)
-        self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", work)
+        self.assertIn("1. `open-pull-request` with `draft` true, against the base branch", text("skills/work-issue/draft-pull-request.md"))
         self.assertIn("never a hardcoded `main`", text("skills/issue-spec/SKILL.md"))
         self.assertIn("the orchestrator opens the draft PR", text("agents/backend.md"))
         self.assertIn("The caller always passes `base`", (SEAMS / "code-host.md").read_text())
@@ -267,10 +275,10 @@ class TheCodeHost(unittest.TestCase):
             self.assertNotRegex(body, r"base[= ]main\b", rel)
 
     def test_a_second_pull_request_is_never_opened_for_a_branch(self):
-        work = text("skills/work-issue/SKILL.md")
+        work = text("skills/work-issue/draft-pull-request.md")  # the draft pull request and the closing review live in their own files
         self.assertIn("after `list-pull-requests` for the branch shows none is open", work)
         self.assertIn("that is the PR: replace its body with `update-pull-request`, never open a second one", work)
-        self.assertIn("2. **Mark it ready** with `mark-ready`, after the verdict is posted", work)
+        self.assertIn("2. **Mark it ready** with `mark-ready`, after the verdict is posted", text("skills/work-issue/closing-review.md"))
 
     def test_an_agent_that_cannot_reach_the_code_host_hands_its_writes_back(self):
         rule = section("An agent that cannot reach the implementation", CORE)
@@ -292,13 +300,13 @@ class TheCodeHost(unittest.TestCase):
         self.assertLess(out.index("second-opinion requests first (the Codex App's request comments with `comment-on-pull-request`, or the Copilot review request)"), out.index("then its review (`post-review`)"))
         self.assertNotIn("e2e", out)
         self.assertIn("Nothing an agent handed back counts as done until you have posted it.", carry)
-        publish = next(line for line in work.splitlines() if line.startswith("1. **One review.**"))
+        publish = next(line for line in text("skills/work-issue/closing-review.md").splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("you post it", publish)
         self.assertIn("the second-opinion requests the reviewer handed back first (comments or the Copilot review request)", publish)
         self.assertIn("and then the review with `post-review`, the body unchanged", publish)
 
     def test_the_posted_verdict_is_checked_on_a_trusted_authors_review(self):
-        publish = next(line for line in text("skills/work-issue/SKILL.md").splitlines() if line.startswith("1. **One review.**"))
+        publish = next(line for line in text("skills/work-issue/closing-review.md").splitlines() if line.startswith("1. **One review.**"))
         self.assertIn("check with `read-pull-request` that the review with that id is there, that its last line is the marker", publish)
         self.assertIn("its author is exactly that login", publish)
 
@@ -383,9 +391,9 @@ class TheSkillShips(unittest.TestCase):
 
     def test_every_file_it_names_is_beside_it(self):
         beside = sorted(path.name for path in SEAMS.glob("*.md") if path.name != "SKILL.md")
-        table = CORE[CORE.index("| File | What it holds |"):CORE.index("## Words used here")]
-        self.assertEqual(sorted(re.findall(r"^\| `([a-z-]+\.md)` \|", table, re.M)), beside)
-        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "tracker.md"])
+        listed = CORE[CORE.index("## Subject files"):CORE.index("## Words used here")]
+        self.assertEqual(sorted(re.findall(r"^- `([a-z-]+\.md)`", listed, re.M)), beside)
+        self.assertEqual(beside, ["adapter-guide.md", "adapter-self-test.md", "adapters.md", "code-host.md", "codex-app.md", "github-code-host.md", "github-tracker.md", "github.md", "outside.md", "tracker.md"])
 
     def test_the_contracts_record_points_at_files_that_exist(self):
         record = text("docs/contracts/18-tracker-and-host-seams.md")
@@ -397,7 +405,7 @@ class TheSkillShips(unittest.TestCase):
     def test_the_readme_and_the_profile_guide_name_it(self):
         # The skills paragraph moved from the README to docs/the-team.md (#31).
         self.assertIn("`seams` (the tracker and code-host operations every agent names instead of a command", text("docs/the-team.md"))
-        self.assertIn("the seams skill's `adapters.md` says how", text("skills/setup-project/SKILL.md"))
+        self.assertIn("the seams skill's `adapters.md` says how", text("skills/setup-project/read-repo.md"))
 
 
 if __name__ == "__main__":

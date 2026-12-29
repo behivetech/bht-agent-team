@@ -9,7 +9,7 @@ under, and `raised` applies the reading rule to it: one class per acceptance cri
 lines handed over to it and the decisions that bind it."""
 import itertools, json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -17,10 +17,13 @@ SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text()
 SKILL = "skills/ci-cd-standards/SKILL.md"
 REVIEWER = "agents/reviewer.md"
 BUILDERS = ("agents/frontend.md", "agents/backend.md")
+# The rules both builders share word for word are written once, in this skill, and each builder preloads it.
+RULES = "skills/builder-rules/SKILL.md"
 # The three defaults this issue owns. `performance` is the fourth default, and the style groups are the rest.
 OWNED = ("ciBudget", "manualDeploys", "toolchainPins")
-# The sections of the skill that hold no rule of their own: the reading rule, and the checklist that repeats it.
-NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change")
+# The sections of the skill that hold no rule of their own: the reading rule, the checklist that repeats it, and the
+# list of subject files.
+NO_RULES = ("Defaults a repo can change", "Reviewing a CI/CD change", "Subject files")
 # The one rule for reading a rule group. Issue #25 moved it out of this skill, to a skill every reader of a group loads.
 HOME = "skills/issue-spec/SKILL.md"
 PERMISSION = "an agent deploys only when the owner's own message to the main session gives permission for that one deploy"
@@ -42,7 +45,8 @@ KEPT = {
 
 
 def text(rel):
-    return locate(rel).read_text()
+    # The CI skill is a short main file and its subject files: its text is the whole of them.
+    return skill_text(rel) if rel == SKILL else locate(rel).read_text()
 
 
 def line(rel, start):
@@ -195,19 +199,22 @@ class CiOnPushAllowed(unittest.TestCase):
                       text("templates/bht-profile.md.template"))
 
     def test_the_builders_do_not_bring_a_declined_rule_back(self):
-        rules = {rel: line(rel, "- **Rule groups.**") for rel in BUILDERS}
-        self.assertEqual(len(set(rules.values())), 1, "both builders carry the same rule")
-        for rel, rule in rules.items():
-            for phrase in ["`standards.off` in `.claude/bht-profile.json` lists the rule groups this repo turned off",
-                           "A rule whose group is in the list is one the repo declined: do not apply it of your own accord and do not mention it",
-                           "with no `standards.off`, no profile, or a profile in the old format, every group is on", "Reason:"]:
-                self.assertIn(phrase, rule, (rel, phrase))
-            for group in OWNED:
-                self.assertIn(f"`{group}`", rule, (rel, group))
-            automatic = line(rel, "- Never add a workflow, a schedule, a hosting project or anything else that runs by itself")
-            self.assertIn("Reason: cost.", automatic, rel)
-            self.assertIn("With that group in `standards.off` the recorded yes is not asked for, and you still add the thing only when the issue asks for it.",
-                          automatic, rel)
+        # The rule is written once, in builder-rules, and both builders preload it and point at it.
+        rule = line(RULES, "- **Rule groups.**")
+        for phrase in ["`standards.off` in `.claude/bht-profile.json` lists the rule groups this repo turned off",
+                       "A rule whose group is in the list is one the repo declined: do not apply it of your own accord and do not mention it",
+                       "with no `standards.off`, no profile, or a profile in the old format, every group is on", "Reason:"]:
+            self.assertIn(phrase, rule, phrase)
+        for group in OWNED:
+            self.assertIn(f"`{group}`", rule, group)
+        automatic = line(RULES, "- Never add a workflow, a schedule, a hosting project or anything else that runs by itself")
+        self.assertIn("Reason: cost.", automatic)
+        self.assertIn("With that group in `standards.off` the recorded yes is not asked for, and you still add the thing only when the issue asks for it.",
+                      automatic)
+        for rel in BUILDERS:
+            self.assertIn("bht-team:builder-rules", text(rel), rel)
+            self.assertIn('- **Rule groups** (builder-rules, "Rule groups").', text(rel), rel)
+            self.assertIn('- Nothing that runs by itself without the owner\'s yes (builder-rules, "Nothing that runs by itself").', text(rel), rel)
 
 
 class DefaultProfile(unittest.TestCase):
@@ -326,10 +333,12 @@ class UnpinnedAction(unittest.TestCase):
         security = text("agents/security-reviewer.md")
         self.assertIn("- Third-party actions pinned to a full commit sha.", security)
         self.assertNotIn("standards.off", security)
+        self.assertIn('No group turns off a rule that holds in every repo (issue-spec, "Rule groups", lists them)', line(RULES, "- **Rule groups.**"))
+        self.assertIn("the security checks, the workflow ones included (every action pinned to a commit sha, least `permissions`)",
+                      line(RULES, "- **Rule groups.**"))
         for rel in BUILDERS:
-            self.assertIn('No group turns off a rule that holds in every repo (issue-spec, "Rule groups", lists them)', line(rel, "- **Rule groups.**"), rel)
-            self.assertIn("the security checks, the workflow ones included (every action pinned to a commit sha, least `permissions`)",
-                          line(rel, "- **Rule groups.**"), rel)
+            self.assertIn("bht-team:builder-rules", text(rel), rel)
+            self.assertIn('- **Rule groups** (builder-rules, "Rule groups").', text(rel), rel)
 
 
 class NoLongerOnlyTighter(unittest.TestCase):
@@ -441,7 +450,7 @@ class HandedOver(unittest.TestCase):
     def test_the_codex_budget_keys_are_the_extras_plugin_s(self):
         self.assertNotRegex(text(SKILL), r"(?i)codex")
         self.assertIn("`extras.codex`", SCHEMA["properties"]["extras"]["description"])
-        reviewer = text(REVIEWER)
+        reviewer = text(REVIEWER) + text("skills/review-cases/second-opinion.md")  # the Codex keys sit in the second-opinion file
         for key in ["app", "accounts", "appWeekly", "pausedUntil", "copilotFallback"]:
             self.assertNotRegex(reviewer, rf"`compliance\.(?:codex)?{key}`", key)
         self.assertIn("are the keys of `extras.codex` in the profile", reviewer)
@@ -483,10 +492,13 @@ class Decisions(unittest.TestCase):
         steps = line(REVIEWER, "- **Optional steps**:")
         self.assertIn("an agent deploys only when a person gives it permission for that one deploy, and no key grants it", steps)
         self.assertNotIn("still read against the usage budget", steps)
+        self.assertIn("automatic deploys stay off unless `manualDeploys` is in `standards.off`, and whatever the profile says, you never deploy.", text(RULES))
+        self.assertIn("the human gates, the rule that you never deploy among them", line(RULES, "- **Rule groups.**"))
+        self.assertIn("and no setting grants it", line(RULES, "- Never deploy."))
         for rel in BUILDERS:
-            self.assertIn("automatic deploys stay off unless `manualDeploys` is in `standards.off`, and whatever the profile says, you never deploy.", text(rel), rel)
-            self.assertIn("the human gates, the rule that you never deploy among them", line(rel, "- **Rule groups.**"), rel)
-            self.assertIn("and no setting grants it", line(rel, "- Never deploy."), rel)
+            self.assertIn("bht-team:builder-rules", text(rel), rel)
+            self.assertIn('- Never deploy (builder-rules, "Never deploy").', text(rel), rel)
+            self.assertIn('- Vercel skills (builder-rules, "Vercel").', text(rel), rel)
         setup = text("skills/setup-project/repo-setup.md")
         self.assertIn("`manualDeploys` in `standards.off`, written only when they ask for it", setup)
         self.assertIn("an agent still deploys only when a person gives it permission for that one deploy, and no setting grants that", setup)
@@ -558,8 +570,10 @@ class NotAboutCost(unittest.TestCase):
                       "It speaks for `ciBudget`, `manualDeploys` and `toolchainPins` only.", text(REVIEWER))
         check = line(SKILL, "- In every repo: walk")
         self.assertIn('walk "What no group turns off", above, item by item', check)
+        self.assertIn("and the rules marked as holding in every repo", line(RULES, "- **Rule groups.**"))
         for rel in BUILDERS:
-            self.assertIn("and the rules marked as holding in every repo", line(rel, "- **Rule groups.**"), rel)
+            self.assertIn("bht-team:builder-rules", text(rel), rel)
+            self.assertIn('- **Rule groups** (builder-rules, "Rule groups").', text(rel), rel)
         # No second list: the old short ones are gone.
         self.assertNotIn("are defects, and each is raised as one in every repo", text(SKILL))
         self.assertNotIn("because these are defects and not defaults", text(REVIEWER))

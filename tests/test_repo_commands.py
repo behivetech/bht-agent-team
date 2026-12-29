@@ -7,7 +7,7 @@ The agents and skills are prose, so these tests hold the sentences an agent acts
 against the contract (templates/bht-profile.schema.json and the guide beside it), so the two cannot part."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import BUILDER_AGENTS, BUILDER_RULES, CORE, EXTRAS, ROOT as REPO, builder_text, locate, script as find_script  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -23,6 +23,10 @@ MANAGERS = [name for name in SCHEMA["properties"]["packageManager"]["enum"] if n
 STACK_SKILLS = {"turborepo": "`turbo.json` at its root", "nextjs": "`next` in its `package.json`", "hipaa-compliance": "health data"}
 LOADS = {"agents/frontend.md": ["turborepo", "nextjs", "hipaa-compliance"], "agents/backend.md": ["turborepo", "hipaa-compliance"],
          "agents/reviewer.md": ["turborepo", "hipaa-compliance"], "agents/security-reviewer.md": ["hipaa-compliance"]}
+# The four skills the reviewer loads only when the diff calls for them (section 3, "Skills for this diff"), and what the line for each says about when.
+DIFF_SKILLS = {"frontend-standards": "when the diff adds or changes UI", "performance-standards": "when the diff adds or changes UI",
+               "backend-architecture": "API route",
+               "ci-cd-standards": "when the diff changes a workflow"}
 SKIP_LINE = '"type check skipped: the profile names no command"'
 OLD_FORMAT = "A profile in the old format"
 
@@ -39,6 +43,11 @@ def front_matter(rel):
 def preloads(rel):
     """The skills an agent's front matter preloads, without the plugin's namespace."""
     return [line.strip()[len("- bht-team:"):] for line in front_matter(rel).splitlines() if line.strip().startswith("- bht-team:")]
+
+
+def preloads_all(rel):
+    """Every skill an agent's front matter preloads, with the plugin's namespace."""
+    return [line.strip()[len("- "):] for line in front_matter(rel).splitlines() if line.strip().startswith("- bht-team:")]
 
 
 def line_with(rel, phrase):
@@ -155,10 +164,12 @@ class RepoCommands(unittest.TestCase):
         # Every file that still names either word, with why. A new mention in another file, or of another kind, fails here.
         self.assertEqual(kinds, {
             "skills/turborepo/SKILL.md": {"tool's own skill"},
-            "skills/frontend-standards/SKILL.md": {"reasoned suggestion"},
+            "skills/frontend-standards/component-source.md": {"reasoned suggestion"},
+            "skills/frontend-standards/legacy-styles.md": {"reasoned suggestion"},
             "skills/setup-project/questions.md": {"reasoned suggestion"},
             "skills/setup-project/repo-setup.md": {"reasoned suggestion", "every manager named"},
-            "skills/setup-project/SKILL.md": {"every manager named"},
+            "skills/setup-project/read-repo.md": {"every manager named"},
+            "skills/setup-project/write-profile.md": {"every manager named"},
             "skills/seams/adapters.md": {"every manager named"},
             "skills/seams/adapter-self-test.md": {"every manager named"},
             "skills/setup-project/upgrade.md": {"example profile"},
@@ -190,7 +201,8 @@ class RepoCommands(unittest.TestCase):
         loaders = {rel: [name for name in STACK_SKILLS if f"`bht-team:{name}`" in text(rel)] for rel in AGENTS}
         self.assertEqual({rel: names for rel, names in loaders.items() if names}, LOADS)
         for rel, names in LOADS.items():
-            body = text(rel)
+            # How a stack skill is loaded is written once, in builder-rules, which both builders preload.
+            body = builder_text(rel) if rel in BUILDER_AGENTS else text(rel)
             for name in names:
                 self.assertIn(STACK_SKILLS[name], line_with(rel, f"`bht-team:{name}`"), (rel, name))
             self.assertRegex(body, r"not preloaded, because (?:each|it) is long, and wrong for a repo", rel)
@@ -199,9 +211,18 @@ class RepoCommands(unittest.TestCase):
             # An agent with a fixed tool list needs the Skill tool in it to load a skill by name.
             tools = [line for line in front_matter(rel).splitlines() if line.startswith("tools:")]
             self.assertTrue(all("Skill" in [tool.strip() for tool in line.split(":", 1)[1].split(",")] for line in tools), rel)
-        for rel in ("agents/frontend.md", "agents/backend.md"):
-            self.assertIn("In a repo where none applies, load none.", text(rel), rel)
-            self.assertIn("do not build without its rules", text(rel), rel)
+        for rel in BUILDER_AGENTS:
+            self.assertIn("bht-team:builder-rules", preloads_all(rel), rel)
+            self.assertIn('How to load one (builder-rules, "Loading a stack skill").', text(rel), rel)
+            # ci-cd-standards is loaded when the change calls for it, never preloaded, and each builder's list says when.
+            self.assertNotIn("ci-cd-standards", preloads(rel), rel)
+            self.assertIn("the change adds or changes a workflow (`.github/workflows` or a local action), a git hook, `turbo.json`, `vercel.json`, "
+                          "a toolchain pin (the version of Node or the package manager, wherever it is written), a hosting or deploy setting, "
+                          "the e2e harness, a build, publish or release script or a build output folder, a task's inputs or outputs, or vendored code.",
+                          line_with(rel, "- `bht-team:ci-cd-standards`:"), rel)
+        self.assertIn("In a repo where none applies, load none.", text(BUILDER_RULES))
+        self.assertIn("do not build without its rules", text(BUILDER_RULES))
+        self.assertIn("Load a skill with the Skill tool, by the name your agent file gives.", text(BUILDER_RULES))
         # Health data reviewed without its rules is not passed: the two reviewers say so when the skill could not be loaded.
         not_loaded = '"hipaa-compliance not loaded: health data not reviewed"'
         reviewer, security = text("agents/reviewer.md"), text("agents/security-reviewer.md")
@@ -217,7 +238,7 @@ class RepoCommands(unittest.TestCase):
         # The reviewer loads turborepo whenever the base has turbo.json, as the builders do, and names what it loaded.
         self.assertIn("Load `bht-team:turborepo` when the base branch has a `turbo.json` at its root. In a repo where neither applies, load neither.", reviewer)
         self.assertIn("Name the stack skills you loaded in the report (section 7).", reviewer)
-        self.assertIn("- Stack skills: one line naming the stack skills you loaded (section 3)", reviewer)
+        self.assertIn("- Stack skills: one line naming the stack skills and the skills for this diff you loaded (section 3)", reviewer)
         # Each of the three skills says when it applies and that no agent preloads it.
         for name in STACK_SKILLS:
             skill = f"skills/{name}/SKILL.md"
@@ -226,6 +247,60 @@ class RepoCommands(unittest.TestCase):
         self.assertIn("Applies only to a repo that uses Turborepo (a turbo.json at its root)", front_matter("skills/turborepo/SKILL.md"))
         self.assertIn("Applies only to a Next.js app", front_matter("skills/nextjs/SKILL.md"))
         self.assertIn("Applies only when `compliance.data`", front_matter("skills/hipaa-compliance/SKILL.md"))
+
+    def test_the_reviewer_loads_four_skills_only_when_the_diff_calls_for_them(self):
+        rel = "agents/reviewer.md"
+        preloaded = preloads(rel)
+        self.assertEqual(preloaded, ["issue-spec", "seams", "coding-standards", "pii-compliance", "review-lessons", "security-standards", "review-cases"])
+        body = text(rel)
+        self.assertIn("- **Skills for this diff**:", body)
+        self.assertIn("When in doubt whether a condition holds, load it.", body)
+        self.assertIn('Load each the way "Skills for this repo\'s stack" says (How to load one), by the name below:', body)
+        # A plan review has no diff, so the conditions are read against the plan; a skill that could not be loaded is never passed over.
+        self.assertIn("- In a plan review there is no diff: read each condition against what the issue, the contract and the plan name. "
+                      "There, a skill that applies and could not be loaded is one of the Plan findings.", body)
+        self.assertIn('A skill that applies and could not be loaded is named in the report with the checks that were not run, and the verdict is not '
+                      '"ready to merge": a check not run is not passed.', body)
+        for name, when in DIFF_SKILLS.items():
+            self.assertNotIn(name, preloaded)
+            self.assertIn(when, line_with(rel, f"`bht-team:{name}`"), name)
+        # The builders are told to load ci-cd-standards for the same kinds of change as the reviewer.
+        reviewer_when = line_with(rel, "`bht-team:ci-cd-standards`").split("when the diff changes ")[1].split(", or a vendored copy of the team")[0]
+        for builder in BUILDER_AGENTS:
+            self.assertIn(reviewer_when, line_with(builder, "- `bht-team:ci-cd-standards`:"), builder)
+        # The re-reviewer has no Skill tool, so it keeps what it had.
+        self.assertIn("frontend-standards", preloads("agents/re-reviewer.md"))
+
+    def test_the_reviewers_case_files_are_reached_by_a_pointer_and_fail_closed(self):
+        body = text("agents/reviewer.md")
+        cases = text("skills/review-cases/SKILL.md")
+        # Each file is named where its text was, with the condition for reading it.
+        self.assertIn("is in `vendored-copies.md` of the review-cases skill: read it when the repo has a copy of the team, on the base or at the head", body)
+        self.assertIn("how it is asked and how its answer is read are in `second-opinion.md` of the review-cases skill. "
+                      "Read it when the base branch's profile names a `secondOpinion` tool", body)
+        # A file is read from the base branch, never from what a pull request can change, and one that could not be read is never passed over.
+        self.assertIn("on the base branch, by object id", cases)
+        self.assertIn("never from the working tree or the pull request", cases)
+        self.assertIn('When it is `vendored-copies.md`, the verdict is not "ready to merge": those are security checks, and a check not run is not passed.', cases)
+        self.assertIn("When it is `second-opinion.md`, no tool is asked and nothing is sent, because the guards are in that file", cases)
+        self.assertIn("In a pass that is resolving an open `codex=requested`, the marker stays `codex=requested` and the line says the answer was not read", cases)
+        # The checks of section 5 are in the reviewer itself and in no case file.
+        self.assertEqual(sorted(path.name for path in (CORE / "skills" / "review-cases").glob("*.md")), ["SKILL.md", "second-opinion.md", "vendored-copies.md"])
+        self.assertIn("The checks of section 5 are not here: they stay in the reviewer", cases)
+
+    def test_a_skills_description_names_as_preloading_it_only_agents_that_do(self):
+        names = {"frontend", "backend", "reviewer", "re-reviewer", "security-reviewer", "pm", "qa", "ux", "e2e-runner", "test-runner"}
+        for skill in sorted((CORE / "skills").glob("*/SKILL.md")):
+            rel = f"skills/{skill.parent.name}/SKILL.md"
+            said = re.search(r"Preloaded into ([^;.]+)", front_matter(rel))
+            if not said:
+                continue
+            listed = {word for word in re.split(r"[^a-z0-9-]+", said.group(1)) if word in names}
+            if "the reviewers" in said.group(1):
+                listed |= {"reviewer", "re-reviewer"}
+            does = {name for name in names if skill.parent.name in preloads(f"agents/{name}.md")}
+            self.assertTrue(listed, f"{rel}: 'Preloaded into' names no agent")
+            self.assertTrue(listed <= does, f"{rel} says {sorted(listed)} preload it; the frontmatter of {sorted(listed - does)} does not")
 
     def test_every_command_key_an_agent_or_skill_names_is_in_the_contract(self):
         commands = set(SCHEMA["properties"]["commands"]["properties"])
@@ -238,7 +313,7 @@ class RepoCommands(unittest.TestCase):
         # Where a skill named a deploy script, it now names the profile's key for it.
         for rel in ("skills/work-issue/e2e.md", "skills/frontend-standards/SKILL.md"):  # the e2e rules of work-issue live in e2e.md
             self.assertIn("a preview the owner deployed (`hosting.previewCommand` in the profile)", text(rel), rel)
-        self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/SKILL.md"))
+        self.assertIn("(`hosting.productionCommand` in the profile, or the Deploy workflow)", text("skills/ci-cd-standards/release-train.md"))  # the main-only rule sits in this subject file
 
     def test_no_agent_looks_for_a_command_outside_the_profile(self):
         for rel in AGENTS:
@@ -284,16 +359,18 @@ class RepoCommands(unittest.TestCase):
 
     def test_the_builders_add_a_dependency_with_the_repo_s_own_package_manager(self):
         self.assertIn("An agent adds no dependency and runs no package manager of its own.", GUIDE)
-        for rel in ("agents/frontend.md", "agents/backend.md"):
-            rule = line_with(rel, "**The repo's package manager.**")
-            for phrase in ["`packageManager` in the profile names it", "`commands.install` is how the repo installs",
-                           "never with another manager's, because a second lockfile gives the repo two records of what it installs",
-                           "With `packageManager` set to `none`, add no dependency and run no package manager, and say so in one line when the task needed one."]:
-                self.assertIn(phrase, rule, (rel, phrase))
+        rule = line_with(BUILDER_RULES, "**The repo's package manager.**")
+        for phrase in ["`packageManager` in the profile names it", "`commands.install` is how the repo installs",
+                       "never with another manager's, because a second lockfile gives the repo two records of what it installs",
+                       "With `packageManager` set to `none`, add no dependency and run no package manager, and say so in one line when the task needed one."]:
+            self.assertIn(phrase, rule, phrase)
+        for rel in BUILDER_AGENTS:
+            self.assertIn("bht-team:builder-rules", preloads_all(rel), rel)
+            self.assertIn('- **The repo\'s package manager** (builder-rules, "The repo\'s package manager").', text(rel), rel)
 
     def test_pnpm_s_own_toolchain_notes_sit_in_the_skill_written_with_it(self):
-        pins = text("skills/ci-cd-standards/SKILL.md")
-        pins = pins[pins.index("## One pin for the toolchain"):pins.index("## Reviewing a CI/CD change")]
+        pins = text("skills/ci-cd-standards/toolchain-pins.md")  # the section sits in its subject file, and ends it
+        pins = pins[pins.index("## One pin for the toolchain"):]
         self.assertIn("- Node is pinned once, in `package.json#devEngines.runtime`.", pins)
         self.assertIn("in `packageManager` in `package.json`: the one the profile's `packageManager` names", pins)
         self.assertIn('is in the turborepo skill ("Toolchain")', pins)
@@ -303,10 +380,10 @@ class RepoCommands(unittest.TestCase):
             self.assertIn(phrase, notes, phrase)
         # The rule about parsing the dry run is written once, in ci-cd-standards; the pnpm note points at it.
         rule = "Parse `--dry=json` from the turbo binary itself"
-        self.assertEqual((text("skills/ci-cd-standards/SKILL.md").count(rule), turbo.count(rule)), (1, 0))
+        self.assertEqual((text("skills/ci-cd-standards/turbo-scoping.md").count(rule), turbo.count(rule)), (1, 0))
         self.assertIn("That is why ci-cd-standards has `--dry=json` parsed from the turbo binary itself.", notes)
         self.assertIn("These rules are for a repo that uses Turborepo; the turborepo skill, loaded there, says how turbo itself works.",
-                      text("skills/ci-cd-standards/SKILL.md"))
+                      text("skills/ci-cd-standards/turbo-scoping.md"))
 
 
 if __name__ == "__main__":

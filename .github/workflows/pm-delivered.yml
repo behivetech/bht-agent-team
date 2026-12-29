@@ -1,0 +1,63 @@
+# Moves a pm item to Ready to release when the pull request that delivers it merges into `main`.
+# Merged is not released, so it is not Done. docs/pm-delivered.md says what it does and what it is held to.
+#
+# A push to `main` is a merge commit, a squash or a rebase merge. A push with no pull request behind it
+# is skipped as `direct-push`. Whoever can write to `main` can start this job and so
+# reach the token. The script reads the merged pull request from GitHub and acts on its body only if the
+# body was not edited after the merge. It runs plain Node with no install and no cache. The pull request's
+# text is data for the script and never reaches a shell line.
+#
+# This is this repository's own setup. The plugin does not install it for anyone.
+#
+# Off until the owner turns it on: the job runs only while the repository variable PM_DELIVERED is `on`.
+# The owner first creates the Environment `pm-ateam` (or checks that an existing one has exactly one
+# deployment branch rule, `main`) and adds its secret PM_TOKEN_ATEAM. The variable does not guard the
+# Environment: a copy of this file on another branch could create it empty before then, so the
+# deployment branch rule is what keeps the secret to `main`. docs/pm-delivered.md says what stays open.
+name: pm-delivered
+
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+# One group per commit, never cancelled: a group per ref keeps only one pending run, so a second merge
+# landing while one runs would drop the first merge's run. Per commit, two merges run side by side and
+# neither is lost.
+concurrency:
+  group: pm-delivered-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    name: Mark the delivered item Ready to release in pm
+    if: vars.PM_DELIVERED == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pm-ateam
+    permissions:
+      contents: read # the checkout of the pushed commit
+      pull-requests: read # the GraphQL read of the merged pull request and the REST read of the commit's pull requests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          # No dependency cache: the one job that holds the pm token restores nothing an earlier run could have poisoned.
+          package-manager-cache: false
+
+      - name: Comment on the delivered item and move it to Ready to release
+        run: node scripts/pm-mark-delivered.mjs
+        env:
+          PUSHED_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PM_TOKEN_ATEAM: ${{ secrets.PM_TOKEN_ATEAM }}

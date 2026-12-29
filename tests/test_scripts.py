@@ -3,7 +3,7 @@
 import contextlib, importlib.util, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, tempfile, time, unittest
 from unittest import mock
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 TESTS = pathlib.Path(__file__).resolve().parent
 # The core plugin's hook scripts; `find_script(name)` finds any script in either plugin.
@@ -1393,9 +1393,12 @@ class QaOptIn(unittest.TestCase):
     def test_qa_release_explains_and_stops_when_off_or_missing(self):
         t = self.text("skills/qa-release/SKILL.md")
         step0 = t[t.index("## 0. Which release steps run"):t.index("## 1. Read the state")]
-        for phrase in ["When `qa` is `none`", "QA skipped: the profile names no QA step", "run `/bht-team:setup-project` again",
-                       "give the two lines and stop", "never merges"]:
+        off = self.text("skills/qa-release/qa-off.md")  # what QA would do and how to turn it on moved to this subject file
+        for phrase in ["When `qa` is `none`", "QA skipped: the profile names no QA step", "give the two lines and stop"]:
             self.assertIn(phrase.lower(), step0.lower(), phrase)
+        self.assertIn("`qa-off.md`", step0)
+        for phrase in ["run `/bht-team:setup-project` again", "never merges"]:
+            self.assertIn(phrase.lower(), off.lower(), phrase)
 
     def test_nothing_repo_specific_is_hardcoded_in_the_qa_flow(self):
         for rel in ["agents/qa.md", "skills/qa-release/SKILL.md"]:
@@ -1447,7 +1450,9 @@ class FigmaOptIn(unittest.TestCase):
         self.assertTrue(supplied.endswith("| none: never `bht-team:ux` |"), supplied)
         self.assertIn("`design.by` is `agent`", agent)
         self.assertTrue(agent.endswith("| Design | `bht-team:ux` |"), agent)
-        self.assertEqual(t.count("Never launch `bht-team:ux`"), 1, "in SKILL.md once, for none; the supplied copy is in supplied-design.md")
+        # over the whole skill: once for `none` (the base held it once in SKILL.md, now in design-step.md), once for supplied (supplied-design.md)
+        self.assertEqual(skill_text("skills/work-issue/SKILL.md").count("Never launch `bht-team:ux`"), 2, "once for none, once in supplied-design.md, and in no other file of the skill")
+        self.assertEqual(self.text("skills/work-issue/design-step.md").count("Never launch `bht-team:ux`"), 1, "in design-step.md once, for none; the supplied copy is in supplied-design.md")
         self.assertEqual(self.text("skills/work-issue/supplied-design.md").count("Never launch `bht-team:ux`"), 1)
 
     def test_ux_reports_a_missing_connector_with_the_guide(self):
@@ -1466,7 +1471,7 @@ class FigmaOptIn(unittest.TestCase):
         supplied = next(l for l in t.splitlines() if l.startswith("| `needs-design`") and "`supplied`" in l)
         self.assertNotIn("**gate**", supplied)
         self.assertIn("`needs-contract` row below", supplied)
-        self.assertIn("the contract step still runs this time", t)
+        self.assertIn("the contract step still runs this time", self.text("skills/work-issue/design-step.md"))
 
 
 class ComponentsFirst(unittest.TestCase):
@@ -1475,10 +1480,11 @@ class ComponentsFirst(unittest.TestCase):
         return locate(rel).read_text()
 
     def test_frontend_standards_has_the_catalog_and_atomic_sections(self):
-        t = self.text("skills/frontend-standards/SKILL.md")
-        catalog = t[t.index("## Published components first"):t.index("## Atomic design")]
+        t = self.text("skills/frontend-standards/component-source.md")
+        catalog = t[t.index("## Published components first"):t.index("## When no published component fits")]
         self.assertIn("registry.npmjs.org/-/v1/search", catalog)
-        atomic = t[t.index("## Atomic design"):t.index("## Tests")]
+        t = self.text("skills/frontend-standards/components.md")
+        atomic = t[t.index("## Atomic design"):]  # the last section of the file
         for level in ["Atom", "Molecule", "Organism", "Template", "Page"]:
             self.assertIn(f"| {level} |", atomic, level)
         for example in ["atoms.button", "molecules.empty-state", "organisms.site-header", "templates.page"]:
@@ -1542,12 +1548,16 @@ class Leftovers(unittest.TestCase):
         self.assertIn("Ready means 0 must-fix, leftovers (section 5, item 13) included", reviewer)
 
     def test_the_builders_clear_leftovers_and_state_them_in_the_pr_body(self):
+        # The leftovers rule is written once, in builder-rules, which each builder preloads and points at.
+        rules = self.text("skills/builder-rules/SKILL.md")
+        self.assertIn("**Leave nothing behind.**", rules)
+        self.assertIn("section 5, item 13", rules)
         for rel in ["agents/frontend.md", "agents/backend.md"]:
             t = self.text(rel)
-            self.assertIn("**Leave nothing behind.**", t, rel)
+            self.assertIn("  - bht-team:builder-rules\n", t, rel)
+            self.assertIn('- **Leave nothing behind** (builder-rules, "Leave nothing behind").', t, rel)
             self.assertIn("`## Removed / Left behind` section", t, rel)
             self.assertIn("the Removed / Left behind lines", t, rel)
-            self.assertIn("section 5, item 13", t, rel)
 
     def test_work_issue_checks_the_statement_and_never_defers_a_leftover(self):
         t = self.text("skills/work-issue/SKILL.md")
@@ -1558,7 +1568,8 @@ class Leftovers(unittest.TestCase):
         self.assertIn("The reviewer's Leftovers check (reviewer, section 5, item 13) is the one list",
                       self.text("skills/coding-standards/SKILL.md"))
         self.assertIn("Removed / Left behind", self.text("README.md"))
-        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/coding-standards/SKILL.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "skills/work-issue/SKILL.md", "skills/work-issue/review-step.md",
+                    "skills/work-issue/closing-review.md", "skills/coding-standards/SKILL.md"]:
             self.assertNotIn("**Replaced but not removed.**", self.text(rel), rel)
 
 
@@ -1617,8 +1628,8 @@ class ComponentProposals(unittest.TestCase):
         return locate(rel).read_text()
 
     def section(self):
-        t = self.text("skills/frontend-standards/SKILL.md")
-        return t[t.index("## When no published component fits"):t.index("## Atomic design")]
+        t = self.text("skills/frontend-standards/component-source.md")
+        return t[t.index("## When no published component fits"):]  # the last section of the file
 
     def test_the_proposal_template_has_every_field_and_the_label(self):
         t = self.text(".github/ISSUE_TEMPLATE/component-proposal.yml")
@@ -1652,7 +1663,7 @@ class ComponentProposals(unittest.TestCase):
         self.assertIn("TEMPORARY(bht-agent-team#<proposal number>)", s)
 
     def test_the_swap_when_the_package_ships(self):
-        s = self.section()
+        s = self.text("skills/frontend-standards/SKILL.md")  # the swap check runs at the start of any UI work, so it sits in the main file
         self.assertIn("change the imports at every call site", s)
         self.assertIn('grep -rn "TEMPORARY(bht-agent-team#"', s)
 
@@ -1740,9 +1751,11 @@ class GeneratorsFirst(unittest.TestCase):
                 self.assertIn(phrase, t, (rel, phrase))
         pm = self.text("agents/pm.md")
         self.assertIn("names the generator that scaffolds it", pm)
-        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/SKILL.md"]:
+        for rel in ["agents/frontend.md", "agents/backend.md", "agents/pm.md", "skills/coding-standards/SKILL.md", "skills/frontend-standards/components.md"]:
             t = self.text(rel)
-            self.assertIn("ask the owner" if rel != "agents/frontend.md" and rel != "agents/backend.md" else "The owner decides", t, rel)
+            self.assertIn("then extends a generator or adds one" if rel == "agents/pm.md" else "then extend a generator or add one", t, rel)
+            for old in ["stop and ask the owner", "stop and say so in your return: name what you were about to create", "never write a new generator", "Never write a new generator", "The owner decides; never write"]:
+                self.assertNotIn(old, t, (rel, old))
             self.assertNotIn("`pnpm gen generator`", t, rel)
 
     def test_the_reviewer_flags_a_hand_built_skeleton(self):
@@ -1756,7 +1769,7 @@ class GeneratorsFirst(unittest.TestCase):
         for phrase in ["Never run the generator command with no generator named", "Never rename or move a generated file",
                        "copy an existing package", "`create-bht-component-registry`", "`create-bht-app`"]:
             self.assertIn(phrase, section, phrase)
-        self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/SKILL.md"))
+        self.assertIn('coding-standards, "Generators first"', self.text("skills/frontend-standards/components.md"))
 
     def test_setup_offers_the_matching_starter_with_an_explanation(self):
         t = self.text("skills/setup-project/questions.md")
@@ -1773,9 +1786,18 @@ class BlocksAndLingui(unittest.TestCase):
     def text(self, rel):
         return locate(rel).read_text()
 
+    HOMES = {"## Class names": STANDARDS, "## Blocks": "skills/frontend-standards/blocks.md",
+             "## Components written before blocks": "skills/frontend-standards/legacy-styles.md",
+             "## Text with Lingui": "skills/frontend-standards/lingui.md"}  # the file of the skill that holds each section
+
     def section(self, start, end):
-        t = self.text(self.STANDARDS)
-        return t[t.index(start):t.index(end)]
+        """The section that starts at `start`, read in the file that holds it, up to `end` or the next section."""
+        t = self.text(self.HOMES[start])
+        begin = t.index(start) + len(start)
+        stop = t.find(end, begin)
+        if stop == -1:  # the section after it sits in another file, so this one ends at the next heading of its own
+            stop = t.find("\n## ", begin)
+        return t[t.index(start):stop if stop != -1 else len(t)]
 
     def line(self, rel, marker):
         return next(l for l in self.text(rel).splitlines() if marker in l)
@@ -1787,13 +1809,13 @@ class BlocksAndLingui(unittest.TestCase):
         note = self.section("## Components written before blocks", "## Stylesheets")
         self.assertIn("`getClassName`", note)
         self.assertIn("`block convert <name>.module.scss`", note)
-        catalog = self.line(self.STANDARDS, "The catalog's other categories map onto the levels")
+        catalog = self.line("skills/frontend-standards/components.md", "The catalog's other categories map onto the levels")
         # The only places an old name may stand: the conversion note, the reviewer's check that tells old
         # components from new ones, and the list of catalog packages that are not components.
         example = '    "i18n": "react-intl"\n'
         allowed = {"react-intl": {"skills/setup-project/upgrade.md": example},  # a value in the upgrade example, not a rule
-                   "getClassName": {self.STANDARDS: note, "agents/reviewer.md": self.blocks_check()},
-                   "get-class-name": {self.STANDARDS: catalog}}
+                   "getClassName": {self.HOMES["## Components written before blocks"]: note, "agents/reviewer.md": self.blocks_check()},
+                   "get-class-name": {"skills/frontend-standards/components.md": catalog}}
         for folder in ["skills", "agents"]:
             for path in sorted((REPO_ROOT / folder).rglob("*.md")):
                 rel = str(path.relative_to(REPO_ROOT))
@@ -1830,7 +1852,7 @@ class BlocksAndLingui(unittest.TestCase):
     def test_the_native_file_is_stated_the_same_way_in_the_skill_and_both_agents(self):
         flag = '`"blocks": { "native": false }`'
         blocks = self.section("## Blocks", "## Components written before blocks")
-        self.assertIn(f"says so in its `package.json`, {flag}, and gets the CSS only", blocks)
+        self.assertIn(f"says so in its `package.json`, {flag}, and gets the CSS and the web module only", blocks)
         frontend = self.line("agents/frontend.md", "**A new component's styles are a block**")
         self.assertIn(f"and `<name>.block.native.ts` too unless the package's `package.json` sets {flag}", frontend)
         self.assertIn("so set that first in a package that never ships React Native", frontend)
@@ -2804,7 +2826,8 @@ class VercelDeploy(unittest.TestCase):
     def test_no_preview_per_pr_is_assumed_and_the_git_author_error_is_covered(self):
         for rel in ["skills/setup-project/SKILL.md", "skills/setup-project/questions.md", "skills/setup-project/repo-setup.md",
                     "skills/setup-project/upgrade.md", "templates/bht-profile.schema.json", "templates/bht-profile.md.template",
-                    "skills/work-issue/SKILL.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
+                    "skills/work-issue/SKILL.md", "skills/work-issue/e2e.md", "skills/work-issue/closing-review.md",
+                    "skills/work-issue/review-step.md", "skills/frontend-standards/SKILL.md", "agents/e2e-runner.md"]:
             t = self.text(rel)
             for stale in ["vercel-bot-comment", "preview URL pattern", "the Vercel preview", "against the preview)"]:
                 self.assertNotIn(stale, t, (rel, stale))
@@ -2812,7 +2835,7 @@ class VercelDeploy(unittest.TestCase):
 
     def test_ci_cd_standards_has_the_usage_budget_and_the_reviewer_enforces_it(self):
         ci = self.text("skills/ci-cd-standards/SKILL.md")
-        budget = ci[ci.index("## Usage budget"):ci.index("## Each check runs once")]
+        budget = ci[ci.index("## Usage budget"):ci.index("## Reviewing a CI/CD change")]  # the next section of the main file
         for phrase in ["every push", "draft", "`workflow_dispatch`", "`timeout-minutes`",
                        "`cancel-in-progress: true`", "Local hooks are the gate", "No automatic deploys", "owner's yes", "Usage"]:
             self.assertIn(phrase, budget, phrase)
@@ -2821,11 +2844,16 @@ class VercelDeploy(unittest.TestCase):
             self.assertIn(phrase, rv, phrase)
 
     def test_agents_never_deploy_and_use_the_vercel_plugin_when_present(self):
+        # The builders' deploy and Vercel rules are written once, in builder-rules, which each builder preloads and points at.
+        rules = self.text("skills/builder-rules/SKILL.md")
+        self.assertIn("Never deploy", rules)
+        for skill in ["vercel:deploy", "vercel:env", "vercel:vercel-cli", "vercel:deployments-cicd"]:
+            self.assertIn(skill, rules, skill)
         for agent in ["frontend", "backend"]:
             a = self.text(f"agents/{agent}.md")
-            self.assertIn("Never deploy", a, agent)
-            for skill in ["vercel:deploy", "vercel:env", "vercel:vercel-cli", "vercel:deployments-cicd"]:
-                self.assertIn(skill, a, (agent, skill))
+            self.assertIn("  - bht-team:builder-rules\n", a, agent)
+            self.assertIn('- Never deploy (builder-rules, "Never deploy").', a, agent)
+            self.assertIn('- Vercel skills (builder-rules, "Vercel").', a, agent)
         e2e = self.text("agents/e2e-runner.md")
         self.assertIn("never deploy one yourself", e2e)
         self.assertIn("Prefer local runs", e2e)
@@ -2847,8 +2875,8 @@ class ReleaseTrain(unittest.TestCase):
         self.assertNotIn("git push origin <production>:refs/heads/dev", t)
 
     def test_ci_cd_standards_documents_the_flow(self):
-        ci = self.text("skills/ci-cd-standards/SKILL.md")
-        train = ci[ci.index("## The release train"):ci.index("## Each check runs once")]
+        ci = self.text("skills/ci-cd-standards/release-train.md")  # the section sits in its subject file
+        train = ci[ci.index("## The release train"):]
         for phrase in ["`dev`", "`release/<version>`", "`staging`", "squash-merged", "full e2e suite", "QA agent",
                        "nightly", "changesets", "9 packages", "10 minutes 20 seconds", "nothing deploys on a merge",
                        "`cancel-in-progress: false`", "`timeout-minutes`", "**Main only**"]:
@@ -3819,7 +3847,7 @@ class NpmPublishing(unittest.TestCase):
         for phrase in ["not a limit npm documents", "learned from experience", "costs minutes", "which costs days"]:
             self.assertIn(phrase, skill, phrase)
         self.assertNotIn("npm locks accounts that publish too fast", skill)
-        versions = " ".join(self.text("skills/ci-cd-standards/SKILL.md").split())
+        versions = " ".join(self.text("skills/ci-cd-standards/release-train.md").split())
         self.assertIn("a safe pace learned from experience, not a limit npm documents", versions)
         extras = " ".join((EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text().split())
         self.assertIn("a safe pace learned from experience, not a limit npm documents", extras)
@@ -3828,7 +3856,7 @@ class NpmPublishing(unittest.TestCase):
         t = self.text("templates/CLAUDE.md.template")
         self.assertIn("- Publishes to npm:", t)
         self.assertIn("load `bht-team:npm-publishing`", t)
-        self.assertIn("npm-publishing", self.text("skills/ci-cd-standards/SKILL.md"))
+        self.assertIn("npm-publishing", self.text("skills/ci-cd-standards/release-train.md"))
 
 
 class Welcome(unittest.TestCase):

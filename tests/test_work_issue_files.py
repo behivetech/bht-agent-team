@@ -12,12 +12,14 @@ from layout import CORE, EXTRAS
 
 WORK = CORE / "skills" / "work-issue"
 SKILL = (WORK / "SKILL.md").read_text()
+REVIEW = (WORK / "review-step.md").read_text()  # "The review step" lives in its own file
+E2E = (WORK / "e2e.md").read_text()  # so does "When e2e runs"
 
 
-def part(start, end):
-    """The text of SKILL.md from one heading to the next."""
-    begin = SKILL.index(start)
-    return SKILL[begin:SKILL.index(end, begin + len(start))]
+def part(start, end, text=SKILL):
+    """The text of a file (SKILL.md unless another is given) from one heading to the next."""
+    begin = text.index(start)
+    return text[begin:text.index(end, begin + len(start))]
 
 
 SECTION_2 = part("## 2. Pick the step from the labels", "| Labels | Step | Agent |")
@@ -38,6 +40,26 @@ def names(text):
 NAMES = {each.name: names(each.read_text()) for each in WORK.glob("*.md")}
 
 
+def listed():
+    """The sections the main file's list of subject files says each file holds: file name -> quoted names, lower-cased."""
+    found = {}
+    for line in SKILL.split("## Subject files", 1)[1].split("\n## ", 1)[0].splitlines():
+        files = re.findall(r"^- `([\w.-]+\.md)`", line)
+        if files:
+            found[files[0]] = {each.lower().rstrip(".:") for each in re.findall(r'"([^"]+)"', line)}
+    return found
+
+
+LISTED = listed()
+
+
+def resolves(section):
+    """A section named without a file is found in SKILL.md, or in the file the main file's list says holds it."""
+    if section in NAMES["SKILL.md"]:
+        return True
+    return any(section in LISTED[file] and section in NAMES[file] for file in LISTED)
+
+
 class EachSideFileIsReached(unittest.TestCase):
     def bullet(self, text, file):
         found = [line for line in text.splitlines() if f"`{file}`" in line]
@@ -53,12 +75,12 @@ class EachSideFileIsReached(unittest.TestCase):
         line = self.bullet(SECTION_2, "child-prs.md")
         self.assertIn("base is not `branches.base`", line)
         self.assertIn("before you pick a row", line)
-        self.assertIn("child-prs.md", part("### The review step", "**Match the review to the risk.**"))
+        self.assertIn("child-prs.md", part("## The review step", "**Match the review to the risk.**", REVIEW))
 
     def test_the_e2e_rules_are_read_when_the_profile_has_an_e2e_object(self):
         line = self.bullet(SECTION_2, "e2e.md")
         self.assertIn("`e2e` object", line)
-        self.assertIn("e2e.md", part("### When e2e runs", "When the agent returns"))
+        self.assertIn("e2e.md", E2E[E2E.index("## When e2e runs"):])  # the last section of the file
 
     def test_the_code_host_gap_is_read_before_any_reviewer_is_launched(self):
         line = self.bullet(SECTION_2, "code-host-gap.md")
@@ -70,8 +92,8 @@ class EachSideFileIsReached(unittest.TestCase):
         self.assertIn("defers anything", line)
         self.assertIn("Lessons lines", line)
         self.assertIn("read `follow-up-issue.md` first", line)
-        self.assertIn("follow-up-issue.md", part("### The review step", "### The closing review"))
-        header = (WORK / "follow-up-issue.md").read_text().splitlines()[2]
+        self.assertIn("follow-up-issue.md", REVIEW)
+        header = (WORK / "follow-up-issue.md").read_text().splitlines()[4]  # lines 1 to 3 are the heading and the opening line of the subject file
         self.assertIn("(section 2)", header)
         self.assertIn("defers anything or a report carries Lessons lines", header)
 
@@ -105,9 +127,12 @@ class EveryCitationResolves(unittest.TestCase):
                 for file, section in CITE.findall(body):
                     checked += 1
                     wanted = section.strip().lower().rstrip(".:")
-                    target = file or "SKILL.md"  # no file named: the section must be in SKILL.md itself
+                    target = file or "SKILL.md"  # no file named: the section is in SKILL.md, or in the file its list says holds it
                     self.assertIn(target, NAMES, (str(path), file))
-                    self.assertIn(wanted, NAMES[target], (str(path), target, section))
+                    if file:
+                        self.assertIn(wanted, NAMES[target], (str(path), target, section))
+                    else:
+                        self.assertTrue(resolves(wanted), (str(path), target, section))
                 for file in FILE_CITE.findall(body):
                     checked += 1
                     self.assertIn(file, NAMES, (str(path), file))
@@ -130,9 +155,9 @@ class EveryCitationResolves(unittest.TestCase):
             body = (WORK / file).read_text()
             for section in OWN_QUOTE.findall(body):
                 checked += 1
-                self.assertIn(section.lower().rstrip(".:"), NAMES["SKILL.md"], (file, section))
+                self.assertTrue(resolves(section.lower().rstrip(".:")), (file, section))
             for group in HEADER_CITE.findall(body):
                 for section in re.findall(r'"([^"]+)"', group):
                     checked += 1
-                    self.assertIn(section.lower().rstrip(".:"), NAMES["SKILL.md"], (file, section))
+                    self.assertTrue(resolves(section.lower().rstrip(".:")), (file, section))
         self.assertGreaterEqual(checked, 18)

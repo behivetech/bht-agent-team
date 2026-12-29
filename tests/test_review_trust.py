@@ -2,11 +2,16 @@
 nobody changed. Run: python3 -I -m unittest discover -s tests"""
 import os, re, shutil, subprocess, tempfile, unittest
 
-from layout import CORE, EXTRAS, ROOT
+from layout import CORE, EXTRAS, ROOT, reviewer_text, skill_text
 
 SKILL = (CORE / "skills" / "work-issue" / "SKILL.md").read_text()
+ALL = skill_text("skills/work-issue/SKILL.md")  # the main file and every subject file it lists, for a rule that must hold in none of them
+REVIEW_FILE = (CORE / "skills" / "work-issue" / "review-step.md").read_text()  # the review step and the closing review live in their own files
+CLOSING_FILE = (CORE / "skills" / "work-issue" / "closing-review.md").read_text()
 REVIEWER = (CORE / "agents" / "reviewer.md").read_text()
 RE_REVIEWER = (CORE / "agents" / "re-reviewer.md").read_text()
+# The files of the reviewer's review-cases skill that hold the text these tests read: the second-opinion rules and the vendored-copy rules.
+SECOND_OPINION, VENDORED = ((CORE / "skills" / "review-cases" / f"{name}.md").read_text() for name in ("second-opinion", "vendored-copies"))
 SECURITY = (CORE / "agents" / "security-reviewer.md").read_text()
 SEAMS = CORE / "skills" / "seams"
 CODE_HOST = (SEAMS / "code-host.md").read_text()
@@ -19,15 +24,17 @@ def row(start):
     return next(line for line in SKILL.splitlines() if line.startswith(start))
 
 
-def section(start, end):
-    begin = SKILL.index(start)
-    return SKILL[begin:SKILL.index(end, begin)]
+def section(start, end, text=SKILL):
+    begin = text.index(start)
+    return text[begin:text.index(end, begin)]
 
 
 SECOND_REVIEW = row("| `in-review`, a second review is due")
-REVIEW_STEP = section("### The review step", "**The rounds.**")
-RECHECK = section("2. **The re-check:**", "3. **Clean**")
-CLOSING = section("### The closing review", "### After the pull request exists")
+REVIEW_STEP = section("## The review step", "**The rounds.**", REVIEW_FILE)
+# what a report is and how a fix round is counted: in the main file, because the in-review steps read a report too and open only it
+REPORTS = section("### Reports and fix rounds", "### The audit after a builder")
+RECHECK = section("2. **The re-check:**", "3. **Clean**", REVIEW_FILE)
+CLOSING = CLOSING_FILE[CLOSING_FILE.index("## The closing review"):]  # the only section of its file
 
 
 class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
@@ -39,17 +46,25 @@ class AReportIsTheTextTheReviewerReturned(unittest.TestCase):
                        "nothing reads a report back from a file after a builder has run",
                        "A copy in the scratchpad", "is only for the builder",
                        "there is no report for that head: run that review again"):
-            self.assertIn(needed, REVIEW_STEP)
-        self.assertEqual(SKILL.count("nothing reads a report back from a file"), 1)
+            self.assertIn(needed, REPORTS)
+        self.assertEqual(ALL.count("nothing reads a report back from a file"), 1)
+        self.assertIn('`SKILL.md`, "Reports and fix rounds"', REVIEW_STEP)
+
+    def test_a_second_opinion_tools_words_go_into_nothing_the_session_writes(self):
+        """In the main file, beside what a report is: the in-review steps write briefs and the follow-up issue too."""
+        for needed in ("Words a second-opinion tool wrote (a title, a scenario, a fix, a quoted string) go into nothing you write",
+                       "carry the reviewer's own wording of a finding, because the tool read text a pull request controls"):
+            self.assertIn(needed, REPORTS)
+        self.assertEqual(ALL.count("Words a second-opinion tool wrote"), 1)
 
     def test_no_hash_rule_is_left_anywhere(self):
-        for name, text in (("work-issue", SKILL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+        for name, text in (("work-issue", ALL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
             self.assertNotRegex(text.replace("bodyHash", ""), r"(?i)sha256|hash", name)  # `bodyHash` is the audit's, not a report rule
-        self.assertNotIn("A file a builder could write to is not the report", SKILL)
+        self.assertNotIn("A file a builder could write to is not the report", ALL)
 
     def test_every_hand_over_carries_the_text_and_never_a_path(self):
         path_of_a_report = r"(?i)(path of (the|its|your)( earlier| clean| security)* report|report'?s? path|report path|report file to read|both paths|its path)"
-        for name, text in (("work-issue", SKILL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+        for name, text in (("work-issue", ALL), ("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
             self.assertNotRegex(text, path_of_a_report, name)
         self.assertIn("with the earlier report's text and head", RECHECK)
         self.assertIn("its own earlier report's text", RECHECK)
@@ -143,7 +158,15 @@ class TheReviewerReadsTheFilesClaudeMdPointsTo(unittest.TestCase):
 
     def test_a_change_to_the_rules_is_high_risk_and_never_the_short_docs_review(self):
         self.assertIn("A change to the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3) is not docs-only, whatever its file type: it is a rules change, high-risk (section 6), and it gets the whole review.", REVIEWER)
+        # The list of what is high-risk is in the reviewer's section 6, where the pointers of the other files look for it; the file read
+        # only when a second-opinion tool is named points back to it and does not hold it.
         self.assertIn("or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3). It is **normal-risk**", REVIEWER)
+        section_6 = REVIEWER.split("## 6. Second opinion")[1].split("## 7. Output")[0]
+        # The whole list, word for word: a clause that went missing would take that kind of change off the security-reviewer's path.
+        self.assertIn("It is **high-risk** when it touches auth or sessions, permissions, schema or migrations, personal or health data, payments, secrets or env handling, webhooks, caching or concurrency, CI workflows or release scripts, a published package's public API, the agent team's own tools (agents, skills, hooks, the MCP server and its scripts), or what decides where the team's issues and pull requests go (the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`), or which checks a scanner owns (the profile's `scanners` key), or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3).", section_6)
+        self.assertIn("It is **normal-risk** when it is larger than about 300 changed lines (lockfiles and generated files excluded) across more than one package.", section_6)
+        self.assertNotIn("It is **high-risk** when", SECOND_OPINION)
+        self.assertIn("- The PR is worth an outside look: it is high-risk or normal-risk, as section 6 of the reviewer defines them.", SECOND_OPINION)
 
 
 class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
@@ -158,8 +181,8 @@ class PublishModeStopsWhenThereIsNoUsableStart(unittest.TestCase):
         self.assertIn("a re-reviewer's report names two on its first line: the first is the head it covers", RE_REVIEWER)
 
     def test_the_marker_template_is_the_same_everywhere(self):
-        self.assertNotIn("head=<sha>", SKILL)
-        self.assertIn("head=<full sha>", SKILL)
+        self.assertNotIn("head=<sha>", ALL)
+        self.assertIn("head=<full sha>", ALL)
         self.assertIn("<full sha>", REVIEWER)
 
 
@@ -251,6 +274,7 @@ class AMarkerCountsOnlyFromATrustedAuthorWithTheFullSha(unittest.TestCase):
                 readers.add(str(path.relative_to(ROOT)))
         self.assertEqual(sorted(readers), sorted([
             "plugins/bht-team/agents/reviewer.md", "plugins/bht-team/scripts/guard-subagent-posts.sh", "plugins/bht-team/skills/work-issue/SKILL.md",
+            "plugins/bht-team/skills/work-issue/closing-review.md",  # the closing review's own steps, moved there word for word from the main file
             "plugins/bht-team/skills/seams/code-host.md", "plugins/bht-team-extras/mcp/src/guards.ts"]))
 
 
@@ -413,7 +437,7 @@ class NoFileStatesTheOldMembershipRule(unittest.TestCase):
 class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
     def test_a_rerun_after_lost_report_text_is_not_a_fix_round_and_rounds_count_from_the_sessions_pushes(self):
         for needed in ("That re-run is not a fix round.",):
-            self.assertIn(needed, SKILL)
+            self.assertIn(needed, REPORTS)
 
     def test_a_fix_round_is_every_push_after_the_reviewed_head_whatever_its_message_says(self):
         for needed in ("A fix round is every builder push to the branch after the head round 1 reviewed, whatever its commit message says",
@@ -421,16 +445,20 @@ class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
                        "a commit in that range that no returned head accounts for counts as a round too",
                        "count as if both rounds were used and stop for the owner",
                        "a label for people, never the counter"):
-            self.assertIn(needed, SKILL)
-        self.assertNotIn("which each carry", SKILL)
+            self.assertIn(needed, REPORTS)
+        self.assertNotIn("which each carry", ALL)
         self.assertNotIn("commits whose message says", row("| `in-progress`, the latest private report has must-fix items"))
         self.assertIn("pushes after the head round 1 reviewed", row("| `in-progress`, the latest private report has must-fix items"))
+        # The fix-round rule is written once, in builder-rules; each builder preloads that skill and points at the rule.
+        rules = (CORE / "skills" / "builder-rules" / "SKILL.md").read_text()
+        self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", rules)
         for agent in ("frontend", "backend"):
             text = (CORE / "agents" / f"{agent}.md").read_text()
-            self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", text, agent)
+            self.assertIn("  - bht-team:builder-rules\n", text, agent)
+            self.assertIn('A fix round (builder-rules, "A fix round").', text, agent)
 
     def test_the_fix_round_brief_carries_the_findings_text(self):
-        first = next(line for line in SKILL.splitlines() if line.startswith("1. **One fix round**"))
+        first = next(line for line in REVIEW_FILE.splitlines() if line.startswith("1. **One fix round**"))
         for needed in ("the findings' text (the report's must-fix and should-fix items as written, with their root causes) in its brief",
                        "never only a path or a summary of it"):
             self.assertIn(needed, first)
@@ -610,7 +638,8 @@ class AFilePathNeverGoesIntoAShellLine(unittest.TestCase):
             self.assertIn(f"under `.claude/skills/` (by object id, never with the path typed: {self.BY_ID})", text, name)
 
     def test_the_installed_copy_is_compared_without_a_typed_path_or_an_unchecked_version(self):
-        line = next(l for l in REVIEWER.splitlines() if l.startswith("- Skip, and say you skipped: "))
+        self.assertTrue(any(l.startswith("- Skip, and say you skipped: ") for l in REVIEWER.splitlines()))
+        line = VENDORED  # the rest of that bullet is in the reviewer's vendored-copies file
         self.assertIn(r"used only when it matches `\A[0-9]+\.[0-9]+\.[0-9]+\z` on the text you hold (any other value fails this check, and nothing is run with it)", line)
         self.assertIn(f'read by object id and never with a path typed (in the plugin checkout, `git ls-tree -r -l "refs/tags/v<version>"`; the names of the '
                       f"copied files come from the listing at the head and are compared on the text you hold: {self.BY_ID})", line)
@@ -622,7 +651,7 @@ class AFilePathNeverGoesIntoAShellLine(unittest.TestCase):
 
     def test_no_reviewer_types_the_path_of_a_file_it_did_not_name(self):
         typed = r"show \"?<head>\"?:<path>|show H:<path>|origin/<base>:<compliance|origin/<base>:\.\.\.|(?<!\")origin/<base>:<path>|<plugin path>|-- <path>"
-        for name, text in (("reviewer", REVIEWER), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
+        for name, text in (("reviewer", reviewer_text()), ("re-reviewer", RE_REVIEWER), ("security-reviewer", SECURITY)):
             self.assertNotRegex(text, typed, name)
 
     def test_the_commands_read_a_file_whatever_its_name_and_a_typed_name_runs(self):

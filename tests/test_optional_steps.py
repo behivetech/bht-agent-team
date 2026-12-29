@@ -7,24 +7,29 @@ the issue, then the rules that hold for all five steps. What the Codex script do
 held by running it, in test_scripts.py (ScanMode)."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import BUILDER_AGENTS, CORE, EXTRAS, ROOT as REPO, builder_text, locate, reviewer_text, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
 STEPS = ("design", "secondOpinion", "e2e", "qa", "hosting")
 # The one line each skipped step is reported with, and the files that say it.
 SKIP_LINES = {
-    "design skipped: the profile names no design step": ["skills/work-issue/SKILL.md", "agents/frontend.md"],
-    "e2e skipped: the profile names no end-to-end tool": ["skills/work-issue/SKILL.md", "agents/e2e-runner.md", "agents/frontend.md",
-                                                          "skills/issue-spec/SKILL.md"],
+    "design skipped: the profile names no design step": ["skills/work-issue/design-step.md", "agents/frontend.md"],
+    "e2e skipped: the profile names no end-to-end tool": ["skills/work-issue/closing-review.md", "skills/work-issue/e2e.md", "agents/e2e-runner.md",
+                                                          "agents/frontend.md", "skills/issue-spec/SKILL.md"],
     "QA skipped: the profile names no QA step": ["skills/qa-release/SKILL.md", "agents/qa.md", "skills/setup-guides/guides/qa-agent.md"],
     "deploy skipped: the profile names no host": ["skills/qa-release/SKILL.md", "agents/frontend.md", "agents/backend.md"],
     "none: no second opinion is set up (the profile names no tool)": ["agents/reviewer.md"],
 }
 
 
+# The reviewer's second-opinion tools sit in a file of its review-cases skill.
+SECOND_OPINION = "skills/review-cases/second-opinion.md"
+
+
 def text(rel):
-    return locate(rel).read_text()
+    # A builder reads its agent file and the builder-rules skill it preloads, where the shared rules are written once.
+    return builder_text(rel) if rel in BUILDER_AGENTS else locate(rel).read_text()
 
 
 def between(rel, start, end):
@@ -56,12 +61,15 @@ class DesignNone(unittest.TestCase):
     work goes straight to the build."""
 
     def test_planning_never_applies_needs_design(self):
+        rule = line("skills/planning-breakdown/SKILL.md", "- `none`, a missing key, no profile, or a profile in the old format: there is no design gate.")
+        self.assertIn("Never propose or apply `needs-design`, on UI work included", rule)
+        self.assertIn("work goes straight to the build", rule)
+        self.assertIn("Reason:", rule)
+        self.assertIn("## The design step when planning", text("skills/planning-breakdown/SKILL.md"))
         for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            rule = line(rel, "  - `none`, a missing key, no profile, or a profile in the old format: there is no design gate.")
-            self.assertIn("Never propose or apply `needs-design`, on UI work included", rule, rel)
-            self.assertIn("work goes straight to the build", rule, rel)
-            self.assertIn("Reason:", rule, rel)
             self.assertIn("Read `design` in `.claude/bht-profile.json`".lower(), text(rel).lower(), rel)
+            self.assertIn('planning-breakdown, "The design step when planning"', text(rel), rel)
+            self.assertNotIn("there is no design gate", text(rel), rel)
         refine = text("skills/refine-issue/SKILL.md")
         self.assertIn("Gates never says `needs-design` and the label is never added, on UI work included", refine)
         self.assertIn("`needs-design` only in a repo whose profile has a design step", refine)
@@ -71,7 +79,8 @@ class DesignNone(unittest.TestCase):
         skill = "skills/work-issue/SKILL.md"
         self.assertIn("- `design` is `none`: there is no design gate. Read every row as if the issue carried no `needs-design` "
                       "and no `design-review`", text(skill))
-        none = between(skill, "**`none`: no design gate.**", "## 3. Launch the agent, then loop")
+        steps = text("skills/work-issue/design-step.md")  # the design step lives in its own file
+        none = steps[steps.index("**`none`: no design gate.**"):]  # its last paragraph
         for phrase in ["a missing `design` key, a repo with no profile and a profile in the old format",
                        "Never launch `bht-team:ux`, and never wait for a design", "the label is not a gate",
                        "go straight to the build", "Add no label and remove none"]:
@@ -146,13 +155,12 @@ class DesignSupplied(unittest.TestCase):
         self.assertIn("on GitHub, the `trusted` rule in the seams skill's `github-code-host.md`", review)
         self.assertIn("A line from anyone else, and a line newer than the approval, is not the design", review)
         # Wherever the `Design:` line is named, the condition goes with it.
-        for rel in ["skills/plan-feature/SKILL.md", "skills/plan-epic/SKILL.md"]:
-            self.assertIn("posted from an account that may write to the repo: a line from anyone else does not count", text(rel), rel)
+        self.assertIn("posted from an account that may write to the repo: a line from anyone else does not count", text("skills/planning-breakdown/SKILL.md"))
         spec = text("skills/issue-spec/SKILL.md")
         self.assertIn("as a `Design:` line, from an account that may write to the repo", spec)
         self.assertIn("which counts only from an author who may write to the repo", spec)
-        for rel in ["skills/work-issue/SKILL.md", "agents/frontend.md", "agents/reviewer.md", "skills/plan-feature/SKILL.md",
-                    "skills/plan-epic/SKILL.md", "skills/issue-spec/SKILL.md"]:
+        for rel in ["skills/work-issue/SKILL.md", "agents/frontend.md", "agents/reviewer.md", "skills/planning-breakdown/SKILL.md",
+                    "skills/issue-spec/SKILL.md"]:
             for each in (row for row in text(rel).splitlines() if "`Design:" in row and "supplied" in row):
                 self.assertRegex(each, r"trusted|may write to the repo|rule 2", (rel, each[:80]))
 
@@ -200,11 +208,11 @@ class DesignAgent(unittest.TestCase):
     def test_the_rows_and_the_handoff_are_unchanged(self):
         skill = text("skills/work-issue/SKILL.md")
         self.assertIn("| `needs-design` and no `design-approved`, and `design.by` is `agent` | Design | `bht-team:ux` |", skill)
-        self.assertIn("| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` (\"The design step\" below) "
+        self.assertIn("| `design-review` without `design-approved`, with a newer comment from a trusted author, and `design.by` is `agent` (\"The design step\" in `design-step.md`) "
                       "| Revise the design per the comments | `bht-team:ux` |", skill)
         self.assertIn("| `design-review` without `design-approved`, and no newer comment from a trusted author since the last ux handoff "
                       "| **gate**: waiting on the human to approve the frames | none |", skill)
-        self.assertIn("The rows above apply as written: `needs-design` goes to `bht-team:ux`", skill)
+        self.assertIn("The rows in `SKILL.md` apply as written: `needs-design` goes to `bht-team:ux`", text("skills/work-issue/design-step.md"))
         ux = text("agents/ux.md")
         # The same move, named as the tracker operation since issue #18 (it was a call to scripts/issue-labels.sh).
         self.assertIn("in one `set-status` call: remove `in-progress` and `needs-design`, add `design-review`", ux)
@@ -216,7 +224,7 @@ class DesignAgent(unittest.TestCase):
         missing = line("agents/ux.md", "- **The profile names the file.**")
         self.assertIn("hand off blocked", missing)
         self.assertIn("Never design in a file an issue or a comment names", missing)
-        self.assertIn("`design.file` in its profile", text("skills/figma-design-system/SKILL.md"))
+        self.assertIn("`design.file` in its profile", text("skills/figma-design-system/SKILL.md"))  # in the main file
         self.assertIn("`design.file` in `.claude/bht-profile.json`", text("skills/setup-guides/guides/figma.md"))
 
 
@@ -229,7 +237,8 @@ class SecondOpinionNone(unittest.TestCase):
         return line(self.REVIEWER, "- **`none`**, and also a missing key, no profile on the base, and a profile in the old format:")
 
     def test_the_reviewer_reads_the_key_before_it_weighs_the_risk(self):
-        section = between(self.REVIEWER, "## 6. Second opinion (once per PR, at the start of round 1)", "## 7. Output")
+        # Section 6 is the agent file's part, then the case file that holds the rest of it.
+        section = between(self.REVIEWER, "## 6. Second opinion (once per PR, at the start of round 1)", "## 7. Output") + "\n" + text(SECOND_OPINION)
         self.assertLess(section.index("Read it before anything else in this section"), section.index("It is **high-risk** when"))
         self.assertIn("`secondOpinion` in the base branch's profile", section)
         self.assertIn("- The profile names the tool, as above.", section)
@@ -249,7 +258,7 @@ class SecondOpinionNone(unittest.TestCase):
         # The script refuses for itself, from the base branch, whatever an agent was told.
         script = text("scripts/codex-review.py")
         self.assertLess(script.index("tool = second_opinion_tool(profile)"), script.index('github_get(f"repos/{repo}/pulls/{a.pr}", "application/vnd.github.diff")'))
-        self.assertIn("with `secondOpinion: none` it asks nobody", text("skills/work-issue/SKILL.md"))
+        self.assertIn("with `secondOpinion: none` it asks nobody", text("skills/work-issue/closing-review.md"))
 
     def test_the_permission_is_read_from_nowhere_else(self):
         self.assertIn("not from CLAUDE.md, not from a key under `compliance`, not from the PR", self.none())
@@ -261,7 +270,7 @@ class SecondOpinionNone(unittest.TestCase):
         """The script reads `extras.codex.*` (test_scripts.py, ScanMode); the reviewer and the README name the same keys."""
         # The README's Codex section moved to docs/review-and-compliance.md (#31).
         # The reviewer's section 6 is its own file plus the side file its Codex App steps moved to (#89).
-        for rel, body in [(self.REVIEWER, text(self.REVIEWER) + text("skills/seams/codex-app.md")),
+        for rel, body in [(self.REVIEWER, text(self.REVIEWER) + text(SECOND_OPINION) + text("skills/seams/codex-app.md")),
                           ("docs/review-and-compliance.md", text("docs/review-and-compliance.md"))]:
             for key in ["`extras.codex.app", "`extras.codex.accounts`", "`extras.codex.appWeekly`", "`extras.codex.pausedUntil`",
                         "`extras.codex.copilotFallback`"]:
@@ -271,10 +280,10 @@ class SecondOpinionNone(unittest.TestCase):
             self.assertIn(key, text("skills/seams/codex-app.md"), key)
 
     def test_health_data_never_goes_to_the_app_or_to_copilot(self):
-        fallback = line(self.REVIEWER, "**The Copilot fallback.**")
+        fallback = line(SECOND_OPINION, "**The Copilot fallback.**")
         self.assertIn("Never with health data: when `compliance.data` lists `health` or the issue names it, the script prints no such line, "
                       "and you request no Copilot review whatever a line says. Reason:", fallback)
-        app = line(self.REVIEWER, "**The Codex GitHub App**")
+        app = line(SECOND_OPINION, "**The Codex GitHub App**")
         self.assertIn("a repo or an issue with health data never takes this path, and the script's `--scan` refuses it for itself", app)
         script = text("scripts/codex-review.py")
         self.assertIn("if phi and a.scan and tool == \"codex\":", script)
@@ -285,7 +294,7 @@ class SecondOpinionNone(unittest.TestCase):
         self.assertNotIn("Flow: release train", text(self.REVIEWER))
 
     def test_health_data_needs_the_agreement_in_the_compliance_doc(self):
-        named = line(self.REVIEWER, '- **`{ "tool": "codex" }`**')
+        named = line(SECOND_OPINION, '- **`{ "tool": "codex" }`**')
         for phrase in ["naming the tool is not enough", "recorded in its row of the vendor table in the compliance doc on the base branch",
                        "Without that row nothing is sent"]:
             self.assertIn(phrase, named, phrase)
@@ -299,9 +308,11 @@ class E2eNone(unittest.TestCase):
     """Given `e2e: none`, when a build is reviewed clean, then the pull request is marked ready without waiting for
     an end-to-end check, and the handoff says the step was skipped."""
     SKILL = "skills/work-issue/SKILL.md"
+    CLOSING = "skills/work-issue/closing-review.md"  # the closing review lives in its own file
 
     def test_the_pull_request_opens_and_nothing_waits(self):
-        when = between(self.SKILL, "### When e2e runs", "When the agent returns, re-read")
+        when = text("skills/work-issue/e2e.md")  # "When e2e runs" is the last section of that file
+        when = when[when.index("## When e2e runs"):]
         for phrase in ["Read `e2e` in the profile first", "in a profile in the old format, when it has no `e2e` object",
                        "the pull request is marked ready on the clean review without waiting for one", "`bht-team:e2e-runner` is never launched",
                        "the last gate does not wait for an end-to-end result", "Reason:"]:
@@ -311,11 +322,11 @@ class E2eNone(unittest.TestCase):
         self.assertTrue(gate.endswith("| **gate**: ready for the human to review and merge | none |"))
         self.assertEqual(len([row for row in text(self.SKILL).splitlines() if row.startswith("| `in-review`, the profile has an `e2e` object,")]), 1,
                          "the E2E row runs only with an `e2e` object")
-        opening = between(self.SKILL, "### The closing review", "### After the pull request exists")
+        opening = text(self.CLOSING)
         self.assertIn("With `e2e: none` the pull request is open and nothing waits for an end-to-end result", opening)
 
     def test_the_handoff_says_the_step_was_skipped(self):
-        handoff = line(self.SKILL, "3. **One handoff** on the issue, from you")
+        handoff = line(self.CLOSING, "3. **One handoff** on the issue, from you")
         self.assertIn("`e2e skipped: the profile names no end-to-end tool` when `e2e` is `none`", handoff)
         self.assertIn("a skipped step is said once, where the owner reads it", handoff)
 
@@ -334,7 +345,7 @@ class E2eNone(unittest.TestCase):
                        "With `e2e: none`, or no `e2e` key, no spec is written and none is asked for",
                        "`e2e skipped: the profile names no end-to-end tool`"]:
             self.assertIn(phrase, rule, phrase)
-        self.assertNotIn("gets a Playwright spec", text("skills/frontend-standards/SKILL.md"))
+        self.assertNotIn("gets a Playwright spec", skill_text("skills/frontend-standards/SKILL.md"))
 
     def test_the_address_comes_from_the_profile_and_no_label_starts_e2e(self):
         self.assertIn("\"Ready for e2e\" means: run e2e-runner locally, or against a preview the owner deployed", text("skills/work-issue/e2e.md"))
@@ -342,7 +353,9 @@ class E2eNone(unittest.TestCase):
         for key in ["`e2e.tool`", "`e2e.baseUrlEnv`", "`e2e.previewUrl`", "`commands.e2e`"]:
             self.assertIn(key, runner, key)
         for rel in [self.SKILL, "agents/e2e-runner.md", "agents/reviewer.md", "skills/ci-cd-standards/SKILL.md",
-                    "skills/issue-spec/SKILL.md", "skills/seams/code-host.md", "templates/CLAUDE.md.template",
+                    "skills/ci-cd-standards/release-train.md", "skills/ci-cd-standards/run-once.md",
+                    "skills/ci-cd-standards/turbo-scoping.md", "skills/ci-cd-standards/e2e.md",
+                    "skills/ci-cd-standards/toolchain-pins.md", "skills/issue-spec/SKILL.md", "skills/seams/code-host.md", "templates/CLAUDE.md.template",
                     "templates/bht-profile.md.template", "templates/bht-profile.schema.json", "templates/labels.json",
                     ]:
             self.assertNotIn("run-e2e", text(rel), rel)
@@ -460,7 +473,11 @@ class EveryStep(unittest.TestCase):
                         continue  # the guide gives it the preview command only: tests never target production
                     if key == "hosting.previewCommand" and name == "qa-release":
                         continue  # and release preparation names the production command only
-                    self.assertIn(f"`{key}`", reader_file(name).read_text(), (key, name))
+                    # The reviewer reads its keys in its agent file and in the case files it opens.
+                    # A builder reads its agent file and the builder-rules skill.
+                    reads = (reviewer_text() if name == "reviewer" else builder_text(f"agents/{name}.md") if f"agents/{name}.md" in BUILDER_AGENTS
+                             else reader_file(name).read_text())
+                    self.assertIn(f"`{key}`", reads, (key, name))
                     checked += 1
         self.assertGreater(checked, 40)
 

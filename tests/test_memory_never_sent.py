@@ -239,7 +239,8 @@ class TheRuleIsWritten(unittest.TestCase):
             self.assertNotIn("can read any file", text, name)  # the old host run
         self.assertIn("Agent memory never goes to Codex", guide)
         self.assertIn("A named command is your own program", guide)  # the one path the script cannot fence
-        self.assertIn("agent memory", (CORE / "agents" / "reviewer.md").read_text())
+        # The Copilot guard that names agent memory moved with the second-opinion text, to a file of the review-cases skill.
+        self.assertIn("agent memory", (CORE / "skills" / "review-cases" / "second-opinion.md").read_text())
         self.assertIn("Agent memory never goes to Codex", (REPO / "CHANGELOG.md").read_text())
 
 

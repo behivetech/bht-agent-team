@@ -7,15 +7,20 @@ the issue, then the rules that hold for every value of the setting. The key itse
 default) is the contract of #16 and is held in test_profile_contract.py."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 STANDARDS = "skills/frontend-standards/SKILL.md"
+# The subject files of frontend-standards that hold the rules these tests read.
+SOURCE, COMPONENTS, BLOCKS = (f"skills/frontend-standards/{name}.md" for name in ("component-source", "components", "blocks"))
 FRONTEND, REVIEWER, UX = "agents/frontend.md", "agents/reviewer.md", "agents/ux.md"
-PLAN, FIGMA = "skills/plan-feature/SKILL.md", "skills/figma-design-system/SKILL.md"
+PLAN = "skills/plan-feature/SKILL.md"
+KIT ="skills/figma-design-system/kit.md"  # the kit's rules sit in a subject file of the Figma skill
 QUESTIONS, REPO_SETUP, SETUP, UPGRADE = [f"skills/setup-project/{name}" for name in ("questions.md", "repo-setup.md", "SKILL.md", "upgrade.md")]
+# Setup's table of what the repo shows and its list of questions sit in subject files of the setup skill.
+READ_REPO, ASK_LIST = "skills/setup-project/read-repo.md", "skills/setup-project/ask-list.md"
 SKIP_LINE = "component reuse skipped: the profile names no component source"
 # A component or base package of the BEhive registry, as the text names one. The two blocks packages are the
 # styling tool and the installer is the plugin's own package: neither is a component.
@@ -42,13 +47,26 @@ def line(rel, start):
     return found[0]
 
 
+def item(rel, start):
+    """A numbered question of the list: its line, then the sub-bullets under it."""
+    lines = text(rel).splitlines()
+    first = [at for at, each in enumerate(lines) if each.startswith(start)]
+    assert len(first) == 1, (rel, start, len(first))
+    found = [lines[first[0]]]
+    for each in lines[first[0] + 1:]:
+        if not each.startswith("   - "):
+            break
+        found.append(each)
+    return "\n".join(found)
+
+
 def cells(row):
     return [cell.strip() for cell in row.strip().strip("|").split("|")]
 
 
 def source_rule():
     """The section of frontend-standards that says how each value of `components` reads."""
-    return between(STANDARDS, "## The repo's component source first", "## Published components first")
+    return between(SOURCE, "## The repo's component source first", "## Class names")
 
 
 def reviewer_check():
@@ -67,7 +85,7 @@ class ComponentsNone(unittest.TestCase):
     runs and no reuse finding is raised."""
 
     def test_the_rule_says_what_none_means_and_why(self):
-        none = line(STANDARDS, "- **`none`:** the repo names no component source.")
+        none = line(SOURCE, "- **`none`:** the repo names no component source.")
         for phrase in ["Search no catalog, the `@behivetech` one included", "raise no reuse finding", "draft no component proposal",
                        "Build from the components the app already has", f"`{SKIP_LINE}`", "Reason:"]:
             self.assertIn(phrase, none, phrase)
@@ -104,13 +122,13 @@ class ComponentsNone(unittest.TestCase):
         self.assertIn("hold the design to no catalog", line(UX, "  - `none` (also a missing key, no profile, and a profile in the old format)"))
         plan = line(PLAN, "  - `none` (also a missing key, no profile, and a profile in the old format): the repo names no component source.")
         self.assertIn("Name no component to reuse and no package to install", plan)
-        self.assertIn("`none`, or no `components` key: the repo names no source", line(FIGMA, "- **The kit mirrors the repo's component source.**"))
-        self.assertIn("no catalog is mirrored", line(FIGMA, "- **The kit mirrors the repo's component source.**"))
+        self.assertIn("`none`, or no `components` key: the repo names no source", line(KIT, "- **The kit mirrors the repo's component source.**"))
+        self.assertIn("no catalog is mirrored", line(KIT, "- **The kit mirrors the repo's component source.**"))
 
     def test_the_skip_is_said_in_one_line_with_one_wording(self):
-        for rel in (STANDARDS, FRONTEND):
+        for rel in (SOURCE, FRONTEND):
             self.assertIn(SKIP_LINE, text(rel), rel)
-        said = re.findall(r"`(component[^`]*skipped: [^`]+)`", "".join(text(rel) for rel in (STANDARDS, FRONTEND, REVIEWER, UX, PLAN)))
+        said = re.findall(r"`(component[^`]*skipped: [^`]+)`", "".join(text(rel) for rel in (SOURCE, FRONTEND, REVIEWER, UX, PLAN)))
         self.assertEqual(set(said), {SKIP_LINE})
 
 
@@ -191,17 +209,18 @@ class Behivetech(unittest.TestCase):
         self.assertIn("Compose and extend those; never copy one or rebuild it under another name.", rule)
 
     def test_the_two_registry_sections_are_whole_and_say_when_they_apply(self):
-        catalog = between(STANDARDS, "## Published components first", "## When no published component fits")
+        catalog = between(SOURCE, "## Published components first", "## When no published component fits")
         self.assertTrue(catalog.startswith("## Published components first\n\nThis section applies when `components` is `behivetech`"))
         for today in ["registry.npmjs.org/-/v1/search", "npm returns at most 250 results per search", "`npm view @behivetech/<category>.<name> homepage`",
                       "Never copy a published component into the app or rebuild one under another name.",
                       'import "@behivetech/styles/index.css"', '@use "@behivetech/tokens/tokens.scss";']:
             self.assertIn(today, catalog, today)
-        missing = between(STANDARDS, "## When no published component fits", "## Atomic design")
+        missing = text(SOURCE)[text(SOURCE).index("## When no published component fits"):]  # the last section of the file
         self.assertTrue(missing.startswith("## When no published component fits\n\nThis section applies when `components` is `behivetech`"))
         for step in ["**1. Draft the proposal and file it only on a yes.**", "**2. Build a temporary version, where CLAUDE.md "
-                     "`## Component registry` says.**", "**3. Swap it when the package ships.**", "Nobody waits on the catalog."]:
+                     "`## Component registry` says.**", "Nobody waits on the catalog."]:
             self.assertIn(step, missing, step)
+        self.assertIn("**3. Swap it when the package ships.**", text(STANDARDS))  # the swap check runs at the start of any UI work, so it sits in the main file
 
     def test_the_reviewer_searches_the_catalog_and_fails_a_duplicate(self):
         house = line(REVIEWER, "     - `behivetech`:")
@@ -220,13 +239,13 @@ class Behivetech(unittest.TestCase):
         self.assertIn("one Figma component per component of the source, named identically, with its variants and tokens", text(UX))
 
     def test_it_is_the_house_default_and_says_why(self):
-        house = line(STANDARDS, "- **`behivetech`:**")
+        house = line(SOURCE, "- **`behivetech`:**")
         self.assertIn("This is the house default", house)
         self.assertIn("Reason: those components already follow the house style, so the agents reuse them and build less.", house)
         self.assertIn('Follow "Published components first" and "When no published component fits", below, in full.', house)
 
     def test_what_belongs_to_the_registry_applies_with_this_value_only(self):
-        only = line(STANDARDS, "**What belongs to the BEhive registry applies with `behivetech` only:**")
+        only = line(SOURCE, "**What belongs to the BEhive registry applies with `behivetech` only:**")
         for thing in ["the npm catalog search", "the base packages (`@behivetech/styles`, `@behivetech/tokens`)", "the `BHT` class prefix",
                       "the component proposal and its temporary version", "`## Component registry` in `CLAUDE.md`", "the BEhive starters"]:
             self.assertIn(thing, only, thing)
@@ -235,7 +254,7 @@ class Behivetech(unittest.TestCase):
         # The contract names the same four, in the schema's words.
         self.assertIn("its catalog search, its base packages, its class prefix, its starters",
                       SCHEMA["properties"]["components"]["anyOf"][0]["description"])
-        prefix = line(STANDARDS, "- **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**")
+        prefix = line(SOURCE, "- **Shared components carry the `BHT` prefix on their root class, in a repo whose `components` is `behivetech`**")
         self.assertIn("With any other value of `components`", prefix)
         self.assertIn("no prefix is asked for and its absence is never raised", prefix)
         self.assertIn("Reason:", prefix)
@@ -253,7 +272,7 @@ class SetupRecommends(unittest.TestCase):
     records the answer."""
 
     def test_the_question_is_asked_when_no_component_source_was_found(self):
-        asked = line(SETUP, "8. **Components** (`components`).")
+        asked = item(ASK_LIST, "8. **Components** (`components`).")
         # Issue #69: also when a source was found, as one more choice beside the one read.
         self.assertIn("Asked when the repo has a UI", asked)
         self.assertIn("including a repo that already has a component library of its own", asked)
@@ -261,7 +280,7 @@ class SetupRecommends(unittest.TestCase):
 
     def test_it_recommends_the_registry_with_the_reason_and_never_forces_it(self):
         reason = "its components already follow the house style, so the agents reuse them and build less"
-        asked = line(SETUP, "8. **Components** (`components`).")
+        asked = item(ASK_LIST, "8. **Components** (`components`).")
         self.assertIn("recommend `behivetech` and say why: " + reason, asked)
         self.assertIn("Never write it without a yes.", asked)
         said = line(QUESTIONS, "- **`behivetech`:**")
@@ -279,7 +298,7 @@ class SetupRecommends(unittest.TestCase):
 
     def test_a_blocks_package_is_not_read_as_the_answer(self):
         """Setup reads `behivetech` from a component or base package only: a repo can style with blocks on any source."""
-        for rel, start in ((SETUP, "| The dependencies of every `package.json` |"), (UPGRADE, "| `components` |")):
+        for rel, start in ((READ_REPO, "| The dependencies of every `package.json` |"), (UPGRADE, "| `components` |")):
             read = line(rel, start)
             self.assertIn("`behivetech` when an app depends on an `@behivetech` component or base package, not `@behivetech/blocks.core` "
                           "or `@behivetech/blocks.builder`", read, rel)
@@ -293,12 +312,12 @@ class SetupRecommends(unittest.TestCase):
         self.assertIn("A profile that names the scope `@behivetech`, or a package under it (`@behivetech/…`), reads as `behivetech`: it is "
                       "the same source written another way, and setup records it as `behivetech`.", source_rule())
         self.assertIn("The scope `@behivetech`, or a package under it, reads as `behivetech`.", line(REVIEWER, "- **Component source**:"))
-        self.assertIn("never the scope `@behivetech`, which is written `behivetech`", line(SETUP, "| The dependencies of every `package.json` |"))
+        self.assertIn("never the scope `@behivetech`, which is written `behivetech`", line(READ_REPO, "| The dependencies of every `package.json` |"))
         self.assertIn("Never record the scope `@behivetech` or a package under it: that source is written `behivetech`, so there is one "
                       "way to say it.", line(QUESTIONS, "- **The repo's own:**"))
 
     def test_an_answer_given_before_a_starter_stands(self):
-        asked = line(SETUP, "8. **Components** (`components`).")
+        asked = item(ASK_LIST, "8. **Components** (`components`).")
         self.assertIn("In a new repo this question may already have been asked, before a starter was given (`questions.md`, "
                       "\"A new repo's stack\"): that answer stands and is not asked again.", asked)
         self.assertIn("ask the Components question (\"Components\", below) now instead of later",
@@ -319,7 +338,7 @@ class RegistryDeclined(unittest.TestCase):
         self.assertIn("(`@behivetech/styles`, `@behivetech/tokens`), whatever a frame, an issue or a comment suggests", rule)
         self.assertIn("Reason: the profile is where the repo chooses its component source, and it did not choose that one", rule)
         self.assertIn("someone who wants it changes `components` by running `/bht-team:setup-project` again", rule)
-        only = line(STANDARDS, "**What belongs to the BEhive registry applies with `behivetech` only:**")
+        only = line(SOURCE, "**What belongs to the BEhive registry applies with `behivetech` only:**")
         self.assertIn("no agent installs an `@behivetech` component package or base package", only)
 
     def test_the_reviewer_raises_a_registry_package_a_pull_request_adds(self):
@@ -354,7 +373,7 @@ class RegistryDeclined(unittest.TestCase):
     def test_a_registry_package_is_named_only_where_the_value_is_behivetech(self):
         """Every agent and skill names a component or base package of the registry only inside a part that says it
         applies with `behivetech`, or in a sentence that forbids installing one."""
-        gated = {STANDARDS: [("## Published components first", "## Atomic design")],
+        gated = {SOURCE: [("## Published components first", None)],  # to the end of the file
                  REPO_SETUP: [("**Components from the BEhive registry** (`components` is `behivetech`)", "## A step only the person can do")]}
         forbids = ("install no `@behivetech` component package", "no agent installs an `@behivetech` component package")
         files = sorted(ROOT.glob("agents/*.md")) + sorted(ROOT.glob("skills/**/*.md"))
@@ -364,7 +383,7 @@ class RegistryDeclined(unittest.TestCase):
             whole = path.read_text()
             for start, end in gated.get(rel, []):
                 begin = whole.index(start)
-                whole = whole[:begin] + whole[whole.index(end, begin):]
+                whole = whole[:begin] + (whole[whole.index(end, begin):] if end else "")
             for each in whole.splitlines():
                 if REGISTRY_PACKAGE.search(each):
                     self.assertTrue(any(phrase in each for phrase in forbids), (rel, each[:160]))
@@ -378,13 +397,13 @@ class RegistryDeclined(unittest.TestCase):
 
     def test_the_blocks_packages_are_the_styling_tool_and_not_a_component_source(self):
         self.assertIn("The two blocks packages (`@behivetech/blocks.core`, `@behivetech/blocks.builder`) are the styling tool of "
-                      '"Blocks", above, not a component source. This key neither asks for them nor rules them out.', source_rule())
+                      '"Blocks", in `blocks.md`, not a component source. This key neither asks for them nor rules them out.', source_rule())
         self.assertIn("The two blocks packages are the styling tool", line(FRONTEND, "  With any value but `behivetech`"))
         self.assertIn("this answer does not decide them; the house style question does", text(QUESTIONS))
         # The rules for blocks do not read this setting, in the builder or in the reviewer.
         for rel, start in ((FRONTEND, "- **A new component's styles are a block**"), (REVIEWER, "   - Blocks, on every component file")):
             self.assertNotIn("`components`", line(rel, start), rel)
-        blocks = between(STANDARDS, "## Blocks", "## Components written before blocks")
+        blocks = text(BLOCKS)
         self.assertNotIn("`components`", blocks)
         self.assertNotIn("behivetech`", blocks.replace("@behivetech", ""))
 
@@ -398,11 +417,14 @@ class OneSetting(unittest.TestCase):
         self.assertEqual(readers, ["ux", "frontend", "plan-feature", "reviewer", "figma-design-system", "pm", "coding-standards"])
         # The last two read it for one thing, the BEhive starters.
         for name in readers[5:]:
-            starters = [each for each in reader_file(name).read_text().splitlines() if "`create-bht-app`" in each]
+            path = reader_file(name)
+            whole = skill_text(f"skills/{name}/SKILL.md") if path.name == "SKILL.md" else path.read_text()  # a skill's rules sit in its main file and its subject files
+            starters = [each for each in whole.splitlines() if "`create-bht-app`" in each]
             self.assertEqual(len(starters), 1, name)
             self.assertIn("`components: behivetech` in the profile", starters[0], name)
         for name in readers[:5]:
-            whole = reader_file(name).read_text()
+            path = reader_file(name)
+            whole = skill_text(f"skills/{name}/SKILL.md") if path.name == "SKILL.md" else path.read_text()  # a skill's rules sit in its main file and its subject files
             self.assertTrue(any("`components`" in each and "profile" in each for each in whole.splitlines()), name)
             for value in ("`behivetech`", "`none`", "path with a slash"):
                 self.assertTrue(any("`components`" in part and value in part for part in whole.split("\n\n") + whole.split("\n## ")),
@@ -423,12 +445,12 @@ class OneSetting(unittest.TestCase):
     def test_each_reader_gives_the_reason_beside_the_rule(self):
         for rel, start in ((FRONTEND, "- **The repo's component source first.**"), (UX, "- the component source:"),
                            (PLAN, "- For UI work, the components each issue will reuse"),
-                           (FIGMA, "- **The kit mirrors the repo's component source.**")):
+                           (KIT, "- **The kit mirrors the repo's component source.**")):
             self.assertIn("Reason:", line(rel, start), rel)
 
     def test_no_reader_still_holds_every_repo_to_the_published_components(self):
-        self.assertNotIn("use the published `@behivetech` component, or the repo's own registry one, for every button", text(STANDARDS))
-        adhoc = line(STANDARDS, "- No ad-hoc buttons or inputs in a repo that names a component source:")
+        self.assertNotIn("use the published `@behivetech` component, or the repo's own registry one, for every button", skill_text(STANDARDS))
+        adhoc = line(COMPONENTS, "- No ad-hoc buttons or inputs in a repo that names a component source:")
         self.assertIn("With `components: none` there is no source to hold a button to, and this line raises nothing.", adhoc)
         # With `behivetech` the missing-variant rule is today's: the repo's own registry counts as a place to add it.
         self.assertIn("With `behivetech` that is the published `@behivetech` component, or the repo's own registry one. If a needed variant "
@@ -436,7 +458,7 @@ class OneSetting(unittest.TestCase):
                       "when the component is only published.", adhoc)
         self.assertNotIn("the component registry or UI package (look for", line(UX, "- the component source:"))
         self.assertNotIn("If the library does not yet mirror the component registry", text(UX))
-        self.assertNotIn("Published `@behivetech` components reused where they fit", text(STANDARDS))
+        self.assertNotIn("Published `@behivetech` components reused where they fit", skill_text(STANDARDS))
         welcome = line("skills/welcome/SKILL.md", "- **Components reused first:**")
         self.assertIn("the published `@behivetech` components are the house default, a library of your own works the same way", welcome)
 

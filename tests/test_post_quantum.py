@@ -9,12 +9,13 @@ from layout import CORE, EXTRAS, ROOT, script as find_script
 
 STANDARDS = (CORE / "skills" / "security-standards" / "SKILL.md").read_text()
 LESSONS = (CORE / "skills" / "review-lessons" / "SKILL.md").read_text()
-CI = (CORE / "skills" / "ci-cd-standards" / "SKILL.md").read_text()
-SETUP = (CORE / "skills" / "setup-project" / "SKILL.md").read_text()
+CI = (CORE / "skills" / "ci-cd-standards" / "toolchain-pins.md").read_text()  # the pin section sits in its subject file
+SETUP = (CORE / "skills" / "setup-project" / "branch-and-pr.md").read_text()  # the post-quantum paragraph of setup's section 8 sits in this subject file
 SEC_AGENT = (CORE / "agents" / "security-reviewer.md").read_text()
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 EXTRAS_SCRIPTS = (EXTRAS / "skills" / "extras-scripts" / "SKILL.md").read_text()
-SECTION = STANDARDS[STANDARDS.index("## Post-quantum"):]
+PQ_FILE = (CORE / "skills" / "security-standards" / "post-quantum.md").read_text()  # the post-quantum section sits in its subject file
+SECTION = PQ_FILE[PQ_FILE.index("## Post-quantum"):]
 SCRIPT = find_script("pq-handshake.sh")
 FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures" / "pq-handshake"
 EXEMPTION = ("AES-256, SHA-2, HMAC and shared-key tokens need no change for post-quantum reasons; misuse (mode, key strength, "
@@ -98,7 +99,7 @@ class TheStandardsSection(unittest.TestCase):
 
     def test_the_exemption_is_limited_to_post_quantum_and_points_to_the_misuse_row(self):
         self.assertIn(EXEMPTION, SECTION)
-        self.assertIn("Cryptographic failures row above", SECTION)
+        self.assertIn("Cryptographic failures row in `SKILL.md`", SECTION)
         self.assertNotIn("is wrong", SECTION)
         self.assertIn("| Cryptographic failures |", STANDARDS)
 
@@ -156,7 +157,8 @@ class TheOtherFiles(unittest.TestCase):
         self.assertIn("Holds in every repo, whatever `toolchainPins` says", line)
         # and it sits after the group's rules, outside the list
         self.assertGreater(CI.index(line), CI.index("## One pin for the toolchain"))
-        self.assertLess(CI.index(line), CI.index("## Reviewing a CI/CD change"))
+        # the section ends the subject file, as it ended before the next section ("Reviewing a CI/CD change", in the main file)
+        self.assertEqual(CI.strip().splitlines()[-1], line)
         self.assertFalse(line.startswith("- "))
 
     def test_setup_reports_but_never_runs_the_script(self):

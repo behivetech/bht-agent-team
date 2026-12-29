@@ -1,5 +1,7 @@
 # Tracker operations on GitHub
 
+Read this when a tracker operation is to be done on GitHub, after `github.md`: it holds the exact command or tool for each, form by form.
+
 How GitHub does each tracker operation in each of its three forms. Read `github.md` first: it says how a session knows which form it has, how to read this table, and what to do when a form cannot do an operation. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`.
 
 | Operation | `gh` | `connector` | `server` |

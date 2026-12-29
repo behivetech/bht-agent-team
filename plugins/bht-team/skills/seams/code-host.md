@@ -1,5 +1,7 @@
 # Code-host operations, one by one
 
+Read this when you call, plan around or check a code-host operation, and before a merge, a push or a pull request's base is in question.
+
 What each code-host operation takes, gives back and does when it cannot be done. The rules cited by number are the numbered rules of this skill's main file, `SKILL.md`. The branches no agent merges or pushes to are listed there too (Branches no agent writes to).
 
 ## What git does is not in the seam

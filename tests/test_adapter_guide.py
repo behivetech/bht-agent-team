@@ -10,7 +10,7 @@ MAIN = (SEAMS / "SKILL.md").read_text()
 ADAPTERS = (SEAMS / "adapters.md").read_text()
 GUIDE = (SEAMS / "adapter-guide.md").read_text()
 SELF_TEST = (SEAMS / "adapter-self-test.md").read_text()
-SETUP = (ROOT / "skills" / "setup-project" / "SKILL.md").read_text()
+SETUP = (ROOT / "skills" / "setup-project" / "read-repo.md").read_text()  # the table of setup's section 1 sits in this subject file
 TEMPLATES = {"tracker": ROOT / "templates" / "adapter-tracker.md.template", "code-host": ROOT / "templates" / "adapter-code-host.md.template"}
 PM_TEMPLATE = ROOT / "templates" / "adapter-tracker-pm.md.template"
 FILLED = {"<host>": "pm.example.com", "<KEY>": "GAL", "<TOKEN_VARIABLE>": "PM_TOKEN", "<the date, and what was tried against pm>": "2026-12-22, read requests",
@@ -176,7 +176,7 @@ class Guide(unittest.TestCase):
 
     def test_it_is_loaded_only_when_needed(self):
         for name in ("adapter-guide.md", "adapter-self-test.md"):
-            self.assertRegex(MAIN, re.compile(rf"^\| `{name}` \|.*Read only", re.M))
+            self.assertRegex(MAIN, re.compile(rf"^- `{name}`: .*Read only", re.M))
 
 
 class SelfTest(unittest.TestCase):
