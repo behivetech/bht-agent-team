@@ -142,6 +142,8 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         text = (CORE / "skills" / "seams" / "codex-app.md").read_text()
         self.assertIn("the reviewer's section 2", text)
         self.assertNotIn("; section 2)", text)
+        self.assertIn("the Copilot fallback in `second-opinion.md` of the review-cases skill", text)
+        self.assertNotIn("the Copilot fallback in the reviewer's section 6", text)
         self.assertIn("in a repo's own copy of the team, read it from the base branch", SECOND_OPINION)
 
     def test_the_seams_skill_does_not_call_the_file_in_its_own_folder_outside_it(self):
