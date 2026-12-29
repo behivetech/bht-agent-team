@@ -75,7 +75,7 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
     def test_every_file_is_byte_matched_not_kinds_of_file(self):
         for phrase in ("**Every file, not kinds of file:**", "EVERY file under `.claude/bht/scripts/`", "`_hook-lib.sh`, `_node-path.sh` and `_npm-guard.sh`",
                        "`.claude/bht/scripts/issue-labels.sh`", "`codex-review.sh` and `.py`", "`npm-publish-batches.sh`", "`npm-trust-all.sh`", "`pq-handshake.sh`",
-                       "`repo-profile.py`", "`setup-project.sh`", "EVERY file under `.claude/bht/mcp/`", "`.claude/bht/templates/bht-profile.schema.json`",
+                       "`repo-profile.py`", "`security-scan.py`", "`setup-project.sh`", "EVERY file under `.claude/bht/mcp/`", "`.claude/bht/templates/bht-profile.schema.json`",
                        "whether or not the PR touches them", "has no source at that commit"):
             self.assertIn(phrase, self.text, phrase)
 
@@ -118,7 +118,7 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
             self.assertEqual(content, text if as_is else rewritten(text), path)
         # The helpers and the scripts a skill names are among what is checked.
         for name in ("_hook-lib.sh", "_node-path.sh", "_npm-guard.sh", "issue-labels.sh", "codex-review.sh", "codex-review.py", "npm-publish-batches.sh",
-                     "npm-trust-all.sh", "pq-handshake.sh", "repo-profile.py", "setup-project.sh", "welcome-once.sh"):
+                     "npm-trust-all.sh", "pq-handshake.sh", "repo-profile.py", "security-scan.py", "setup-project.sh", "welcome-once.sh"):
             self.assertIn(f".claude/bht/scripts/{name}", copied, name)
         self.assertIn(".claude/bht/templates/bht-profile.schema.json", copied)
         # The copy of the repo holds the label script (item: one copy, in core).

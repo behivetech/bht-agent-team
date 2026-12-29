@@ -1,0 +1,22 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 1,
+  "EndLine": 1,
+  "StartColumn": 1,
+  "EndColumn": 60,
+  "Match": "service_api_key = \"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": "src/config.py",
+  "SymlinkFile": "",
+  "Commit": "34a099359f2e1f65d9623d280bea7e77a8ae81ae",
+  "Entropy": 3.818454,
+  "Author": "",
+  "Email": "",
+  "Date": "2026-12-29T16:33:06Z",
+  "Message": "sample for recording scanner output",
+  "Tags": [],
+  "Fingerprint": "34a099359f2e1f65d9623d280bea7e77a8ae81ae:src/config.py:generic-api-key:1"
+ }
+]
