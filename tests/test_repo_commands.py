@@ -257,7 +257,8 @@ class RepoCommands(unittest.TestCase):
         self.assertIn("When in doubt whether a condition holds, load it.", body)
         self.assertIn('Load each the way "Skills for this repo\'s stack" says (How to load one), by the name below:', body)
         # A plan review has no diff, so the conditions are read against the plan; a skill that could not be loaded is never passed over.
-        self.assertIn("- In a plan review there is no diff: read each condition against what the issue, the contract and the plan name.", body)
+        self.assertIn("- In a plan review there is no diff: read each condition against what the issue, the contract and the plan name. "
+                      "There, a skill that applies and could not be loaded is one of the Plan findings.", body)
         self.assertIn('A skill that applies and could not be loaded is named in the report with the checks that were not run, and the verdict is not '
                       '"ready to merge": a check not run is not passed.', body)
         for name, when in DIFF_SKILLS.items():
@@ -282,6 +283,7 @@ class RepoCommands(unittest.TestCase):
         self.assertIn("never from the working tree or the pull request", cases)
         self.assertIn('When it is `vendored-copies.md`, the verdict is not "ready to merge": those are security checks, and a check not run is not passed.', cases)
         self.assertIn("When it is `second-opinion.md`, no tool is asked and nothing is sent, because the guards are in that file", cases)
+        self.assertIn("In a pass that is resolving an open `codex=requested`, the marker stays `codex=requested` and the line says the answer was not read", cases)
         # The checks of section 5 are in the reviewer itself and in no case file.
         self.assertEqual(sorted(path.name for path in (CORE / "skills" / "review-cases").glob("*.md")), ["SKILL.md", "second-opinion.md", "vendored-copies.md"])
         self.assertIn("The checks of section 5 are not here: they stay in the reviewer", cases)

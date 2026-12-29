@@ -162,7 +162,9 @@ class TheReviewerReadsTheFilesClaudeMdPointsTo(unittest.TestCase):
         # only when a second-opinion tool is named points back to it and does not hold it.
         self.assertIn("or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3). It is **normal-risk**", REVIEWER)
         section_6 = REVIEWER.split("## 6. Second opinion")[1].split("## 7. Output")[0]
-        self.assertIn("It is **high-risk** when it touches auth or sessions, permissions, schema or migrations", section_6)
+        # The whole list, word for word: a clause that went missing would take that kind of change off the security-reviewer's path.
+        self.assertIn("It is **high-risk** when it touches auth or sessions, permissions, schema or migrations, personal or health data, payments, secrets or env handling, webhooks, caching or concurrency, CI workflows or release scripts, a published package's public API, the agent team's own tools (agents, skills, hooks, the MCP server and its scripts), or what decides where the team's issues and pull requests go (the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`), or which checks a scanner owns (the profile's `scanners` key), or the repo's own rules (CLAUDE.md, or a file it imports or points to on the base: section 3).", section_6)
+        self.assertIn("It is **normal-risk** when it is larger than about 300 changed lines (lockfiles and generated files excluded) across more than one package.", section_6)
         self.assertNotIn("It is **high-risk** when", SECOND_OPINION)
         self.assertIn("- The PR is worth an outside look: it is high-risk or normal-risk, as section 6 of the reviewer defines them.", SECOND_OPINION)
 

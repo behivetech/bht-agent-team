@@ -2,7 +2,7 @@
 
 Read this when the reviewer takes the Codex GitHub App path for the second opinion, and only then.
 
-Read from the reviewer agent's section 6 (the second opinion), only on the Codex GitHub App path, after its preconditions there hold: before anything is posted (the reviewer returns the requests and the main session posts them), and again when it reads the answer. These steps are written here and nowhere else.
+Read from the reviewer agent's section 6 (the second opinion), only on the Codex GitHub App path, after its preconditions hold (`second-opinion.md` of the review-cases skill): before anything is posted (the reviewer returns the requests and the main session posts them), and again when it reads the answer. These steps are written here and nowhere else.
 
 The steps:
 
