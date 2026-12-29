@@ -137,7 +137,7 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
     def test_the_file_a_section_names_is_named(self):
         self.assertIn("`codex-app.md` in the seams skill, \"Reading the App's answer\"", SKILL)
         self.assertNotIn("reviewer, section 6, \"Reading the App's answer\"", SKILL)
-        self.assertIn("`second-opinion.md` of the review-cases skill, \"Reading Copilot's answer\"", SKILL)
+        self.assertIn("`second-opinion.md` in the review-cases skill, \"Reading Copilot's answer\"", SKILL)
         self.assertNotIn("section 6, \"Reading Copilot's answer\"", SKILL)
         text = (CORE / "skills" / "seams" / "codex-app.md").read_text()
         self.assertIn("the reviewer's section 2", text)
