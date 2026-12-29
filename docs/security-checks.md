@@ -78,3 +78,7 @@ Scorecard's public API has no result for this repository yet, so Scorecard 5.7.0
 It ran on a copy of the repository in a throwaway folder, installed with `--ignore-scripts`, in an environment with no tokens (`env -i` with an empty home folder), and with outbound network blocked by the operating system, with no flags beyond the output size. It scanned 194 files (66 analysed) and reported one finding: a high `dep-vulnerable` note that `jose`, which the MCP server's lockfile pulls in through the MCP SDK, uses classical RSA and elliptic-curve signatures. That is a dependency this repository does not choose and cannot replace, and the code itself has no cryptography of its own. Readiness score 84/100.
 
 **It does not become a per-release step.** Its one finding is already known and not ours to act on, and the TLS check that matters here belongs to `plugins/bht-team-extras/scripts/pq-handshake.sh`. Run it again if the repository gains cryptographic code.
+
+## `security-scan.py`
+
+The extras plugin ships `plugins/bht-team-extras/scripts/security-scan.py`: a report-only scan of a repo's base branch with osv-scanner, gitleaks, Semgrep and zizmor, for a repo where GitHub keeps no alerts (the setup guide `scanners.md`, step E). **It is not a step on this repository.** Each kind it checks has an owner in the table above that already watches the default branch (Dependabot alerts, secret scanning, CodeQL, zizmor), and a second tool on the same check would only report the same finding twice.

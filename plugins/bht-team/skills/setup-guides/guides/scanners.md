@@ -41,6 +41,19 @@ GitHub's plans change: every "free" and "paid" label here is what GitHub's prici
 
 Name only a scanner that is on: a named scanner that cannot be read makes the reviewers say so on every review and do its check by hand.
 
+**E. Scan the code already on the base branch (optional).** Steps A to D are about a pull request. Two things they do not cover: a new advisory for a package the base branch already uses, which no pull request touches, and a private repo where GitHub keeps no alerts for you. For those the bht-team-extras plugin has a script, `security-scan.py` (its extras-scripts skill says where it is). Ask a session to run it on one or more repo folders:
+
+```
+python3 security-scan.py <repo folder>...
+```
+
+- **What it does.** It is report only: it fixes nothing, opens nothing and posts nowhere. It reads the base branch from git into a scratch folder, so your checkout is not changed and nothing from the repo is installed or run. Then it runs one free tool for each kind of check and prints the critical and high findings: osv-scanner for known-vulnerable packages (it reads every lockfile type), gitleaks for secrets in the branch's commits, Semgrep for unsafe code patterns, zizmor for workflow files.
+- **What you install.** The four tools, each from its own project (on a Mac, `brew install osv-scanner gitleaks semgrep zizmor`). A tool that is missing or fails is printed as `not run` with the reason, never as clean, and the script then exits with status 1.
+- **One owner for each check.** A kind for which the profile on the base branch names a scanner GitHub runs on the whole repository (`dependabot`, `secret-scanning`, `codeql`) is not run: that scanner already watches the branch, and one line says so.
+- **Where it runs and how often.** It runs on your computer or in a cloud session, never as a billed job. Once a week is enough for most repos. Each repo's report ends with a fingerprint, so whoever runs it compares that with the last run's and looks further only when it changed.
+- **What leaves the computer.** osv-scanner asks its advisory database (`api.osv.dev`, and `api.deps.dev` for a manifest it has to resolve) about your package names and versions. Semgrep downloads its rules from `semgrep.dev`, with its usage metrics and version check turned off. gitleaks and zizmor send nothing. A secret is printed by its rule, file, line and commit, never by its value.
+- **What it is not.** It does not make the reviewers read anything: the `scanners` key of step D is still what does that. What to do with a finding (fix it, file it, or mark it known in the tool's own ignore file on the base branch) is yours or your session's to decide.
+
 ## Check it worked
 
 Open a pull request. The review has one line for each scanner you named, either `<check> (<scanner>): read, N alerts` or `scanner not read: <check> (<scanner>): <reason>; done by hand`. A secret alert is reported by its type and where it is, never by its value. If you named none, the review has no such line and is the same as before.
