@@ -23,6 +23,10 @@ MANAGERS = [name for name in SCHEMA["properties"]["packageManager"]["enum"] if n
 STACK_SKILLS = {"turborepo": "`turbo.json` at its root", "nextjs": "`next` in its `package.json`", "hipaa-compliance": "health data"}
 LOADS = {"agents/frontend.md": ["turborepo", "nextjs", "hipaa-compliance"], "agents/backend.md": ["turborepo", "hipaa-compliance"],
          "agents/reviewer.md": ["turborepo", "hipaa-compliance"], "agents/security-reviewer.md": ["hipaa-compliance"]}
+# The four skills the reviewer loads only when the diff calls for them (section 3, "Skills for this diff"), and what the line for each says about when.
+DIFF_SKILLS = {"frontend-standards": "`ui-checks.md`", "performance-standards": "`ui-checks.md`",
+               "backend-architecture": "an API route, a server action, a service, a data model, a migration, a query, auth, or other server-side code",
+               "ci-cd-standards": "`workflow-checks.md`"}
 SKIP_LINE = '"type check skipped: the profile names no command"'
 OLD_FORMAT = "A profile in the old format"
 
@@ -219,7 +223,7 @@ class RepoCommands(unittest.TestCase):
         # The reviewer loads turborepo whenever the base has turbo.json, as the builders do, and names what it loaded.
         self.assertIn("Load `bht-team:turborepo` when the base branch has a `turbo.json` at its root. In a repo where neither applies, load neither.", reviewer)
         self.assertIn("Name the stack skills you loaded in the report (section 7).", reviewer)
-        self.assertIn("- Stack skills: one line naming the stack skills you loaded (section 3)", reviewer)
+        self.assertIn("- Stack skills: one line naming the stack skills and the skills for this diff you loaded (section 3)", reviewer)
         # Each of the three skills says when it applies and that no agent preloads it.
         for name in STACK_SKILLS:
             skill = f"skills/{name}/SKILL.md"
@@ -228,6 +232,20 @@ class RepoCommands(unittest.TestCase):
         self.assertIn("Applies only to a repo that uses Turborepo (a turbo.json at its root)", front_matter("skills/turborepo/SKILL.md"))
         self.assertIn("Applies only to a Next.js app", front_matter("skills/nextjs/SKILL.md"))
         self.assertIn("Applies only when `compliance.data`", front_matter("skills/hipaa-compliance/SKILL.md"))
+
+    def test_the_reviewer_loads_four_skills_only_when_the_diff_calls_for_them(self):
+        rel = "agents/reviewer.md"
+        preloaded = preloads(rel)
+        self.assertEqual(preloaded, ["issue-spec", "seams", "coding-standards", "pii-compliance", "review-lessons", "security-standards", "review-cases"])
+        body = text(rel)
+        self.assertIn("- **Skills for this diff**:", body)
+        self.assertIn("When in doubt whether a condition holds, load it.", body)
+        self.assertIn("A skill that applies and could not be loaded is named in the report with the checks that were not run.", body)
+        for name, when in DIFF_SKILLS.items():
+            self.assertNotIn(name, preloaded)
+            self.assertIn(when, line_with(rel, f"`bht-team:{name}`"), name)
+        # The re-reviewer has no Skill tool, so it keeps what it had.
+        self.assertIn("frontend-standards", preloads("agents/re-reviewer.md"))
 
     def test_every_command_key_an_agent_or_skill_names_is_in_the_contract(self):
         commands = set(SCHEMA["properties"]["commands"]["properties"])

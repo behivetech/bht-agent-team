@@ -25,6 +25,7 @@ CLOSING = CLOSING_FILE[CLOSING_FILE.index("## The closing review"):]  # the only
 ROUTING = next(line for line in SKILL.splitlines() if line.startswith("| `in-progress`, a fix round has pushed"))
 CLEAN_ROW = next(line for line in SKILL.splitlines() if line.startswith("| `in-progress`, the latest private report is clean"))
 REVIEWER = (CORE / "agents" / "reviewer.md").read_text()
+SECOND_OPINION = (CORE / "skills" / "review-cases" / "second-opinion.md").read_text()  # the reviewer's second-opinion tool steps
 CHILD = (CORE / "skills" / "work-issue" / "child-prs.md").read_text()
 REVIEW_DOC = (ROOT / "docs" / "review-and-compliance.md").read_text()
 CAP = item("**Two fix rounds, then stop.**", "When the agent returns, re-read")
@@ -120,11 +121,11 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
 
     def test_no_file_says_the_security_reviewer_runs_once(self):
         """The kind: "once" about the security-reviewer or the second opinion, said of the whole PR rather than of round 1 or of the final PR."""
-        for name, text in (("reviewer.md", REVIEWER), ("child-prs.md", CHILD), ("review-and-compliance.md", REVIEW_DOC), ("security-reviewer.md", SECURITY)):
+        for name, text in (("reviewer.md", REVIEWER), ("second-opinion.md", SECOND_OPINION), ("child-prs.md", CHILD), ("review-and-compliance.md", REVIEW_DOC), ("security-reviewer.md", SECURITY)):
             self.assertNotIn("both run once", text, name)
             self.assertNotIn("run once, on the final PR", text, name)
             self.assertNotIn("one pass over one PR head", text, name)
-        self.assertIn("both run only on the final PR into the base", REVIEWER)
+        self.assertIn("both run only on the final PR into the base", SECOND_OPINION)
         self.assertIn("both run only on the final PR into the base", CHILD)
         self.assertIn("run only on the final PR into the base", REVIEW_DOC)
         every = [p for p in (ROOT / "plugins").rglob("*.md") if "node_modules" not in p.parts]
@@ -139,7 +140,7 @@ class TheSecondReportIsWiredIntoEveryPlaceThatUsesARoundsResult(unittest.TestCas
         text = (CORE / "skills" / "seams" / "codex-app.md").read_text()
         self.assertIn("the reviewer's section 2", text)
         self.assertNotIn("; section 2)", text)
-        self.assertIn("in a repo's own copy of the team, read it from the base branch", REVIEWER)
+        self.assertIn("in a repo's own copy of the team, read it from the base branch", SECOND_OPINION)
 
     def test_the_seams_skill_does_not_call_the_file_in_its_own_folder_outside_it(self):
         seams = (CORE / "skills" / "seams" / "outside.md").read_text()  # "What is outside the seams" moved to its subject file

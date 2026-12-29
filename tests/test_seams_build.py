@@ -101,8 +101,9 @@ class CommandsLiveInOnePlace(unittest.TestCase):
                 found = [line for line in body.splitlines() if name in line and f"[{name}" not in line]
                 # The reviewer's provenance rule names the copied script by its path in a repo's copy, and the installer's
                 # substitutions (including the server tool prefix): it is about which bytes a file holds, not about which form an operation takes.
-                if rel == "agents/reviewer.md":
-                    found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line]
+                if rel in ("agents/reviewer.md", "skills/review-cases/vendored-copies.md"):  # the rule moved to a file of the reviewer's review-cases skill
+                    # The rule is split into paragraphs in its new file: the one that lists the four substitutions was part of the same bullet.
+                    found = [line for line in found if ".claude/bht/scripts/issue-labels.sh" not in line and not line.startswith("**The installer's rewrite, applied to the source")]
                 self.assertEqual(found, [], f"{rel}: {name} is one form of an operation; name the operation")
 
     def test_the_two_calls_that_are_not_operations_are_in_the_reference_too(self):
@@ -110,7 +111,7 @@ class CommandsLiveInOnePlace(unittest.TestCase):
         self.assertIn("## Not an operation: the second opinion's own calls", REFERENCE[2].read_text())
         self.assertIn("`github-tracker.md` (Not an operation: a component proposal)", text("skills/frontend-standards/component-source.md"))
         # The App path's steps moved to a side file of the seams skill (#89); its citation moved with them.
-        self.assertEqual(text("agents/reviewer.md").count("The second opinion's own calls"), 1)
+        self.assertEqual(text("skills/review-cases/second-opinion.md").count("The second opinion's own calls"), 1)  # the reviewer's tool steps sit in this file
         self.assertEqual(text("skills/seams/codex-app.md").count("The second opinion's own calls"), 1)
 
 
@@ -242,7 +243,8 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
     def test_the_reviewer_reads_the_seam_settings_from_the_repos_base_and_flags_a_change_to_them(self):
         reviewer = text("agents/reviewer.md")
         self.assertIn("never from the feature branch a child PR targets and never from the PR head (seams, rule 7)", reviewer)
-        self.assertIn("the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`", reviewer)
+        # The high-risk list sits with the second-opinion rules, in a file of the reviewer's review-cases skill.
+        self.assertIn("the profile's `tracker`, `codeHost` and `github` keys, a file under `.claude/bht-adapters/`", text("skills/review-cases/second-opinion.md"))
 
 
 class TheCodeHost(unittest.TestCase):
@@ -317,7 +319,7 @@ class TheCodeHost(unittest.TestCase):
 
     def test_an_approval_whose_time_is_unknown_needs_a_confirmation_on_the_issue(self):
         confirmation = "a comment on the issue by a trusted author that quotes the link"
-        reviewer = next(line for line in text("agents/reviewer.md").splitlines() if line.startswith("6. **Design match**"))
+        reviewer = next(line for line in text("skills/review-cases/ui-checks.md").splitlines() if line.startswith("6. **Design match**"))
         self.assertIn("When `statusAdded` gives `unknown` for `design-approved`, nothing shows what the approval covered: a UI build from a "
                       "`Design:` line is then a must-fix unless the issue carries a confirmation of that link, which is " + confirmation, reviewer)
         work = text("skills/work-issue/supplied-design.md")

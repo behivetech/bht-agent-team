@@ -239,7 +239,8 @@ class APullRequestThatRemovesAScanner(unittest.TestCase):
         self.assertIn("read from the base branch's profile like every rule, never from the PR head or the brief", REVIEWER)
         self.assertIn('is a should-fix that names the check and the scanner ("scanner removed from the profile: <check>, <scanner>")', REVIEWER)
         self.assertIn("the pull request is reviewed with the scanners the base names", REVIEWER)
-        self.assertIn("or which checks a scanner owns (the profile's `scanners` key)", REVIEWER)
+        # The high-risk list sits with the second-opinion rules, in a file of the reviewer's review-cases skill.
+        self.assertIn("or which checks a scanner owns (the profile's `scanners` key)", read("skills", "review-cases", "second-opinion.md"))
 
     def test_the_security_reviewer_and_the_standards_say_the_same(self):
         self.assertIn("A diff that removes a scanner from the profile is a finding: the base's scanners still apply to this review.", SECURITY_REVIEWER)

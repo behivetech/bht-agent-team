@@ -253,9 +253,10 @@ class AStrangersRepo(unittest.TestCase):
             "frontend-standards, Fix what you open": line_starting("skills/frontend-standards/legacy-styles.md", "- **Fix what you open.**"),
             "frontend-standards, tokens": line_starting("skills/frontend-standards/SKILL.md", "- **Colors only through design tokens**"),
             "frontend agent": line_starting("agents/frontend.md", "- A component written before blocks keeps its own way"),
-            "reviewer, Blocks": line_starting("agents/reviewer.md", "- Blocks, on every component file"),
-            "reviewer, Inline styles and tokens": line_starting("agents/reviewer.md", "- Inline styles and tokens"),
-            "reviewer, Stylesheets": line_starting("agents/reviewer.md", "- Stylesheets, on every `.scss` file"),
+            # the reviewer's UI checks sit in a file of its review-cases skill
+            "reviewer, Blocks": line_starting("skills/review-cases/ui-checks.md", "- Blocks, on every component file"),
+            "reviewer, Inline styles and tokens": line_starting("skills/review-cases/ui-checks.md", "- Inline styles and tokens"),
+            "reviewer, Stylesheets": line_starting("skills/review-cases/ui-checks.md", "- Stylesheets, on every `.scss` file"),
         }
         for name, text in places.items():
             self.assertIn(EXEMPT, text.lower().replace("`getclassname`", "`getClassName`"), name)
@@ -304,7 +305,7 @@ class AStrangersRepo(unittest.TestCase):
         self.assertIn("`block build` writes `<name>.block.css`, `<name>.block.web.ts` and `<name>.block.native.ts` beside every `<name>.block.ts`", text)
         self.assertIn("(`definition-in-renderer`)", text)
         # The reviewer checks the same two things the builder writes and a renderer imports (item 9, Blocks).
-        blocks = next(l for l in core("agents/reviewer.md").splitlines() if l.strip().startswith("- Blocks,"))
+        blocks = next(l for l in core("skills/review-cases/ui-checks.md").splitlines() if l.strip().startswith("- Blocks,"))
         self.assertIn("(`<name>.block.css`, `<name>.block.web.ts`, and `<name>.block.native.ts` unless the package's `package.json` sets", blocks)
         self.assertIn("a renderer the diff adds or edits that imports the definition itself, `./<name>.block`, in any form", blocks)
         self.assertIn("where it imports `./<name>.block.web`, or `./<name>.block.native` in a native file (`block lint` names it `definition-in-renderer`)", blocks)

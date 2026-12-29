@@ -702,7 +702,8 @@ class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
     # setup's upgrade moves old keys into `extras` and its questions say where the budget lives; neither decides by it.
     MOVES_ONLY = {"skills/setup-project/upgrade.md", "skills/setup-project/questions.md"}
     # Section 6's Codex App steps live in a side file the reviewer opens on that path (#89): still the reviewer's section 6.
-    SECTION_6_FILES = {"skills/seams/codex-app.md"}
+    # The tool steps themselves moved to a file of the reviewer's review-cases skill, which section 6 names and the reviewer opens when a tool is named.
+    SECTION_6_FILES = {"skills/seams/codex-app.md", "skills/review-cases/second-opinion.md"}
 
     def test_the_claim_names_the_extras_path_and_its_conditions(self):
         schema = SCHEMA["properties"]["extras"]["description"]
@@ -718,14 +719,15 @@ class ExtrasReadOnlyOnTheExtrasPath(unittest.TestCase):
 
     def test_only_the_reviewers_section_6_reads_extras(self):
         reviewer = (ROOT / "agents" / "reviewer.md").read_text()
+        second = (ROOT / "skills" / "review-cases" / "second-opinion.md").read_text()
         start, end = reviewer.index("## 6. Second opinion"), reviewer.index("## 7. Output")
-        found = [m.start() for m in self.KEY.finditer(reviewer)]
+        found = [m.start() for m in self.KEY.finditer(second)]
         self.assertTrue(found, "the reviewer's Codex path reads extras.codex")
-        self.assertTrue(all(start < at < end for at in found), "an extras key is read outside the reviewer's section 6")
-        self.assertIn("`extras.codex.app: true`", reviewer[start:end])
-        self.assertIn("`extras.codex.copilotFallback`", reviewer[start:end])
+        self.assertTrue(all(start < at < end for at in [m.start() for m in self.KEY.finditer(reviewer)]), "an extras key is read outside the reviewer's section 6")
+        self.assertIn("`extras.codex.app: true`", second)
+        self.assertIn("`extras.codex.copilotFallback`", second)
         for rel in sorted(self.SECTION_6_FILES):
-            self.assertIn(f"`{rel.rsplit('/', 1)[1]}`", reviewer[start:end], f"section 6 must open {rel}")
+            self.assertIn(f"`{rel.rsplit('/', 1)[1]}`", reviewer[start:end] + second, f"section 6 must open {rel}")
         readers = []
         for path in sorted(list((ROOT / "agents").glob("*.md")) + list((ROOT / "skills").rglob("*.md")) + list((ROOT / "hooks").rglob("*"))):
             rel = str(path.relative_to(ROOT))

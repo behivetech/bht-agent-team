@@ -188,7 +188,8 @@ class TheCoreNeedsNothingFromTheExtras(unittest.TestCase):
     def test_what_names_the_extras_says_when_they_are_there(self):
         # The reviewer reaches the Codex script only when the profile names codex; the npm and project-sync steps only
         # when the extras plugin's skill is in the session, with a way that needs no extras plugin otherwise.
-        reviewer = (CORE / "agents" / "reviewer.md").read_text()
+        # The Codex steps are in a file of the reviewer's review-cases skill.
+        reviewer = (CORE / "skills" / "review-cases" / "second-opinion.md").read_text()
         self.assertIn("the profile names the tool, and the session shows whether that plugin is here", reviewer)
         self.assertIn("`skipped: the extras plugin is not installed in this session`", reviewer)
         self.assertIn("the App path below needs the same guard, so it is not tried", reviewer)
@@ -340,7 +341,8 @@ class TheCopyHasBothPlugins(unittest.TestCase):
             copied = pathlib.Path(repo, ".claude", "skills", "bht-extras-scripts", "SKILL.md").read_text()
             self.assertIn("name: bht-extras-scripts", copied)
             self.assertIn("${CLAUDE_PROJECT_DIR}/.claude/bht/scripts/codex-review.sh", copied)
-            reviewer = pathlib.Path(repo, ".claude", "agents", "bht", "bht-reviewer.md").read_text()
+            # The copy of the reviewer's second-opinion file, in the copy of its review-cases skill.
+            reviewer = pathlib.Path(repo, ".claude", "skills", "bht-review-cases", "second-opinion.md").read_text()
             self.assertIn("`bht-extras-scripts` skill gives", reviewer)
             self.assertNotIn("bht-team-extras:", reviewer)
             self.assertTrue(pathlib.Path(repo, ".claude", "bht", "mcp", "bundle", "index.js").is_file())

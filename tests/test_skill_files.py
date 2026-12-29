@@ -9,7 +9,7 @@ import re, unittest
 from layout import CORE, ROOT
 
 # The skills turned into a short main file and subject files. Each builder of the next skill adds its name here.
-CONVERTED = ("frontend-standards", "figma-design-system", "work-issue", "setup-project", "issue-spec", "ci-cd-standards", "seams", "review-lessons", "security-standards", "qa-release", "npm-publishing", "planning-breakdown")
+CONVERTED = ("frontend-standards", "figma-design-system", "work-issue", "setup-project", "issue-spec", "ci-cd-standards", "seams", "review-lessons", "security-standards", "qa-release", "npm-publishing", "planning-breakdown", "review-cases")
 # The most words a converted main file holds: the story's target is about 2,000.
 MAIN_LIMIT = 2200
 # A main file that cannot reach it without losing a rule that every run needs, with the most words it holds and why.

@@ -49,3 +49,9 @@ def skill_files(rel):
 def skill_text(rel):
     """A skill's whole text: the main file, then its subject files in the order the main file lists them."""
     return "\n\n".join(each.read_text() for each in skill_files(rel))
+
+
+def reviewer_text():
+    """The reviewer's whole text: the agent file, then the review-cases skill it reads (its main file and the case files it lists).
+    A test that slices the agent file by its headings or items reads `agents/reviewer.md` alone, or the one case file that holds the part."""
+    return locate("agents/reviewer.md").read_text() + "\n\n" + skill_text("skills/review-cases/SKILL.md")

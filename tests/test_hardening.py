@@ -63,7 +63,8 @@ class ReviewerRuleForAnUntaggedVersion(unittest.TestCase):
     """#107: a copy made from an untagged commit gets a provenance rule the reviewer can pass or fail."""
 
     def setUp(self):
-        self.text = (CORE / "agents" / "reviewer.md").read_text()
+        # The rule for a vendored copy sits in a file of the reviewer's review-cases skill.
+        self.text = (CORE / "skills" / "review-cases" / "vendored-copies.md").read_text()
 
     def test_the_rule_names_the_recorded_commit_and_how_it_passes_or_fails(self):
         for phrase in ("**A version with no tag.**", "no tag `v<version>` exists", "`source.commit`", "full 40-character sha",

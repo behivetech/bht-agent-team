@@ -9,13 +9,15 @@ under, and `raised` applies the reading rule to it: one class per acceptance cri
 lines handed over to it and the decisions that bind it."""
 import itertools, json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, reviewer_text, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
 SCHEMA = json.loads((ROOT / "templates" / "bht-profile.schema.json").read_text())
 SKILL = "skills/ci-cd-standards/SKILL.md"
 REVIEWER = "agents/reviewer.md"
+# The reviewer's workflow list (section 5, item 2) moved to a file of its review-cases skill.
+WORKFLOWS = "skills/review-cases/workflow-checks.md"
 BUILDERS = ("agents/frontend.md", "agents/backend.md")
 # The three defaults this issue owns. `performance` is the fourth default, and the style groups are the rest.
 OWNED = ("ciBudget", "manualDeploys", "toolchainPins")
@@ -43,7 +45,9 @@ KEPT = {
 
 
 def text(rel):
-    # The CI skill is a short main file and its subject files: its text is the whole of them.
+    # The CI skill is a short main file and its subject files: its text is the whole of them. The reviewer's text is its agent file and its case files.
+    if rel == REVIEWER:
+        return reviewer_text()
     return skill_text(rel) if rel == SKILL else locate(rel).read_text()
 
 
@@ -95,7 +99,7 @@ def kept_in_the_skill():
 
 def kept_in_the_reviewer():
     """The names of the same list as the reviewer repeats it (section 5, item 2)."""
-    lines = text(REVIEWER).splitlines()
+    lines = text(WORKFLOWS).splitlines()
     start = next(i for i, each in enumerate(lines) if each.startswith("   - Any change to workflows, git hooks"))
     end = next(i for i, each in enumerate(lines) if each.startswith("   - Any change under `.github/workflows` is read line by line"))
     return named(lines[start + 1:end], 5)
@@ -117,9 +121,9 @@ def skill_group(start):
 def reviewer_checks():
     """The reviewer's workflow list (section 5, item 2), as (check, group): the group is the one the check sits
     under, `flow` for the release rules, and None for a check that sits under no group."""
-    lines = text(REVIEWER).splitlines()
+    lines = text(WORKFLOWS).splitlines()
     start = next(i for i, each in enumerate(lines) if each.startswith("   - Any change under `.github/workflows` is read line by line"))
-    end = next(i for i, each in enumerate(lines) if each.startswith("3. **Personal data**"))
+    end = len(lines)  # the list is the last thing in the file
     found, group = [], None
     for each in lines[start + 1:end]:
         indent, item = len(each) - len(each.lstrip()), each.strip()[2:]
@@ -178,7 +182,7 @@ class CiOnPushAllowed(unittest.TestCase):
             self.assertIn(form, off, form)
         self.assertIn("Reason: a reviewer that keeps mentioning a rule the team declined is noise.", off)
         lead = line(REVIEWER, "     - The defaults (ci-cd-standards), each under the group it belongs to.")
-        self.assertIn("Read `standards.off` first (section 3, Rule groups).", lead)
+        self.assertIn("Read `standards.off` first (section 3 of the reviewer, Rule groups).", lead)
         self.assertIn("A group that is off: none of its items is raised, in any form.", lead)
         self.assertIn("A rule whose group is in the list is not raised at all: not as a must-fix, not as a should-fix, "
                       "not as a nit and not as a note, and the review does not say that it was skipped.", reading_rule())

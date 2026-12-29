@@ -7,7 +7,7 @@ the issue, then the rules that hold for every value of the setting. The key itse
 default) is the contract of #16 and is held in test_profile_contract.py."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
+from layout import CORE, EXTRAS, ROOT as REPO, locate, reviewer_text, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -28,7 +28,8 @@ REGISTRY_PACKAGE = re.compile(r"@behivetech/(?!blocks\.|agent-team)[a-z<]")
 
 
 def text(rel):
-    return locate(rel).read_text()
+    # The reviewer's UI checks sit in a file of its review-cases skill: its text is the agent file and its case files.
+    return reviewer_text() if rel == REVIEWER else locate(rel).read_text()
 
 
 def between(rel, start, end):
@@ -110,7 +111,7 @@ class ComponentsNone(unittest.TestCase):
         self.assertTrue(none.startswith("     - `none`: run no catalog search and raise no reuse finding for a component: no must-fix, "
                                         "no should-fix, no note"))
         # The general duplication check must not bring the finding back by another door.
-        self.assertIn("not through the duplication check of item 8 either, which then covers helpers, constants, types and schemas", none)
+        self.assertIn("not through the duplication check of item 8 of the reviewer either, which then covers helpers, constants, types and schemas", none)
         self.assertIn("Reason:", none)
         self.assertIn("For a component, the Components check of item 9 says which source it is compared with, and when nothing is raised.",
                       line(REVIEWER, "   - Duplication:"))
@@ -156,7 +157,7 @@ class OwnSource(unittest.TestCase):
         self.assertIn("Read it from the base branch's profile and never from CLAUDE.md or the PR, so a pull request cannot change the "
                       "source it is reviewed against", source)
         self.assertIn("and with them `components` (where the repo's components come from)", line(REVIEWER, "- **Profile**"))
-        self.assertIn("against the one source `components` names in the base branch's profile (section 3), and against no other",
+        self.assertIn("against the one source `components` names in the base branch's profile (section 3 of the reviewer), and against no other",
                       reviewer_check())
 
     def test_the_named_source_is_the_only_catalog(self):
