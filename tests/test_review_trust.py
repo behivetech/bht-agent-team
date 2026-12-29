@@ -441,9 +441,13 @@ class TheFlowKeepsItsCountAndItsBriefs(unittest.TestCase):
         self.assertNotIn("which each carry", ALL)
         self.assertNotIn("commits whose message says", row("| `in-progress`, the latest private report has must-fix items"))
         self.assertIn("pushes after the head round 1 reviewed", row("| `in-progress`, the latest private report has must-fix items"))
+        # The fix-round rule is written once, in builder-rules; each builder preloads that skill and points at the rule.
+        rules = (CORE / "skills" / "builder-rules" / "SKILL.md").read_text()
+        self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", rules)
         for agent in ("frontend", "backend"):
             text = (CORE / "agents" / f"{agent}.md").read_text()
-            self.assertIn("as a label for people: the flow counts every push after the reviewed head as a round, whatever the message says", text, agent)
+            self.assertIn("  - bht-team:builder-rules\n", text, agent)
+            self.assertIn('A fix round (builder-rules, "A fix round").', text, agent)
 
     def test_the_fix_round_brief_carries_the_findings_text(self):
         first = next(line for line in REVIEW_FILE.splitlines() if line.startswith("1. **One fix round**"))

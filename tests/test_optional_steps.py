@@ -7,7 +7,7 @@ the issue, then the rules that hold for all five steps. What the Codex script do
 held by running it, in test_scripts.py (ScanMode)."""
 import json, pathlib, re, unittest
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, reviewer_text, script as find_script, skill_text  # noqa: E402
+from layout import BUILDER_AGENTS, CORE, EXTRAS, ROOT as REPO, builder_text, locate, reviewer_text, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -28,7 +28,8 @@ UI_CHECKS, SECOND_OPINION, WORKFLOW_CHECKS = (f"skills/review-cases/{name}.md" f
 
 
 def text(rel):
-    return locate(rel).read_text()
+    # A builder reads its agent file and the builder-rules skill it preloads, where the shared rules are written once.
+    return builder_text(rel) if rel in BUILDER_AGENTS else locate(rel).read_text()
 
 
 def between(rel, start, end):
@@ -474,7 +475,10 @@ class EveryStep(unittest.TestCase):
                     if key == "hosting.previewCommand" and name == "qa-release":
                         continue  # and release preparation names the production command only
                     # The reviewer reads its keys in its agent file and in the case files it opens.
-                    self.assertIn(f"`{key}`", reviewer_text() if name == "reviewer" else reader_file(name).read_text(), (key, name))
+                    # A builder reads its agent file and the builder-rules skill.
+                    reads = (reviewer_text() if name == "reviewer" else builder_text(f"agents/{name}.md") if f"agents/{name}.md" in BUILDER_AGENTS
+                             else reader_file(name).read_text())
+                    self.assertIn(f"`{key}`", reads, (key, name))
                     checked += 1
         self.assertGreater(checked, 40)
 

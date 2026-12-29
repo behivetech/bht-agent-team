@@ -51,6 +51,16 @@ def skill_text(rel):
     return "\n\n".join(each.read_text() for each in skill_files(rel))
 
 
+BUILDER_AGENTS = ("agents/frontend.md", "agents/backend.md")
+BUILDER_RULES = "skills/builder-rules/SKILL.md"
+
+
+def builder_text(rel):
+    """What a builder reads: its agent file, then the builder-rules skill it preloads, where the rules both builders share are written once.
+    A test that slices the agent file by its headings or items reads the agent file alone."""
+    return locate(rel).read_text() + "\n\n" + locate(BUILDER_RULES).read_text()
+
+
 def reviewer_text():
     """The reviewer's whole text: the agent file, then the review-cases skill it reads (its main file and the case files it lists).
     A test that slices the agent file by its headings or items reads `agents/reviewer.md` alone, or the one case file that holds the part."""

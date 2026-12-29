@@ -1548,12 +1548,16 @@ class Leftovers(unittest.TestCase):
         self.assertIn("Ready means 0 must-fix, leftovers (section 5, item 13) included", reviewer)
 
     def test_the_builders_clear_leftovers_and_state_them_in_the_pr_body(self):
+        # The leftovers rule is written once, in builder-rules, which each builder preloads and points at.
+        rules = self.text("skills/builder-rules/SKILL.md")
+        self.assertIn("**Leave nothing behind.**", rules)
+        self.assertIn("section 5, item 13", rules)
         for rel in ["agents/frontend.md", "agents/backend.md"]:
             t = self.text(rel)
-            self.assertIn("**Leave nothing behind.**", t, rel)
+            self.assertIn("  - bht-team:builder-rules\n", t, rel)
+            self.assertIn('- **Leave nothing behind** (builder-rules, "Leave nothing behind").', t, rel)
             self.assertIn("`## Removed / Left behind` section", t, rel)
             self.assertIn("the Removed / Left behind lines", t, rel)
-            self.assertIn("section 5, item 13", t, rel)
 
     def test_work_issue_checks_the_statement_and_never_defers_a_leftover(self):
         t = self.text("skills/work-issue/SKILL.md")
@@ -2840,11 +2844,16 @@ class VercelDeploy(unittest.TestCase):
             self.assertIn(phrase, rv, phrase)
 
     def test_agents_never_deploy_and_use_the_vercel_plugin_when_present(self):
+        # The builders' deploy and Vercel rules are written once, in builder-rules, which each builder preloads and points at.
+        rules = self.text("skills/builder-rules/SKILL.md")
+        self.assertIn("Never deploy", rules)
+        for skill in ["vercel:deploy", "vercel:env", "vercel:vercel-cli", "vercel:deployments-cicd"]:
+            self.assertIn(skill, rules, skill)
         for agent in ["frontend", "backend"]:
             a = self.text(f"agents/{agent}.md")
-            self.assertIn("Never deploy", a, agent)
-            for skill in ["vercel:deploy", "vercel:env", "vercel:vercel-cli", "vercel:deployments-cicd"]:
-                self.assertIn(skill, a, (agent, skill))
+            self.assertIn("  - bht-team:builder-rules\n", a, agent)
+            self.assertIn('- Never deploy (builder-rules, "Never deploy").', a, agent)
+            self.assertIn('- Vercel skills (builder-rules, "Vercel").', a, agent)
         e2e = self.text("agents/e2e-runner.md")
         self.assertIn("never deploy one yourself", e2e)
         self.assertIn("Prefer local runs", e2e)

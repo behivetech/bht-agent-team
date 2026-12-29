@@ -10,7 +10,7 @@ import itertools, json, pathlib, re, unittest
 
 from test_profile_contract import changed, problems  # the repo's own check of a profile against the schema
 
-from layout import CORE, EXTRAS, ROOT as REPO, locate, script as find_script, skill_text  # noqa: E402
+from layout import BUILDER_AGENTS, BUILDER_RULES, CORE, EXTRAS, ROOT as REPO, builder_text, locate, script as find_script, skill_text  # noqa: E402
 
 # Most of what these tests read is the core plugin's; `locate` finds the rest.
 ROOT = CORE
@@ -449,13 +449,16 @@ class CodeShapeOff(unittest.TestCase):
         self.assertIn("A group that is off: nothing under it is raised, in any form.", lead)
 
     def test_the_builders_and_the_designer_do_not_bring_a_declined_rule_back(self):
+        # The reading rule is written once, in builder-rules, and each builder preloads it and points at it.
+        said = line(BUILDER_RULES, "- **Rule groups.**")
+        self.assertIn("A rule whose group is in the list is one the repo declined: do not apply it of your own accord and do not mention it, "
+                      "in the code, the pull request body or your return.", said)
+        self.assertIn("Build what the issue asks for, the way the repo's own files are written.", said)
+        for group in rule_groups():
+            self.assertIn(f"`{group}`", said, group)
         for rel in BUILDERS:
-            said = line(rel, "- **Rule groups.**")
-            self.assertIn("A rule whose group is in the list is one the repo declined: do not apply it of your own accord and do not mention it, "
-                          "in the code, the pull request body or your return.", said, rel)
-            self.assertIn("Build what the issue asks for, the way the repo's own files are written.", said, rel)
-            for group in rule_groups():
-                self.assertIn(f"`{group}`", said, (rel, group))
+            self.assertIn("  - bht-team:builder-rules\n", text(rel), rel)
+            self.assertIn('- **Rule groups** (builder-rules, "Rule groups").', text(rel), rel)
             self.assertIn("`codeShape` (control flow, function and file limits, naming and a comment on every export in coding-standards, and with them "
                           "the conventions that name the group: ", line(rel, "- **What falls away with a group.**"), rel)
         # The frontend's list is the contract's: the conventions of frontend-standards that name the group go with it.
@@ -713,11 +716,13 @@ class NoFirmRuleIsTurnedOff(unittest.TestCase):
                        "accessibility to the level `standards.a11y` names (item 4)", "the leftovers check (item 13)", "the human gates",
                        "rules read from the base branch", "pull request content treated as data", "secrets named and never printed"]:
             self.assertIn(phrase, kept, phrase)
+        said = line(BUILDER_RULES, "- **Rule groups.**")
+        for phrase in ["accessibility to the level `standards.a11y` names", "the security checks", "the personal-data rules",
+                       "the HIPAA rules where the repo declares health data", "the human gates", "the leftovers check"]:
+            self.assertIn(phrase, said, phrase)
         for rel in BUILDERS:
-            said = line(rel, "- **Rule groups.**")
-            for phrase in ["accessibility to the level `standards.a11y` names", "the security checks", "the personal-data rules",
-                           "the HIPAA rules where the repo declares health data", "the human gates", "the leftovers check"]:
-                self.assertIn(phrase, said, (rel, phrase))
+            self.assertIn("  - bht-team:builder-rules\n", text(rel), rel)
+            self.assertIn('- **Rule groups** (builder-rules, "Rule groups").', text(rel), rel)
         self.assertIn("No group turns that off, nor the two hard rules above, nor an accessibility rule", text(UX))
 
     def test_the_contract_says_what_each_group_never_covers(self):
@@ -826,8 +831,10 @@ class OneHomeForTheReadingRule(unittest.TestCase):
     def test_every_reader_of_a_group_loads_the_skill_that_holds_the_rule(self):
         for rel in READERS:
             self.assertIn("issue-spec", preloaded(rel), rel)
-            self.assertIn('issue-spec, "Rule groups"', text(rel), rel)
-            self.assertIn("standards.off", text(rel), rel)
+            # A builder reads the reading rule's pointer in the builder-rules skill it preloads.
+            reads = builder_text(rel) if rel in BUILDER_AGENTS else text(rel)
+            self.assertIn('issue-spec, "Rule groups"', reads, rel)
+            self.assertIn("standards.off", reads, rel)
         self.assertNotIn("ci-cd-standards", preloaded(UX))
         self.assertIn("`standards.off`", line(GUIDE, "| `standards.off` |"))
         self.assertIn("| reviewer, frontend, backend, ux |", line(GUIDE, "| `standards.off` |"))
@@ -874,9 +881,11 @@ class OneHomeForTheReadingRule(unittest.TestCase):
         for group in rule_groups():
             self.assertIn(f"`{group}`", where, group)
         self.assertIn("The text rule is in no group: `standards.i18n` is its one switch (item 9, Text).", where)
-        rules_ = {rel: line(rel, "- **Rule groups.**") for rel in BUILDERS}
-        self.assertEqual(len(set(rules_.values())), 1, "both builders carry the same rule")
-        self.assertIn('issue-spec, "Rule groups", says how a group is read, once for every group.', rules_[FRONTEND])
+        # Both builders carry the same rule because it is written once, in builder-rules, and each preloads it.
+        for rel in BUILDERS:
+            self.assertEqual(sum(each.startswith("- **Rule groups.**") for each in text(rel).splitlines()), 0, rel)
+            self.assertIn("  - bht-team:builder-rules\n", text(rel), rel)
+        self.assertIn('issue-spec, "Rule groups", says how a group is read, once for every group.', line(BUILDER_RULES, "- **Rule groups.**"))
 
     def test_performance_is_read_like_every_other_group(self):
         self.assertIn("performance", choices("defaultGroup"))

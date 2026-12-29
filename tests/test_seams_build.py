@@ -207,12 +207,15 @@ class TheGuardedLinesAndTheClosedBranches(unittest.TestCase):
         self.assertIn("Write each line plain, at the start of its own list item: only that spelling is read", text("skills/planning-breakdown/feature-branches.md"))
 
     def test_everyone_who_pushes_or_merges_knows_the_closed_branches(self):
-        for rel in ["agents/backend.md", "agents/frontend.md", "skills/work-issue/SKILL.md", "skills/issue-spec/SKILL.md"]:
+        # The builders' push rule is written once, in builder-rules, which each builder preloads and points at.
+        for rel in ["skills/builder-rules/SKILL.md", "skills/work-issue/SKILL.md", "skills/issue-spec/SKILL.md"]:
             self.assertIn("Branches no agent writes to", text(rel), rel)
+        for rel in ["agents/backend.md", "agents/frontend.md"]:
+            self.assertIn("  - bht-team:builder-rules\n", text(rel), rel)
+            self.assertIn('1. Push the branch (builder-rules, "Push the branch").', text(rel), rel)
         # planning-breakdown says it in its Feature branches section, which is in feature-branches.md and not in SKILL.md.
         self.assertIn("Branches no agent writes to", text("skills/planning-breakdown/feature-branches.md"), "skills/planning-breakdown/feature-branches.md")
-        for rel in ["agents/backend.md", "agents/frontend.md"]:
-            self.assertIn("You push to one branch only: the working branch you cut for this issue.", text(rel), rel)
+        self.assertIn("You push to one branch only: the working branch you cut for this issue.", text("skills/builder-rules/SKILL.md"))
         self.assertIn("Git is not a way around `merge-pull-request`.", text("skills/work-issue/SKILL.md"))
         self.assertIn("No agent pushes to, or merges into, the base, staging, production, a release or the default branch, or any branch the code host protects.",
                       text("templates/CLAUDE.md.template"))
